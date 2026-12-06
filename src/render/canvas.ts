@@ -42,7 +42,8 @@ function strokePath(ctx: CanvasRenderingContext2D, s: Stroke) {
  * Zeichnet eine Seite. `k` = Pixel pro pt. Es werden exakt die Matrizen aus dem
  * Layout verwendet, die auch der PDF-Export benutzt.
  */
-export function drawPage(ctx: CanvasRenderingContext2D, layout: DocumentLayout, pageIndex: number, k: number, opts: DrawOptions = {}) {
+export function drawPage(ctxIn: CanvasRenderingContext2D, layout: DocumentLayout, pageIndex: number, k: number, opts: DrawOptions = {}) {
+  let ctx = ctxIn;
   const { paper } = layout;
   const bg = opts.background ?? 'paper';
   const ox = opts.clip ? -opts.clip.x * k : 0;
@@ -85,6 +86,17 @@ export function drawPage(ctx: CanvasRenderingContext2D, layout: DocumentLayout, 
   }
   const page = layout.pages[pageIndex];
   if (page) {
+    // Bleistift: Tinte zuerst auf eigene Ebene, dann Graphitkörnung ausstanzen
+    const target = ctx;
+    let inkCtx = ctx;
+    if (layout.texture === 'graphite') {
+      const off = document.createElement('canvas');
+      off.width = ctx.canvas.width;
+      off.height = ctx.canvas.height;
+      inkCtx = off.getContext('2d')!;
+    }
+    ctx = inkCtx;
+    ctx.save();
     ctx.lineJoin = 'round';
     for (const line of page.lines) {
       for (const w of line.words) {
@@ -100,13 +112,16 @@ export function drawPage(ctx: CanvasRenderingContext2D, layout: DocumentLayout, 
           }
           const col = css(g.color);
           ctx.fillStyle = col;
-          ctx.fill(p);
+          const sc = Math.sqrt(Math.abs(m[0] * m[3] - m[1] * m[2])) || 1;
           if (g.sw > 0) {
             // Strichstärke in Glyphen-Einheiten (gleich wie im PDF)
-            const sc = Math.sqrt(Math.abs(m[0] * m[3] - m[1] * m[2])) || 1;
             ctx.lineWidth = g.sw / sc;
             ctx.strokeStyle = col;
-            ctx.stroke(p);
+          }
+          for (const t of nibSteps(g.nib)) {
+            if (t) T(k * m[0], k * m[1], k * m[2], k * m[3], k * (m[4] + g.nib![0] * t), k * (m[5] + g.nib![1] * t));
+            ctx.fill(p);
+            if (g.sw > 0) ctx.stroke(p);
           }
         }
       }
@@ -119,7 +134,44 @@ export function drawPage(ctx: CanvasRenderingContext2D, layout: DocumentLayout, 
         ctx.stroke();
       }
     }
+    ctx.restore();
+    if (ctx !== target) {
+      applyGrain(ctx);
+      target.save();
+      target.setTransform(1, 0, 0, 1, 0, 0);
+      target.drawImage(ctx.canvas, 0, 0);
+      target.restore();
+    }
+    ctx = target;
   }
+  ctx.restore();
+}
+
+/** Versatzschritte entlang der Feder (0 = ohne Feder). */
+export function nibSteps(nib?: [number, number]): number[] {
+  return nib ? [-0.5, -0.25, 0, 0.25, 0.5] : [0];
+}
+
+let grain: HTMLCanvasElement | null = null;
+function applyGrain(ctx: CanvasRenderingContext2D) {
+  if (!grain) {
+    grain = document.createElement('canvas');
+    grain.width = grain.height = 96;
+    const g = grain.getContext('2d')!;
+    const img = g.createImageData(96, 96);
+    let s = 0x2f6b9c1d;
+    for (let i = 0; i < img.data.length; i += 4) {
+      s = (Math.imul(s ^ (s >>> 15), 0x2c1b3c6d) + 0x297a2d39) >>> 0;
+      const v = (s & 0xff) / 255;
+      img.data[i + 3] = v > 0.62 ? Math.round((v - 0.62) * 380) : 0;
+    }
+    g.putImageData(img, 0, 0);
+  }
+  ctx.save();
+  ctx.setTransform(1, 0, 0, 1, 0, 0);
+  ctx.globalCompositeOperation = 'destination-out';
+  ctx.fillStyle = ctx.createPattern(grain, 'repeat')!;
+  ctx.fillRect(0, 0, ctx.canvas.width, ctx.canvas.height);
   ctx.restore();
 }
 

@@ -286,6 +286,7 @@ export default function App() {
     (window as unknown as { __schreibblatt?: unknown }).__schreibblatt = {
       layout,
       settings,
+      patch: patchSettings,
       renderPage: (i: number, widthPx: number, background: 'paper' | 'white' | 'transparent' = 'paper') => {
         if (!layout) return null;
         const c = document.createElement('canvas');
@@ -313,7 +314,7 @@ export default function App() {
         return { width: r.width, height: r.height, size: r.blob.size };
       },
     };
-  }, [layout, settings, getLayout, baseName]);
+  }, [layout, settings, getLayout, baseName, patchSettings]);
 
   const pageCount = layout?.pages.length ?? 0;
   const showText = mode === 'narrow' ? view === 'text' : mode === 'wide' || sideTab === 'text';

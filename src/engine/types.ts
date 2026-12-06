@@ -1,6 +1,6 @@
 export type PatternKind = 'lined' | 'grid' | 'dots' | 'blank';
 export type MarginKind = 'none' | 'left' | 'right' | 'both';
-export type PenKind = 'kuli' | 'fueller' | 'bleistift' | 'fineliner';
+export type PenKind = 'kuli' | 'fueller' | 'bleistift' | 'fineliner' | 'ipad';
 export type PageFormat = 'A4' | 'A5';
 export type Orientation = 'portrait' | 'landscape';
 
@@ -88,6 +88,8 @@ export interface PlacedGlyph {
   /** Zusätzliche Strichstärke in pt (0 = nur füllen). */
   sw: number;
   color: RGB;
+  /** Breite Füllerfeder: Versatz in pt, entlang dem die Glyphe „gezogen“ wird. */
+  nib?: [number, number];
 }
 
 export interface PlacedWord {
@@ -184,6 +186,8 @@ export interface DetectedMath {
 }
 
 export interface DocumentLayout {
+  /** Oberflächenstruktur der Tinte (nur Rasterausgabe): Bleistift-Körnung. */
+  texture?: 'graphite';
   fontKey: string;
   paper: PaperGeometry;
   pages: PageLayout[];

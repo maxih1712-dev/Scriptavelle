@@ -84,6 +84,7 @@ export const HAND_PRESETS: { id: string; label: string; values: HandValues }[] =
 
 export const PENS: { id: PenKind; label: string; color: string }[] = [
   { id: 'kuli', label: 'Kugelschreiber', color: '#1f3896' },
+  { id: 'ipad', label: 'Apple Pencil', color: '#1b2a6b' },
   { id: 'fueller', label: 'Füller', color: '#1c3fb8' },
   { id: 'fineliner', label: 'Fineliner', color: '#16161c' },
   { id: 'bleistift', label: 'Bleistift', color: '#4d4f55' },
@@ -218,7 +219,7 @@ export function migrateSettings(raw: Record<string, unknown> | null | undefined)
   if (!['portrait', 'landscape'].includes(s.orientation)) s.orientation = 'portrait';
   if (!['lined', 'grid', 'dots', 'blank'].includes(s.pattern)) s.pattern = 'lined';
   if (!['none', 'left', 'right', 'both'].includes(s.margin)) s.margin = 'right';
-  if (!['kuli', 'fueller', 'bleistift', 'fineliner'].includes(s.pen)) s.pen = 'kuli';
+  if (!['kuli', 'fueller', 'bleistift', 'fineliner', 'ipad'].includes(s.pen)) s.pen = 'kuli';
   s.sizePct = clamp(s.sizePct, 50, 170, 100);
   s.lineSpacing = clamp(s.lineSpacing, 4, 16, 8);
   s.gridSize = clamp(s.gridSize, 3, 10, 5);

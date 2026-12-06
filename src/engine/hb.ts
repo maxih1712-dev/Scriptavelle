@@ -171,7 +171,8 @@ export class HandFont implements GlyphFont {
       const id = this.swaps.get(raw) ?? raw;
       if (id === 0) missing = true;
       glyphs.push({ id, x: x + pos[i].xOffset, y: pos[i].yOffset, cluster: infos[i].cluster });
-      x += pos[i].xAdvance;
+      // ausgetauschte Glyphe: Vorschub der Ersatzform verwenden
+      x += id === raw ? pos[i].xAdvance : pos[i].xAdvance - this.font.glyphHAdvance(raw) + this.font.glyphHAdvance(id);
     }
     const run = { glyphs, advance: x, missing };
     if (this.shapeCache.size > 20000) this.shapeCache.clear();

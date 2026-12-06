@@ -1,3 +1,4 @@
+import { nibSteps } from './canvas';
 import {
   PDFDocument,
   PDFName,
@@ -168,12 +169,16 @@ export async function buildPdf(layout: DocumentLayout, opts: PdfOptions = {}): P
             const sc = Math.sqrt(Math.abs(m[0] * m[3] - m[1] * m[2])) || 1;
             ops.push(setStrokingRgbColor(r4(g.color[0]), r4(g.color[1]), r4(g.color[2])), setLineWidth(r4(g.sw / sc)));
           }
-          ops.push(
-            pushGraphicsState(),
-            concatTransformationMatrix(r7(m[0]), r7(m[1]), r7(m[2]), r7(m[3]), r4(m[4]), r4(m[5])),
-            drawObject(nameFor(g)),
-            popGraphicsState(),
-          );
+          for (const t of nibSteps(g.nib)) {
+            const ex = t ? g.nib![0] * t : 0;
+            const ey = t ? -g.nib![1] * t : 0;
+            ops.push(
+              pushGraphicsState(),
+              concatTransformationMatrix(r7(m[0]), r7(m[1]), r7(m[2]), r7(m[3]), r4(m[4] + ex), r4(m[5] + ey)),
+              drawObject(nameFor(g)),
+              popGraphicsState(),
+            );
+          }
         }
       }
       if (line.strokes.length) ops.push(setLineCap(LineCapStyle.Round));

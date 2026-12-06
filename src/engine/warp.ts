@@ -7,7 +7,7 @@
 import { mix, Rng } from './rng';
 import type { GlyphOutline, PathCmd } from './types';
 
-export const VARIANTS = 4;
+export const VARIANTS = 6;
 
 interface WarpParams {
   shear: number;
@@ -27,16 +27,16 @@ const cache = new Map<string, GlyphOutline>();
 function params(seed: number, amount: number): WarpParams {
   const r = new Rng(seed);
   return {
-    shear: r.gauss() * 0.05 * amount,
-    sx: 1 + r.gauss() * 0.035 * amount,
-    sy: 1 + r.gauss() * 0.045 * amount,
-    ax: r.gauss() * 0.016 * amount,
+    shear: r.gauss() * 0.075 * amount,
+    sx: 1 + r.gauss() * 0.05 * amount,
+    sy: 1 + r.gauss() * 0.06 * amount,
+    ax: r.gauss() * 0.022 * amount,
     fx: 0.7 + r.next() * 1.2,
     px: r.next(),
-    ay: r.gauss() * 0.016 * amount,
+    ay: r.gauss() * 0.022 * amount,
     fy: 0.7 + r.next() * 1.2,
     py: r.next(),
-    top: r.gauss() * 0.07 * amount,
+    top: r.gauss() * 0.1 * amount,
   };
 }
 

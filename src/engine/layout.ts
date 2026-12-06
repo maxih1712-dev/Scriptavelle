@@ -7,6 +7,7 @@ import type { GlyphFont, ShapedRun } from './hb';
 import { parseText, type Block, type Inline, type Style } from './parse';
 import { buildPaper, MM } from './paper';
 import { hashString, mix, Rng } from './rng';
+import { HandModel, wordNoise, type LineModel, type ParagraphModel } from './handmodel';
 import { hexToRgb } from './settings';
 import type {
   DocumentLayout,
@@ -163,7 +164,9 @@ export function layoutDocument(rawText: string, settings: Settings, fonts: Layou
   const s = fontUnitScale(main, settings.sizePct, profile, pitch);
   const fbScale = fallback ? (s * main.metrics.xHeight) / Math.max(1, fallback.metrics.xHeight) : 0;
   const nat = clamp01(settings.naturalness / 100);
-  const irr = clamp01(settings.irregularity / 100);
+  const irrLin = clamp01(settings.irregularity / 100);
+  // Wurzelkurve: mittlere Einstellungen erzeugen sichtbare, ruhige Unterschiede
+  const irr = Math.sqrt(irrLin);
   const sizeVar = clamp01(settings.sizeVariation / 100);
   const wob = clamp01(settings.baselineWobble / 100);
   const pitchFactor = pitch / (8 * MM);
@@ -191,6 +194,18 @@ export function layoutDocument(rawText: string, settings: Settings, fonts: Layou
   const textWidth = paper.textRight - paper.textLeft;
   const headingColor = settings.headingColored ? hexToRgb(settings.headingColor) : null;
   const mathErrors: string[] = [];
+  const hand = new HandModel({ seed, fontKey: main.key, naturalness: nat, irregularity: irr, wobble: wob, mm: MM, pitchFactor, variants: VARIANTS });
+  const paraCache = new Map<string, ParagraphModel>();
+  const paraOf = (key: string) => {
+    const k = key.split('|r')[0];
+    let pm = paraCache.get(k);
+    if (!pm) paraCache.set(k, (pm = hand.paragraph(k)));
+    return pm;
+  };
+  // Stiftmodell
+  const nibAngle = 38 * DEG;
+  const pressureWidth = pen === 'ipad' ? xh * 0.022 : pen === 'fueller' ? xh * 0.016 : pen === 'kuli' ? xh * 0.01 : 0;
+  const nibWidth = pen === 'fueller' ? xh * 0.032 : 0;
 
   const fontsByKey = new Map<string, GlyphFont>([[main.key, main]]);
   if (fallback) fontsByKey.set(fallback.key, fallback);
@@ -641,7 +656,7 @@ export function layoutDocument(rawText: string, settings: Settings, fonts: Layou
   const nonEmpty = pages.filter((p, i) => i === 0 || p.lines.length > 0);
   nonEmpty.forEach((p, i) => (p.index = i));
 
-  const amtQ = Math.round(irr * 20) / 20;
+  const amtQ = Math.round(irr * 0.85 * 20) / 20;
   const warpAmount = connected ? amtQ * 0.85 : amtQ;
   const glyphs: GlyphProvider = {
     key: (g) => (g.v ? `${g.f}|${g.glyphId}|${g.v}|${warpAmount}` : `${g.f}|${g.glyphId}`),
@@ -654,7 +669,7 @@ export function layoutDocument(rawText: string, settings: Settings, fonts: Layou
     },
   };
 
-  return { fontKey: main.key, paper, pages: nonEmpty, glyphs, detected, mathErrors };
+  return { fontKey: main.key, paper, pages: nonEmpty, glyphs, detected, mathErrors, texture: pen === 'bleistift' ? 'graphite' : undefined };
 
   // ---------- Platzierung ----------
 
@@ -666,35 +681,34 @@ export function layoutDocument(rawText: string, settings: Settings, fonts: Layou
 
   function placeLine(ln: VLine, baseline: number): PlacedLine {
     const r = new Rng(mix(hashString(`${ln.blockKey}|L${ln.lineNo}`) ^ seed));
-    const slope = r.gauss() * 0.16 * DEG * wob;
-    const lineDy = r.gauss() * 0.14 * MM * wob * pitchFactor;
+    const para = paraOf(ln.blockKey);
     const xJ = ln.kind === 'table' ? 0 : Math.max(-0.4 * MM, Math.min(0.9 * MM, r.gauss() * 0.45 * MM)) * nat;
     const words: PlacedWord[] = [];
     const strokes: Stroke[] = [];
     const startX = ln.startX + xJ;
-    const tan = Math.tan(slope);
+    const lm = hand.line(`${ln.blockKey}|${ln.lineNo}`, startX, para);
+    const tan = lm.tan(startX);
+    const lineDy = lm.dy(startX);
+    const yAt = (x: number) => baseline + lm.dy(x);
     let top = baseline - ln.a;
     let bottom = baseline + ln.d;
     if (ln.marker) {
       const mx = ln.markerX! + xJ;
-      words.push(placeWord(ln.marker, mx, baseline + lineDy + (mx - startX) * tan, 0, r));
+      words.push(placeWord(ln.marker, mx, yAt(mx), lm, para));
     }
-    // Schreibtempo: langsam veränderlicher Zufallsverlauf entlang der Zeile
-    let speed = r.gauss() * 0.5;
     let x = startX;
     const spans: { x0: number; x1: number; kind: 'u' | 'r'; y: number }[] = [];
     ln.pieces.forEach((p, idx) => {
-      speed = speed * 0.75 + r.gauss() * 0.35;
       const px = p.x !== undefined ? p.x + xJ : x + p.gap;
-      const y = baseline + lineDy + (px - startX) * tan;
+      const y = yAt(px);
       if (p.kind === 'math') {
-        const res = placeMath(p, px, y, tan, ln.mathResult ? ink : p.color);
+        const res = placeMath(p, px, y, lm.tan(px + p.width / 2), ln.mathResult ? ink : p.color, lm);
         words.push(res.word);
         strokes.push(...res.strokes);
         top = Math.min(top, y - p.a);
         bottom = Math.max(bottom, y + p.d);
       } else {
-        words.push(placeWord(p, px, y, speed, r));
+        words.push(placeWord(p, px, y, lm, para));
       }
       if (p.style.underline) spans.push({ x0: px, x1: px + p.width, kind: 'u', y });
       if (ln.result && !ln.mathResult && idx >= ln.resultFrom && !(p.kind === 'math' && p.box?.result)) spans.push({ x0: px, x1: px + p.width, kind: 'r', y });
@@ -738,49 +752,85 @@ export function layoutDocument(rawText: string, settings: Settings, fonts: Layou
     return { baseline, words, strokes, text: ln.text, top, bottom };
   }
 
-  function placeWord(p: Piece, x: number, y: number, speed: number, lr: Rng): PlacedWord {
+  function placeWord(p: Piece, x: number, y: number, lm: LineModel, para: ParagraphModel): PlacedWord {
     const r = new Rng(p.seed);
-    const k = 1 + r.gauss() * 0.02 * sizeVar - speed * 0.012 * nat;
-    const dy = r.gauss() * 0.26 * MM * wob * pitchFactor;
-    const rot = r.gauss() * 0.6 * DEG * nat;
-    const localSlant = slantT + speed * 0.035 * nat + (p.style.italic ? Math.tan(9 * DEG) : 0);
-    const wordLight = Math.abs(r.gauss()) * inkVar * 0.5 + Math.max(0, speed) * 0.03 * nat;
-    void lr;
+    const width = p.width;
+    const xMid = x + width / 2;
+    const sp = lm.speed(xMid);
+    // Wort folgt der Grundlinienkurve; nur ein kleiner eigener Anteil
+    const k = 1 + r.gauss() * 0.025 * sizeVar + para.size * (0.5 + sizeVar) - sp * 0.01 * nat;
+    const dy = r.gauss() * 0.1 * MM * wob * pitchFactor;
+    const rot = Math.atan(lm.tan(xMid)) + r.gauss() * 0.5 * DEG * nat;
+    const localSlant = slantT + para.slant + sp * 0.03 * nat + (p.style.italic ? Math.tan(9 * DEG) : 0);
+    const wordLight = Math.abs(r.gauss()) * inkVar * 0.4 + Math.max(0, sp) * 0.035 * nat;
     const base = mul(mul(mul(translate(x, y + dy), rotate(rot)), shear(localSlant)), scale(k, k));
     const glyphs: PlacedGlyph[] = [];
     const gr = new Rng(p.seed ^ 0xa5a5a5a5);
-    const sw = baseStroke + (p.style.bold ? boldStroke : 0) + (pen === 'fueller' || pen === 'kuli' ? Math.abs(gr.gauss()) * xh * 0.012 * nat : 0);
+    const wn = wordNoise(p.seed);
     const shape = p.shape!;
     const n = shape.glyphs.length;
+    // Zeichenabstände: mit den Nachbarn korreliert, in der Summe neutral (Zeilenumbruch bleibt gültig)
+    const gaps: number[] = [];
+    if (!connected && n > 1) {
+      // glatte Verschiebung, an Wortanfang und -ende null: Wortbreite bleibt gleich
+      for (let i = 0; i < n; i++) gaps.push(wn.gap(i * 0.9) * 0.035 * xh * (0.3 + nat));
+      const g0 = gaps[0];
+      const g1 = gaps[n - 1];
+      for (let i = 0; i < n; i++) gaps[i] -= g0 + ((g1 - g0) * i) / (n - 1);
+    }
+    let prevId = -1;
+    let prevV: number | null = null;
     shape.glyphs.forEach((g, gi) => {
-      let gx = g.x;
+      const t = g.x / Math.max(1e-6, xh);
+      let gx = g.x + (gaps[gi] ?? 0);
       let gy = g.y;
       let m: Matrix;
       const punct = /[.,;:!?'"„“”‚‘’]/.test(g.ch);
+      const digit = /\d/.test(g.ch);
+      const hb = hand.habit(g.ch);
       if (!connected || g.font !== main) {
-        gx += gr.gauss() * 0.012 * xh * 2.2 * nat;
-        gy += gr.gauss() * 0.07 * MM * wob * pitchFactor;
+        gy += wn.dy(t) * 0.06 * xh * (0.3 + wob) + gr.gauss() * 0.012 * xh * wob + hb.dy * xh;
         if (punct) {
           gx += gr.gauss() * 0.22 * MM * nat;
-          gy += gr.gauss() * 0.18 * MM * nat;
+          gy += gr.gauss() * 0.16 * MM * nat;
         }
-        const jr = gr.gauss() * 1.7 * DEG * irr;
-        const js = 1 + gr.gauss() * 0.04 * sizeVar;
+        let jr = wn.rot(t) * 1.5 * DEG * irr + gr.gauss() * 0.3 * DEG * irr;
+        let js = 1 + wn.size(t) * 0.04 * sizeVar + gr.gauss() * 0.01 * sizeVar;
+        js *= hb.scale;
+        let sh = hb.shear;
+        if (digit) {
+          // Ziffern: etwas größer, aufrechter und ruhiger als Buchstaben
+          js *= 1.025;
+          sh -= localSlant * 0.3;
+          jr *= 0.6;
+        }
         const cx = g.adv / 2;
-        m = mul(base, mul(translate(gx + cx, gy), mul(rotate(jr), mul(scale(js, js), translate(-cx, 0)))));
+        m = mul(base, mul(translate(gx + cx, gy), mul(rotate(jr), mul(shear(sh), mul(scale(js, js), translate(-cx, 0))))));
       } else {
-        const jsy = 1 + gr.gauss() * 0.022 * sizeVar;
+        // Verbundene Schrift: Anschlüsse nicht aufbrechen – nur sanfte, korrelierte Höhenänderung
+        const jsy = 1 + wn.size(t) * 0.02 * sizeVar + (hb.scale - 1) * 0.6;
+        gy += wn.dy(t) * 0.02 * xh * wob;
         m = mul(base, mul(translate(gx, gy), scale(1, jsy)));
       }
       m = mul(m, scale(g.s, -g.s));
-      const v = irr > 0.02 ? 1 + Math.floor(gr.next() * VARIANTS) : 0;
-      const extra = wordLight + (pen === 'bleistift' ? Math.abs(gr.gauss()) * 0.08 : 0) + (pen === 'fueller' ? (gi / Math.max(1, n)) * 0.08 * nat : 0);
-      glyphs.push({ f: g.font.key, glyphId: g.id, v, m, sw: Math.max(0, sw), color: colorFor(gr, extra, p.color) });
+      const v = hand.variant(g.ch, gr, g.id === prevId ? prevV : null);
+      prevId = g.id;
+      prevV = v;
+      const gxPage = x + gx;
+      const pr = lm.pressure(gxPage);
+      const sw = baseStroke + (p.style.bold ? boldStroke : 0) + Math.max(0, 0.6 + pr * 0.45) * pressureWidth * (0.4 + nat * 0.6);
+      const extra = wordLight - pr * 0.025 * nat + (pen === 'bleistift' ? Math.abs(gr.gauss()) * 0.07 : 0) + (pen === 'fueller' ? (gi / Math.max(1, n)) * 0.07 * nat : 0);
+      const glyph: PlacedGlyph = { f: g.font.key, glyphId: g.id, v, m, sw: Math.max(0, sw), color: colorFor(gr, extra, p.color) };
+      if (nibWidth) {
+        const w = nibWidth * (0.85 + Math.max(-0.5, Math.min(0.5, pr)) * 0.3) * k;
+        glyph.nib = [Math.cos(nibAngle) * w, -Math.sin(nibAngle) * w];
+      }
+      glyphs.push(glyph);
     });
-    return { glyphs, x0: x, x1: x + p.width * k, baseline: y, text: p.text };
+    return { glyphs, x0: x, x1: x + width * k, baseline: y, text: p.text };
   }
 
-  function placeMath(p: Piece, x: number, y: number, tan: number, color?: RGB): { word: PlacedWord; strokes: Stroke[] } {
+  function placeMath(p: Piece, x: number, y: number, tan: number, color?: RGB, lm?: LineModel): { word: PlacedWord; strokes: Stroke[] } {
     const r = new Rng(p.seed);
     const box = p.box!;
     const glyphs: PlacedGlyph[] = [];
@@ -789,21 +839,34 @@ export function layoutDocument(rawText: string, settings: Settings, fonts: Layou
     const X = (bx: number, by: number) => x + bx - by * sl;
     const Y = (bx: number, by: number) => y + by + bx * tan;
     const wordLight = Math.abs(r.gauss()) * inkVar * 0.4;
+    const wn = wordNoise(p.seed);
+    let prevId = -1;
+    let prevV: number | null = null;
     for (const it of box.items) {
       if (it.k === 'g') {
-        const jx = r.gauss() * 0.01 * xh * 2 * nat;
-        const jy = r.gauss() * 0.05 * MM * wob;
-        const jr = r.gauss() * 1.3 * DEG * irr;
-        const base = mul(mul(translate(X(it.x, it.y) + jx, Y(it.x, it.y) + jy), mul(rotate(jr + Math.atan(tan)), shear(sl))), scale(it.s, -it.s));
-        const v = irr > 0.02 ? 1 + Math.floor(r.next() * VARIANTS) : 0;
-        glyphs.push({ f: it.font.key, glyphId: it.id, v, m: base, sw: baseStroke + (it.bold ? boldStroke : 0), color: colorFor(r, wordLight, color) });
+        const t = it.x / Math.max(1e-6, xh);
+        const jx = r.gauss() * 0.008 * xh * 2 * nat;
+        const jy = wn.dy(t) * 0.035 * xh * (0.3 + wob) + r.gauss() * 0.03 * MM * wob;
+        const jr = wn.rot(t) * 0.8 * DEG * irr + r.gauss() * 0.35 * DEG * irr;
+        const gm = mul(mul(translate(X(it.x, it.y) + jx, Y(it.x, it.y) + jy), mul(rotate(jr + Math.atan(tan)), shear(sl))), scale(it.s, -it.s));
+        const v = hand.variant(`m${it.id}`, r, it.id === prevId ? prevV : null);
+        prevId = it.id;
+        prevV = v;
+        const pr = lm ? lm.pressure(X(it.x, it.y)) : 0;
+        const glyph: PlacedGlyph = {
+          f: it.font.key, glyphId: it.id, v, m: gm,
+          sw: baseStroke + (it.bold ? boldStroke : 0) + Math.max(0, 0.6 + pr * 0.45) * pressureWidth * (0.4 + nat * 0.6),
+          color: colorFor(r, wordLight - pr * 0.02 * nat, color),
+        };
+        if (nibWidth) glyph.nib = [Math.cos(nibAngle) * nibWidth * 0.85, -Math.sin(nibAngle) * nibWidth * 0.85];
+        glyphs.push(glyph);
       } else {
         const cmds: StrokeCmd[] = it.cmds.map((c) =>
           c.t === 'C'
             ? { t: 'C', x1: X(c.x1, c.y1), y1: Y(c.x1, c.y1), x2: X(c.x2, c.y2), y2: Y(c.x2, c.y2), x: X(c.x, c.y), y: Y(c.x, c.y) }
             : { t: c.t, x: X(c.x, c.y), y: Y(c.x, c.y) },
         );
-        strokes.push({ cmds, width: it.w + baseStroke * 0.8, color: colorFor(r, wordLight, color) });
+        strokes.push({ cmds, width: it.w + baseStroke * 0.8 + pressureWidth * 0.5, color: colorFor(r, wordLight, color) });
       }
     }
     return { word: { glyphs, x0: x, x1: x + box.w, baseline: y, text: p.text }, strokes };
