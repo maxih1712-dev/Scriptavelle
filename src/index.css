@@ -427,3 +427,18 @@ input[type='range']::-webkit-slider-thumb { width: 26px; height: 26px; }
 .my-preset-apply { flex: 1; justify-content: flex-start; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 .font-option-name { white-space: nowrap; }
 .font-option.compact .font-option-name { overflow: hidden; text-overflow: ellipsis; }
+
+/* Vorlagen-Assistent */
+.wizard-steps { margin: 0; padding-left: 22px; display: flex; flex-direction: column; gap: 14px; }
+.wizard-steps li { display: flex; flex-direction: column; gap: 6px; align-items: flex-start; }
+.wizard-steps li::marker { font-weight: 700; color: var(--accent); }
+.wizard-pages { display: flex; flex-direction: column; gap: 2px; font-size: 13.5px; color: var(--muted); }
+.wizard-page.done { color: var(--text); font-weight: 600; }
+.scan-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(54px, 1fr)); gap: 4px; width: 100%; }
+.scan-cell { position: relative; border: 1px solid var(--line); border-radius: 8px; background: #fff; padding: 2px; cursor: pointer; }
+.scan-cell img { width: 100%; display: block; aspect-ratio: 25 / 21; object-fit: contain; }
+.scan-cell span { position: absolute; left: 4px; top: 2px; font-size: 10px; color: var(--muted); }
+.scan-cell.off { opacity: 0.3; border-style: dashed; }
+.consent { display: flex; gap: 8px; align-items: flex-start; font-size: 14px; }
+.consent input { width: 20px; height: 20px; margin-top: 1px; flex-shrink: 0; }
+.template-wizard .creator-preview { width: 100%; height: auto; border: 1px solid var(--line); border-radius: 8px; }

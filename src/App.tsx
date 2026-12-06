@@ -1,6 +1,8 @@
 import { useCallback, useDeferredValue, useEffect, useMemo, useRef, useState } from 'react';
 import { ExportDialog, GoodnotesSheet } from './components/ExportDialogs';
 import { HandwritingCreator } from './components/HandwritingCreator';
+import { TemplateWizard } from './components/TemplateWizard';
+import { drawTemplatePage } from './handwriting/template';
 import { FontPicker } from './components/FontPicker';
 import { Dialog } from './components/ui';
 import { DetectedList, FormulaDialog, insertAtCursor, mathAt, MathToolbar, SystemDialog } from './components/MathTools';
@@ -33,6 +35,7 @@ type Modal =
   | { kind: 'system' }
   | { kind: 'creator'; editId?: string }
   | { kind: 'library' }
+  | { kind: 'template' }
   | null;
 
 function useMode(): Mode {
@@ -322,6 +325,13 @@ export default function App() {
         const f = await makeImages(l, pages, baseName, opts);
         return { name: f.name, type: f.type, bytes: new Uint8Array(await f.arrayBuffer()) };
       },
+      templatePage: (page: number, k: number) => {
+        const c = document.createElement('canvas');
+        c.width = Math.round(210 * k);
+        c.height = Math.round(297 * k);
+        drawTemplatePage(c.getContext('2d')!, page, k);
+        return c;
+      },
       exportSvg: (page: number) => {
         const l = getLayout();
         return l ? buildSvg(l, page, { background: 'paper' }) : null;
@@ -350,6 +360,7 @@ export default function App() {
       onFontsChanged={refreshFonts}
       onCreateHandwriting={(editId) => setModal({ kind: 'creator', editId })}
       onOpenLibrary={() => setModal({ kind: 'library' })}
+      onScanTemplate={() => setModal({ kind: 'template' })}
       detectedCount={detected.length}
     />
   );
@@ -567,8 +578,21 @@ export default function App() {
             onSelect={(id) => patchSettings({ fontId: id })}
             onFontsChanged={refreshFonts}
             onCreateHandwriting={(editId) => setModal({ kind: 'creator', editId })}
+            onScanTemplate={() => setModal({ kind: 'template' })}
           />
         </Dialog>
+      )}
+      {modal?.kind === 'template' && (
+        <TemplateWizard
+          settings={settings}
+          fallback={fallback}
+          onClose={() => setModal(null)}
+          onSaved={async (id, persisted) => {
+            setModal(null);
+            await refreshFonts(id);
+            setNotice(persisted ? 'Deine eingescannte Handschrift ist gespeichert und ausgewählt.' : 'Deine Handschrift gilt nur bis zum Neuladen (dauerhaftes Speichern ist hier nicht möglich).');
+          }}
+        />
       )}
       {modal?.kind === 'creator' && (
         <HandwritingCreator

@@ -88,11 +88,12 @@ interface Props {
   /** Große Bibliotheksansicht (Raster) statt Seitenleiste */
   large?: boolean;
   onOpenLibrary?: () => void;
+  onScanTemplate?: () => void;
 }
 
 type Filter = FontTag | 'alle' | 'eigene' | 'favoriten';
 
-export function FontPicker({ fonts, settings, onSelect, onFontsChanged, onCreateHandwriting, large, onOpenLibrary }: Props) {
+export function FontPicker({ fonts, settings, onSelect, onFontsChanged, onCreateHandwriting, large, onOpenLibrary, onScanTemplate }: Props) {
   const fileRef = useRef<HTMLInputElement>(null);
   const prefs = usePrefs();
   const [msg, setMsg] = useState<{ kind: 'error' | 'info'; text: string } | null>(null);
@@ -310,6 +311,11 @@ export function FontPicker({ fonts, settings, onSelect, onFontsChanged, onCreate
         <button type="button" className="btn btn-secondary" onClick={() => onCreateHandwriting()}>
           ✎ Eigene Handschrift erstellen
         </button>
+        {onScanTemplate && (
+          <button type="button" className="btn btn-secondary" onClick={onScanTemplate}>
+            Handschrift aus Vorlage scannen
+          </button>
+        )}
         <button type="button" className="btn btn-ghost" onClick={() => fileRef.current?.click()} disabled={importing}>
           {importing ? 'Schrift wird geprüft …' : '+ Schrift importieren (TTF/OTF)'}
         </button>

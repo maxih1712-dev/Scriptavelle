@@ -16,6 +16,30 @@ export interface DrawnGlyph {
   ch: string;
   variant: number;
   strokes: DrawnStroke[];
+  /** Umrisse aus einer eingescannten Vorlage (Schrifteinheiten, je [x0, y0, x1, y1, …]). */
+  contours?: number[][];
+}
+
+/** Geglättete Umrisse aus Polygonen (Ecken werden zu Kurven). */
+export function contourOutline(contours: number[][]): PathCmd[] {
+  const cmds: PathCmd[] = [];
+  for (const c of contours) {
+    const n = c.length / 2;
+    if (n < 3) continue;
+    const pt = (i: number): [number, number] => [c[((i + n) % n) * 2], c[((i + n) % n) * 2 + 1]];
+    const mid = (i: number): [number, number] => {
+      const a = pt(i), b = pt(i + 1);
+      return [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2];
+    };
+    cmds.push({ t: 'M', v: mid(0) });
+    for (let i = 1; i <= n; i++) {
+      const p = pt(i);
+      const m = mid(i);
+      cmds.push({ t: 'Q', v: [p[0], p[1], m[0], m[1]] });
+    }
+    cmds.push({ t: 'Z' });
+  }
+  return cmds;
 }
 
 export interface HandwritingSet {
@@ -24,6 +48,8 @@ export interface HandwritingSet {
   glyphs: DrawnGlyph[];
   /** Strichbreite in Schrifteinheiten */
   thickness: number;
+  /** Herkunft: am Gerät gezeichnet oder aus einer Vorlage eingescannt */
+  source?: 'drawn' | 'scan';
   createdAt: number;
   updatedAt: number;
 }
@@ -90,16 +116,17 @@ export class DrawnFont implements GlyphFont {
     this.metrics = { ...DRAWN_METRICS, space: 330 };
     this.glyphs.push({ ch: '', outline: { cmds: [], bbox: [0, 0, 0, 0] }, advance: 0 });
     for (const g of set.glyphs) {
-      if (!g.strokes.length) continue;
-      const cmds = g.strokes.flatMap((s) => strokeOutline(s, set.thickness));
+      if (!g.strokes.length && !g.contours?.length) continue;
+      const cmds = g.contours?.length ? contourOutline(g.contours) : g.strokes.flatMap((s) => strokeOutline(s, set.thickness));
       if (!cmds.length) continue;
       const bb = bboxOf(cmds);
       // Linken Rand auf einheitliche Vorbreite setzen
-      const dx = SIDE - bb[0];
+      const side = set.source === 'scan' ? 38 : SIDE;
+      const dx = side - bb[0];
       const moved = cmds.map((c) => (c.t === 'Z' ? c : ({ t: c.t, v: c.v.map((v, i) => (i % 2 === 0 ? v + dx : v)) } as PathCmd)));
       const outline = { cmds: moved, bbox: [bb[0] + dx, bb[1], bb[2] + dx, bb[3]] as [number, number, number, number] };
       const id = this.glyphs.length;
-      this.glyphs.push({ ch: g.ch, outline, advance: bb[2] - bb[0] + 2 * SIDE });
+      this.glyphs.push({ ch: g.ch, outline, advance: bb[2] - bb[0] + 2 * side });
       if (!this.byChar.has(g.ch)) this.byChar.set(g.ch, []);
       this.byChar.get(g.ch)!.push(id);
     }

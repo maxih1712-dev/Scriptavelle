@@ -42,9 +42,10 @@ export function customEntry(f: Pick<StoredFont, 'id' | 'name' | 'fileName'>): Fo
   return { id: f.id, name: f.name, description: `Eigene Schrift · ${f.fileName}`, custom: true, profile: DEFAULT_PROFILE, tags: [] };
 }
 
-export function drawnEntry(h: Pick<HandwritingSet, 'id' | 'name' | 'glyphs'>): FontEntry {
+export function drawnEntry(h: Pick<HandwritingSet, 'id' | 'name' | 'glyphs' | 'source'>): FontEntry {
   const chars = new Set(h.glyphs.map((g) => g.ch)).size;
-  return { id: h.id, name: h.name, description: `Selbst geschrieben · ${chars} Zeichen`, custom: true, drawn: true, profile: { wordSpacing: 1, connected: false, sizeAdjust: 1 }, tags: [] };
+  const scan = h.source === 'scan';
+  return { id: h.id, name: h.name, description: `${scan ? 'Eingescannte Handschrift' : 'Selbst geschrieben'} · ${chars} Zeichen`, custom: true, drawn: !scan, profile: { wordSpacing: 1, connected: false, sizeAdjust: 1 }, tags: [] };
 }
 
 const dataCache = new Map<string, Promise<ArrayBuffer>>();

@@ -15,6 +15,7 @@ interface Props {
   onFontsChanged: (selectId?: string) => void;
   onCreateHandwriting: (editId?: string) => void;
   onOpenLibrary?: () => void;
+  onScanTemplate?: () => void;
   detectedCount: number;
 }
 
@@ -45,7 +46,7 @@ function PaperThumb({ id }: { id: string }) {
   );
 }
 
-export function SettingsPanel({ settings: s, fonts, onChange, onFontsChanged, onCreateHandwriting, onOpenLibrary, detectedCount }: Props) {
+export function SettingsPanel({ settings: s, fonts, onChange, onFontsChanged, onCreateHandwriting, onOpenLibrary, onScanTemplate, detectedCount }: Props) {
   const prefs = usePrefs();
   const [presetName, setPresetName] = useState('');
   const [paperName, setPaperName] = useState('');
@@ -69,6 +70,7 @@ export function SettingsPanel({ settings: s, fonts, onChange, onFontsChanged, on
           onFontsChanged={onFontsChanged}
           onCreateHandwriting={onCreateHandwriting}
           onOpenLibrary={onOpenLibrary}
+          onScanTemplate={onScanTemplate}
         />
       </Section>
 
