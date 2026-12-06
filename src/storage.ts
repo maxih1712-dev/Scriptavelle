@@ -42,21 +42,32 @@ export interface StoredFont {
 const DB = 'schreibblatt';
 const FONTS = 'fonts';
 const HANDS = 'handwriting';
+export const DOCS = 'docs';
+export const FOLDERS = 'folders';
+export const META = 'meta';
 
-function openDb(): Promise<IDBDatabase> {
+export function openDb(): Promise<IDBDatabase> {
   return new Promise((resolve, reject) => {
-    const req = indexedDB.open(DB, 2);
+    if (typeof indexedDB === 'undefined') {
+      reject(new Error('IndexedDB nicht verfügbar'));
+      return;
+    }
+    const req = indexedDB.open(DB, 3);
     req.onupgradeneeded = () => {
       const db = req.result;
       if (!db.objectStoreNames.contains(FONTS)) db.createObjectStore(FONTS, { keyPath: 'id' });
       if (!db.objectStoreNames.contains(HANDS)) db.createObjectStore(HANDS, { keyPath: 'id' });
+      if (!db.objectStoreNames.contains(DOCS)) db.createObjectStore(DOCS, { keyPath: 'id' });
+      if (!db.objectStoreNames.contains(FOLDERS)) db.createObjectStore(FOLDERS, { keyPath: 'id' });
+      if (!db.objectStoreNames.contains(META)) db.createObjectStore(META, { keyPath: 'key' });
     };
+    req.onblocked = () => reject(new Error('Datenbank ist in einem anderen Tab geöffnet. Bitte andere Tabs neu laden.'));
     req.onsuccess = () => resolve(req.result);
     req.onerror = () => reject(req.error);
   });
 }
 
-async function tx<T>(store: string, mode: IDBTransactionMode, fn: (s: IDBObjectStore) => IDBRequest<T>): Promise<T> {
+export async function tx<T>(store: string, mode: IDBTransactionMode, fn: (s: IDBObjectStore) => IDBRequest<T>): Promise<T> {
   const db = await openDb();
   return new Promise<T>((resolve, reject) => {
     const t = db.transaction(store, mode);

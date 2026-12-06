@@ -56,7 +56,7 @@ export const DEFAULT_PREFS: Prefs = {
   theme: 'system',
   intro: true,
   introSound: false,
-  errorReports: true,
+  errorReports: false,
   dashboardView: 'grid',
   updatedAt: 0,
 };
@@ -103,7 +103,7 @@ export function sanitizePrefs(v: unknown): Prefs {
     theme: o.theme === 'light' || o.theme === 'dark' ? o.theme : 'system',
     intro: o.intro !== false,
     introSound: o.introSound === true,
-    errorReports: o.errorReports !== false,
+    errorReports: o.errorReports === true,
     dashboardView: o.dashboardView === 'list' ? 'list' : 'grid',
     updatedAt: typeof o.updatedAt === 'number' ? o.updatedAt : 0,
   };
