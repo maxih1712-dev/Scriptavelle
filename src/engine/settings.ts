@@ -34,6 +34,7 @@ export const DEFAULT_SETTINGS: Settings = {
   pageMargins: { top: 25, bottom: 15, left: 20, right: 18 },
   holes: false,
   header: false,
+  pageNumbers: 'none',
 
   headingUnderline: true,
   headingLarger: false,
@@ -98,6 +99,9 @@ export const STYLE_PRESETS: { id: string; label: string; hint: string; values: P
 /** Schlüssel, die ein eigenes Handschrift-Preset speichert. */
 export const PRESET_KEYS = ['fontId', 'sizePct', 'naturalness', 'irregularity', 'slant', 'sizeVariation', 'letterSpacing', 'wordSpacing', 'baselineWobble', 'inkIntensity', 'strokeWeight', 'pen', 'inkColor', 'align'] as const;
 
+/** Schlüssel, die eine eigene Papiervorlage speichert. */
+export const PAPER_KEYS = ['format', 'orientation', 'pattern', 'lineSpacing', 'gridSize', 'margin', 'marginWidth', 'paperColor', 'lineColor', 'lineWidth', 'marginColor', 'pageMargins', 'holes', 'header', 'pageNumbers'] as const;
+
 export const PENS: { id: PenKind; label: string; color: string }[] = [
   { id: 'kuli', label: 'Kugelschreiber', color: '#1f3896' },
   { id: 'ipad', label: 'Apple Pencil', color: '#1b2a6b' },
@@ -152,6 +156,16 @@ export const PAPER_PRESETS: { id: string; label: string; values: PaperValues }[]
     id: 'college',
     label: 'Collegeblock',
     values: { pattern: 'lined', lineSpacing: 8, margin: 'both', marginWidth: 22, paperColor: '#ffffff', lineColor: '#9eadc2', lineWidth: 0.45, holes: true, header: true },
+  },
+  {
+    id: 'cornell',
+    label: 'Cornell-Notizen',
+    values: { pattern: 'cornell', lineSpacing: 8, margin: 'none', paperColor: '#ffffff', lineColor: '#9eadc2', lineWidth: 0.45, marginColor: '#db5454', holes: false, header: false },
+  },
+  {
+    id: 'millimeter',
+    label: 'Millimeterpapier',
+    values: { pattern: 'mm', lineSpacing: 8, margin: 'none', paperColor: '#ffffff', lineColor: '#e39a6b', lineWidth: 0.4, holes: false, header: false },
   },
   {
     id: 'korrektur',
@@ -233,7 +247,8 @@ export function migrateSettings(raw: Record<string, unknown> | null | undefined)
   if (Array.isArray(r.mathIgnore)) s.mathIgnore = (r.mathIgnore as unknown[]).filter((x): x is string => typeof x === 'string').slice(0, 500);
   if (!['A4', 'A5'].includes(s.format)) s.format = 'A4';
   if (!['portrait', 'landscape'].includes(s.orientation)) s.orientation = 'portrait';
-  if (!['lined', 'grid', 'dots', 'blank'].includes(s.pattern)) s.pattern = 'lined';
+  if (!['lined', 'grid', 'dots', 'blank', 'mm', 'cornell'].includes(s.pattern)) s.pattern = 'lined';
+  if (!['none', 'bottom-center', 'bottom-right', 'top-right'].includes(s.pageNumbers)) s.pageNumbers = 'none';
   if (!['none', 'left', 'right', 'both'].includes(s.margin)) s.margin = 'right';
   if (!['kuli', 'fueller', 'bleistift', 'fineliner', 'ipad'].includes(s.pen)) s.pen = 'kuli';
   if (!['left', 'center', 'right'].includes(s.align)) s.align = 'left';

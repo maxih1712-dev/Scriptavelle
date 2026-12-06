@@ -2,6 +2,7 @@
 
 import type { DocumentLayout } from '../engine/types';
 import { buildPdf } from '../render/pdf';
+import { buildSvg } from '../render/svg';
 import { renderJpg, renderPng, zipFiles, type Background, type RasterOptions } from './raster';
 import { safeFileName } from './deliver';
 
@@ -18,10 +19,22 @@ export function parsePageList(input: string, count: number): number[] {
   return [...out].sort((x, y) => x - y);
 }
 
-export async function makePdf(layout: DocumentLayout, pages: number[], baseName: string, background: Background = 'paper'): Promise<File> {
+export async function makePdf(layout: DocumentLayout, pages: number[], baseName: string, background: Background = 'paper', print = false): Promise<File> {
   const name = safeFileName(baseName, 'pdf');
-  const bytes = await buildPdf(layout, { title: baseName, pages, background });
+  const bytes = await buildPdf(layout, { title: baseName, pages, background, print });
   return new File([bytes as BlobPart], name, { type: 'application/pdf' });
+}
+
+/** SVG je Seite (mehrere Seiten als ZIP). */
+export async function makeSvgs(layout: DocumentLayout, pages: number[], baseName: string, background: Background = 'paper'): Promise<File> {
+  const files = pages.map((p) => {
+    const suffix = pages.length > 1 || layout.pages.length > 1 ? ` - Seite ${p + 1}` : '';
+    const svg = buildSvg(layout, p, { background, title: baseName });
+    return { name: safeFileName(`${baseName}${suffix}`, 'svg'), blob: new Blob([svg], { type: 'image/svg+xml' }) };
+  });
+  if (files.length === 1) return new File([files[0].blob], files[0].name, { type: 'image/svg+xml' });
+  const zip = await zipFiles(files);
+  return new File([zip], safeFileName(`${baseName} (SVG)`, 'zip'), { type: 'application/zip' });
 }
 
 export interface ImageExport extends RasterOptions {

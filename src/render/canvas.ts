@@ -128,9 +128,14 @@ export function drawPage(ctxIn: CanvasRenderingContext2D, layout: DocumentLayout
       T(k, 0, 0, k, 0, 0);
       ctx.lineCap = 'round';
       for (const s of line.strokes) {
+        strokePath(ctx, s);
+        if (s.fill) {
+          ctx.fillStyle = css(s.color);
+          ctx.fill();
+          continue;
+        }
         ctx.strokeStyle = css(s.color);
         ctx.lineWidth = s.width;
-        strokePath(ctx, s);
         ctx.stroke();
       }
     }
@@ -187,6 +192,7 @@ export function inkBounds(layout: DocumentLayout, pageIndex: number): { x: numbe
     if (y > y1) y1 = y;
   };
   for (const line of page.lines) {
+    if (line.decor) continue;
     for (const w of line.words)
       for (const g of w.glyphs) {
         const b = layout.glyphs.outline(g).bbox;

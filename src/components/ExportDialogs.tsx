@@ -1,11 +1,11 @@
 import { useEffect, useRef, useState } from 'react';
 import type { DocumentLayout, Settings } from '../engine/types';
 import { canShareFiles, clipboardImageSupported, copyImage, downloadFile, shareFile, shareOrDownload, type DeliverResult } from '../export/deliver';
-import { formatBytes, makeImages, makePdf, parsePageList } from '../export/exporters';
+import { formatBytes, makeImages, makePdf, makeSvgs, parsePageList } from '../export/exporters';
 import { renderPng, type Background } from '../export/raster';
 import { isHosted } from '../platform';
 import type { Selection } from './Preview';
-import { Dialog, Segmented, Slider } from './ui';
+import { Dialog, Segmented, Slider, Toggle } from './ui';
 
 interface Common {
   getLayout: () => DocumentLayout | null;
@@ -74,7 +74,7 @@ function StatusLine({ status, onShareNow }: { status: Status; onShareNow: (f: Fi
 
 // ---------------------------------------------------------------------------
 
-type Fmt = 'pdf' | 'png' | 'jpg';
+type Fmt = 'pdf' | 'png' | 'jpg' | 'svg';
 type PageMode = 'all' | 'current' | 'list';
 type Area = 'page' | 'crop' | 'selection';
 
@@ -97,6 +97,7 @@ export function ExportDialog({
   const [quality, setQuality] = useState(90);
   const [area, setArea] = useState<Area>('page');
   const [name, setName] = useState(baseName);
+  const [print, setPrint] = useState(false);
   const [status, setStatus] = useState<Status>(null);
   const urlRef = useRef<string | null>(null);
   useEffect(
@@ -109,7 +110,7 @@ export function ExportDialog({
 
   const hasSel = !!selection && selection.rect.w > 4 && selection.rect.h > 4;
   const pages = (): number[] => {
-    if (area === 'selection' && fmt !== 'pdf' && selection) return [selection.page];
+    if (area === 'selection' && (fmt === 'png' || fmt === 'jpg') && selection) return [selection.page];
     if (pageMode === 'current') return [Math.min(currentPage, pageCount - 1)];
     if (pageMode === 'list') return parsePageList(list, pageCount);
     return Array.from({ length: pageCount }, (_, i) => i);
@@ -121,7 +122,8 @@ export function ExportDialog({
     if (!layout) throw new Error('Die Handschrift ist noch nicht geladen.');
     const ps = pages();
     if (!ps.length) throw new Error('Bitte gültige Seitenzahlen angeben (z. B. 1-3, 5).');
-    if (fmt === 'pdf') return makePdf(layout, ps, name || baseName, effBg);
+    if (fmt === 'pdf') return makePdf(layout, ps, name || baseName, effBg, print && effBg === 'paper');
+    if (fmt === 'svg') return makeSvgs(layout, ps, name || baseName, effBg);
     return makeImages(layout, ps, name || baseName, {
       kind: fmt,
       dpi,
@@ -132,7 +134,7 @@ export function ExportDialog({
   };
 
   const run = async (how: 'download' | 'share') => {
-    setStatus({ kind: 'busy', text: fmt === 'pdf' ? 'PDF wird erstellt …' : 'Bilder werden erstellt …' });
+    setStatus({ kind: 'busy', text: fmt === 'pdf' ? 'PDF wird erstellt …' : fmt === 'svg' ? 'SVG wird erstellt …' : 'Bilder werden erstellt …' });
     try {
       const file = await build();
       const r = how === 'share' ? await shareFile(file) : await downloadFile(file);
@@ -170,7 +172,7 @@ export function ExportDialog({
       wide
       footer={
         <>
-          {fmt !== 'pdf' && clipboardImageSupported() && (
+          {(fmt === 'png' || fmt === 'jpg') && clipboardImageSupported() && (
             <button type="button" className="btn btn-ghost" onClick={copy} disabled={status?.kind === 'busy'}>
               Als Bild kopieren
             </button>
@@ -199,6 +201,7 @@ export function ExportDialog({
             { value: 'pdf', label: 'PDF' },
             { value: 'png', label: 'PNG' },
             { value: 'jpg', label: 'JPG' },
+            { value: 'svg', label: 'SVG' },
           ]}
         />
 
@@ -246,7 +249,13 @@ export function ExportDialog({
           ]}
         />
 
-        {fmt !== 'pdf' && (
+        {fmt === 'pdf' && effBg === 'paper' && (
+          <>
+            <span className="slider-label">Druck</span>
+            <Toggle label="Druckoptimiert" hint="Weißer Untergrund, kräftigere Linien – gut für Laser- und Tintenstrahldrucker" checked={print} onChange={setPrint} />
+          </>
+        )}
+        {(fmt === 'png' || fmt === 'jpg') && (
           <>
             <span className="slider-label">Auflösung</span>
             <Segmented
@@ -290,6 +299,7 @@ export function ExportDialog({
         <input className="text-field" value={name} onChange={(e) => setName(e.target.value)} aria-label="Dateiname" />
       </div>
       {fmt === 'pdf' && <p className="hint">Die PDF ist vektorbasiert: Schrift und Linien bleiben bei jedem Zoom scharf.</p>}
+      {fmt === 'svg' && <p className="hint">SVG ist ein Vektorformat für Grafik- und Layoutprogramme. Die Bleistift-Körnung gibt es nur in PNG/JPG.</p>}
       {bg === 'transparent' && fmt === 'png' && <p className="hint">Transparentes PNG: nur die Handschrift – ideal zum Einfügen auf eine bestehende Goodnotes-Seite.</p>}
       <StatusLine
         status={status}

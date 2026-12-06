@@ -1,4 +1,5 @@
-export type PatternKind = 'lined' | 'grid' | 'dots' | 'blank';
+export type PatternKind = 'lined' | 'grid' | 'dots' | 'blank' | 'mm' | 'cornell';
+export type PageNumberPos = 'none' | 'bottom-center' | 'bottom-right' | 'top-right';
 export type MarginKind = 'none' | 'left' | 'right' | 'both';
 export type PenKind = 'kuli' | 'fueller' | 'bleistift' | 'fineliner' | 'ipad';
 export type PageFormat = 'A4' | 'A5';
@@ -62,6 +63,8 @@ export interface Settings {
   holes: boolean;
   /** Kopfzeile (Collegeblock). */
   header: boolean;
+  /** Handschriftliche Seitenzahlen. */
+  pageNumbers: PageNumberPos;
 
   // Darstellung von Formatierungen
   headingUnderline: boolean;
@@ -127,6 +130,8 @@ export interface PlacedLine {
   /** Senkrechte Ausdehnung (für Zuschnitt). */
   top: number;
   bottom: number;
+  /** Seitenschmuck (Seitenzahl): nicht Teil des Inhalts, z. B. beim Zuschnitt. */
+  decor?: boolean;
 }
 
 export interface PageLayout {
@@ -163,6 +168,10 @@ export interface PaperGeometry {
   textLeft: number;
   textRight: number;
   pitch: number;
+  /** Untere Grenze des Schreibbereichs (pt), z. B. über dem Cornell-Zusammenfassungsfeld. */
+  textBottom: number;
+  /** Raster (Karo-/Millimeterpapier): Ursprung und Abstand in pt, für Grafiken. */
+  grid?: { x0: number; y0: number; step: number };
 }
 
 export interface GlyphOutline {

@@ -1,8 +1,8 @@
 import { lineSpacingOptions, normalizeLineSpacing } from '../engine/paper';
-import { DEFAULT_SETTINGS, HAND_PRESETS, INK_COLORS, PAPER_PRESETS, PENS, PRESET_KEYS, STYLE_PRESETS } from '../engine/settings';
+import { DEFAULT_SETTINGS, HAND_PRESETS, INK_COLORS, PAPER_KEYS, PAPER_PRESETS, PENS, PRESET_KEYS, STYLE_PRESETS } from '../engine/settings';
 import { newId, setPrefs, usePrefs } from '../data/prefs';
 import { useState } from 'react';
-import type { MarginKind, PatternKind, Settings } from '../engine/types';
+import type { MarginKind, PageNumberPos, PatternKind, Settings } from '../engine/types';
 import type { FontEntry } from '../fonts/manager';
 import { BUILTIN_FONTS } from '../fonts/registry';
 import { FontPicker } from './FontPicker';
@@ -31,6 +31,10 @@ function PaperThumb({ id }: { id: string }) {
     pattern = `repeating-linear-gradient(to bottom, transparent 0 ${g - 1}px, ${lc} ${g - 1}px ${g}px), repeating-linear-gradient(to right, transparent 0 ${g - 1}px, ${lc} ${g - 1}px ${g}px)`;
   }
   if (p.pattern === 'dots') pattern = `radial-gradient(circle, ${lc} 0.8px, transparent 1px) 0 0 / 5px 5px`;
+  if (p.pattern === 'mm')
+    pattern = `linear-gradient(to bottom, ${lc} 1px, transparent 1px) 0 0 / 9px 9px, linear-gradient(to right, ${lc} 1px, transparent 1px) 0 0 / 9px 9px, linear-gradient(to bottom, ${lc}66 1px, transparent 1px) 0 0 / 3px 3px, linear-gradient(to right, ${lc}66 1px, transparent 1px) 0 0 / 3px 3px`;
+  if (p.pattern === 'cornell')
+    pattern = `linear-gradient(to right, transparent 12px, #db5454 12px 13px, transparent 13px) 0 0 / 100% 38px no-repeat, linear-gradient(to bottom, transparent 38px, #db5454 38px 39px, transparent 39px), repeating-linear-gradient(to bottom, transparent 0 6px, ${lc} 6px 7px)`;
   return (
     <span className="paper-thumb" style={{ background: bg }}>
       {pattern && <span style={{ position: 'absolute', inset: 0, background: pattern }} />}
@@ -44,6 +48,7 @@ function PaperThumb({ id }: { id: string }) {
 export function SettingsPanel({ settings: s, fonts, onChange, onFontsChanged, onCreateHandwriting, onOpenLibrary, detectedCount }: Props) {
   const prefs = usePrefs();
   const [presetName, setPresetName] = useState('');
+  const [paperName, setPaperName] = useState('');
   const spacing = lineSpacingOptions(s.pattern, s.gridSize);
   const setHand = (patch: Partial<Settings>) => onChange({ ...patch, handPreset: 'eigen', stylePreset: '' });
   const setPaper = (patch: Partial<Settings>) => onChange({ ...patch, paperPreset: 'eigen' });
@@ -256,11 +261,14 @@ export function SettingsPanel({ settings: s, fonts, onChange, onFontsChanged, on
               label="Muster"
               value={s.pattern}
               onChange={(pattern) => setPaper({ pattern, lineSpacing: normalizeLineSpacing(pattern, pattern === 'grid' || pattern === 'dots' ? s.gridSize * 2 : 8, s.gridSize) })}
+              className="segmented-wrap"
               options={[
                 { value: 'lined', label: 'Liniert' },
                 { value: 'grid', label: 'Kariert' },
                 { value: 'dots', label: 'Punkte' },
                 { value: 'blank', label: 'Blanko' },
+                { value: 'mm', label: 'Millimeter' },
+                { value: 'cornell', label: 'Cornell' },
               ]}
             />
             {(s.pattern === 'grid' || s.pattern === 'dots') && (
@@ -307,6 +315,49 @@ export function SettingsPanel({ settings: s, fonts, onChange, onFontsChanged, on
             <Toggle label="Kopfzeile" checked={s.header} onChange={(header) => setPaper({ header })} />
           </div>
         </details>
+        <Segmented<PageNumberPos>
+          label="Seitenzahlen"
+          value={s.pageNumbers}
+          onChange={(pageNumbers) => onChange({ pageNumbers })}
+          className="segmented-wrap"
+          options={[
+            { value: 'none', label: 'Ohne' },
+            { value: 'bottom-center', label: 'Unten Mitte' },
+            { value: 'bottom-right', label: 'Unten rechts' },
+            { value: 'top-right', label: 'Oben rechts' },
+          ]}
+        />
+        <div className="my-presets">
+          <span className="group-label">Meine Papiervorlagen</span>
+          {prefs.paperTemplates.length === 0 && <span className="hint">Speichere Muster, Farben und Ränder als eigene Vorlage.</span>}
+          {prefs.paperTemplates.map((pt) => (
+            <div key={pt.id} className="my-preset">
+              <button type="button" className="btn btn-secondary btn-small my-preset-apply" onClick={() => onChange({ ...pt.values, paperPreset: 'eigen' })} data-paper-template={pt.name}>
+                {pt.name}
+              </button>
+              <button type="button" className="font-action" aria-label={`Papiervorlage ${pt.name} löschen`} onClick={() => setPrefs((p) => ({ paperTemplates: p.paperTemplates.filter((x) => x.id !== pt.id) }))}>
+                ×
+              </button>
+            </div>
+          ))}
+          <form
+            className="field-row"
+            onSubmit={(e) => {
+              e.preventDefault();
+              const name = paperName.trim();
+              if (!name) return;
+              const values: Partial<Settings> = {};
+              for (const k of PAPER_KEYS) (values as Record<string, unknown>)[k] = k === 'pageMargins' ? { ...s.pageMargins } : s[k];
+              setPrefs((p) => ({ paperTemplates: [{ id: newId(), name, values, createdAt: Date.now() }, ...p.paperTemplates.filter((x) => x.name !== name)] }));
+              setPaperName('');
+            }}
+          >
+            <input className="text-field" value={paperName} maxLength={40} onChange={(e) => setPaperName(e.target.value)} placeholder="Name, z. B. Physik-Heft" aria-label="Name der neuen Papiervorlage" />
+            <button type="submit" className="btn btn-secondary btn-small" disabled={!paperName.trim()}>
+              Speichern
+            </button>
+          </form>
+        </div>
       </Section>
 
       <Section title="Formatierung" id="sec-format">

@@ -3,6 +3,7 @@
 // Absätzen werden Markdown-Auszeichnungen und Formeln erkannt.
 
 import { unicodeScriptsToTex } from '../math/tex';
+import { FIGURE_LANGS } from '../figures/spec';
 import type { DetectedMath } from './types';
 
 export interface Style {
@@ -30,7 +31,8 @@ export type Block =
     }
   | { kind: 'math'; key: string; tex: string; src: string; result: boolean; indent: number }
   | { kind: 'table'; key: string; rows: Inline[][][] }
-  | { kind: 'rule'; key: string };
+  | { kind: 'rule'; key: string }
+  | { kind: 'figure'; key: string; fig: 'graph' | 'geo'; body: string };
 
 export interface ParseOptions {
   mathAuto: boolean;
@@ -422,6 +424,26 @@ export function parseText(raw: string, opts: ParseOptions = { mathAuto: true, ma
       continue;
     }
     const lead = line.length - line.trimStart().length;
+
+    // Codeblöcke: ```graph / ```geo werden Grafiken, andere Codeblöcke normaler Text
+    const fence = /^(`{3,}|~{3,})\s*([A-Za-zÄÖÜäöü]*)\s*$/.exec(trimmed);
+    if (fence) {
+      let j = i + 1;
+      const body: string[] = [];
+      while (j < lines.length && !lines[j].trim().startsWith(fence[1])) body.push(lines[j++]);
+      const lang = fence[2].toLowerCase();
+      const fig = FIGURE_LANGS[lang];
+      if (fig) {
+        blocks.push({ kind: 'figure', key: keyFor(`fig|${lang}|${body.join('\n')}`), fig, body: body.join('\n') });
+        i = j + 1;
+        continue;
+      }
+      // unbekannter Codeblock: Zäune entfernen, Inhalt bleibt Text
+      lines.splice(i, 1);
+      const close = i + body.length;
+      if (close < lines.length && lines[close].trim().startsWith(fence[1])) lines.splice(close, 1);
+      continue;
+    }
 
     // Abgesetzte Formeln (auch über mehrere Zeilen)
     if (isDisplayStart(trimmed)) {

@@ -17,6 +17,7 @@ export interface LineSpacingOption {
 
 /** Sinnvolle Zeilenabstände für das gewählte Muster. */
 export function lineSpacingOptions(pattern: Settings['pattern'], grid: number): LineSpacingOption[] {
+  if (pattern === 'mm') return [6, 7, 8, 10].map((v) => ({ value: v, label: `${v} mm` }));
   if (pattern === 'grid' || pattern === 'dots') {
     return [1, 2, 3].map((n) => ({ value: grid * n, label: `${n === 1 ? 'Jede Kästchenreihe' : n === 2 ? 'Jede zweite Reihe' : 'Jede dritte Reihe'} (${+(grid * n).toFixed(1)} mm)` }));
   }
@@ -49,7 +50,53 @@ export function buildPaper(s: Settings): PaperGeometry {
   const bottom = H - Math.max(6, s.pageMargins.bottom * scale) * MM;
 
   const baselines: number[] = [];
-  if (s.pattern === 'grid' || s.pattern === 'dots') {
+  let textBottom = bottom;
+  let grid: PaperGeometry['grid'];
+  // Cornell: Stichwortspalte links, Zusammenfassung unten
+  const cueW = Math.min(W * 0.3, 62 * MM * scale);
+  const summaryH = Math.min(H * 0.2, 50 * MM * scale);
+  if (s.pattern === 'mm') {
+    const gTop = 10 * MM * scale;
+    const gx0 = 10 * MM * scale;
+    const nx = Math.floor((W - 2 * gx0) / MM + 1e-6);
+    const ny = Math.floor((H - gTop - 8 * MM * scale) / MM + 1e-6);
+    const nx10 = nx - (nx % 10);
+    const ny10 = ny - (ny % 10);
+    const x0 = (W - nx10 * MM) / 2;
+    const y0 = gTop;
+    grid = { x0, y0, step: MM };
+    const fine = LIGHT(lineColor, 0.45);
+    const mid = LIGHT(lineColor, 0.15);
+    const widthFor = (i: number) => (i % 10 === 0 ? [lw * 1.6, lineColor] : i % 5 === 0 ? [lw * 1.1, mid] : [lw * 0.55, fine]) as [number, [number, number, number]];
+    // feine Linien zuerst, damit kräftige obenauf liegen
+    for (const pass of [1, 5, 10]) {
+      for (let i = 0; i <= ny10; i++) {
+        const k = i % 10 === 0 ? 10 : i % 5 === 0 ? 5 : 1;
+        if (k !== pass) continue;
+        const [w, c] = widthFor(i);
+        rules.push({ x1: x0, y1: y0 + i * MM, x2: x0 + nx10 * MM, y2: y0 + i * MM, width: w, color: c });
+      }
+      for (let i = 0; i <= nx10; i++) {
+        const k = i % 10 === 0 ? 10 : i % 5 === 0 ? 5 : 1;
+        if (k !== pass) continue;
+        const [w, c] = widthFor(i);
+        rules.push({ x1: x0 + i * MM, y1: y0, x2: x0 + i * MM, y2: y0 + ny10 * MM, width: w, color: c });
+      }
+    }
+    const step = Math.max(1, Math.round(pitchMm)) * MM;
+    let y = y0 + Math.ceil((top - y0) / MM - 1e-6) * MM;
+    for (; y <= Math.min(bottom, y0 + ny10 * MM) + 1e-6; y += step) baselines.push(y);
+  } else if (s.pattern === 'cornell') {
+    const sumTop = H - Math.max(6, s.pageMargins.bottom * scale) * MM - summaryH;
+    textBottom = sumTop - pitch * 0.6;
+    for (let y = top; y <= textBottom + 1e-6; y += pitch) baselines.push(y);
+    for (const b of baselines) rules.push({ x1: 0, y1: b, x2: W, y2: b, width: lw, color: lineColor });
+    const titleY = top - pitch * 1.25;
+    rules.push({ x1: 0, y1: titleY, x2: W, y2: titleY, width: lw * 1.8, color: lineColor });
+    rules.push({ x1: cueW, y1: titleY, x2: cueW, y2: sumTop, width: Math.max(0.6, lw * 1.5), color: marginColor });
+    rules.push({ x1: 0, y1: sumTop, x2: W, y2: sumTop, width: Math.max(0.6, lw * 1.5), color: marginColor });
+    for (let y = sumTop + pitch; y < H - 6 * MM; y += pitch) rules.push({ x1: 0, y1: y, x2: W, y2: y, width: lw * 0.8, color: LIGHT(lineColor, 0.25) });
+  } else if (s.pattern === 'grid' || s.pattern === 'dots') {
     const g = s.gridSize * MM;
     const gridTop = 10 * MM * scale;
     // Schreiblinien liegen auf Kästchenlinien
@@ -58,6 +105,7 @@ export function buildPaper(s: Settings): PaperGeometry {
     const gx0 = 10 * MM * scale;
     const nx = Math.floor((W - 2 * gx0) / g + 1e-6);
     const x0 = (W - nx * g) / 2;
+    grid = { x0, y0: gridTop, step: g };
     const ny = Math.floor((H - gridTop - 7 * MM * scale) / g + 1e-6);
     if (s.pattern === 'grid') {
       for (let i = 0; i <= ny; i++) rules.push({ x1: x0, y1: gridTop + i * g, x2: x0 + nx * g, y2: gridTop + i * g, width: lw, color: lineColor });
@@ -80,8 +128,10 @@ export function buildPaper(s: Settings): PaperGeometry {
   let textLeft = Math.max(6, s.pageMargins.left * scale) * MM;
   let textRight = W - Math.max(6, s.pageMargins.right * scale) * MM;
   const mw = Math.min(s.marginWidth * scale, W / MM / 3) * MM;
-  const mTop = s.pattern === 'grid' || s.pattern === 'dots' ? 10 * MM * scale : 0;
-  const mBottom = s.pattern === 'grid' || s.pattern === 'dots' ? H - 7 * MM * scale : H;
+  const gridLike = s.pattern === 'grid' || s.pattern === 'dots' || s.pattern === 'mm';
+  const mTop = gridLike ? 10 * MM * scale : 0;
+  const mBottom = gridLike ? H - 7 * MM * scale : H;
+  if (s.pattern === 'cornell') textLeft = Math.max(textLeft, cueW + 4 * MM);
   if (s.margin === 'left' || s.margin === 'both') {
     rules.push({ x1: mw, y1: mTop, x2: mw, y2: mBottom, width: Math.max(0.6, lw * 1.5), color: marginColor });
     textLeft = Math.max(textLeft, mw + 3.5 * MM);
@@ -106,5 +156,5 @@ export function buildPaper(s: Settings): PaperGeometry {
   }
   if (textRight - textLeft < 40 * MM) textRight = textLeft + 40 * MM;
   if (!baselines.length) baselines.push(top);
-  return { width: W, height: H, background, rules, circles, baselines, textLeft, textRight, pitch };
+  return { width: W, height: H, background, rules, circles, baselines, textLeft, textRight, pitch, textBottom, grid };
 }

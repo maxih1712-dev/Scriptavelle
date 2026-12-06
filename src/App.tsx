@@ -18,6 +18,7 @@ import { renderPng } from './export/raster';
 import { builtinEntries, listCustomFonts, loadFont, type FontEntry } from './fonts/manager';
 import { DEFAULT_FONT_ID, FALLBACK_FONT_ID } from './fonts/registry';
 import { drawPage } from './render/canvas';
+import { buildSvg } from './render/svg';
 import { isHosted } from './platform';
 import { noteFontUsed, usePrefs } from './data/prefs';
 import { SAMPLE_TEXT } from './sample';
@@ -320,6 +321,10 @@ export default function App() {
         if (!l) return null;
         const f = await makeImages(l, pages, baseName, opts);
         return { name: f.name, type: f.type, bytes: new Uint8Array(await f.arrayBuffer()) };
+      },
+      exportSvg: (page: number) => {
+        const l = getLayout();
+        return l ? buildSvg(l, page, { background: 'paper' }) : null;
       },
       pngInfo: async (page: number, dpi: number) => {
         const l = getLayout();

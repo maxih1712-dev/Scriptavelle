@@ -24,6 +24,8 @@ import type {
   StrokeCmd,
 } from './types';
 import { VARIANTS, warpedOutline } from './warp';
+import { parseFigure, type FigureSpec } from '../figures/spec';
+import { drawFigure, measureFigure, type FigureMetrics } from '../figures/draw';
 
 export interface FontProfile {
   /** Faktor auf die Leerzeichenbreite der Schrift. */
@@ -108,7 +110,7 @@ interface VLine {
   lineNo: number;
   pieces: Piece[];
   startX: number;
-  kind: 'text' | 'blank' | 'rule' | 'table';
+  kind: 'text' | 'blank' | 'rule' | 'table' | 'figure';
   heading: number;
   result: boolean;
   resultFrom: number;
@@ -122,6 +124,9 @@ interface VLine {
   d: number;
   table?: { id: string; colX: number[]; colW: number[]; row: number; rows: number; scale: number };
   mathResult?: boolean;
+  figure?: { spec: FigureSpec; m: FigureMetrics };
+  /** Anzahl folgender Zeilen (inkl. dieser), die zusammen auf eine Seite gehören */
+  keepGroup?: number;
 }
 
 const extentCache = new WeakMap<GlyphFont, { ascent: number; descent: number }>();
@@ -393,6 +398,17 @@ export function layoutDocument(rawText: string, settings: Settings, fonts: Layou
       lines.push({ blockKey: b.key, lineNo: 0, pieces: [], startX: paper.textLeft, kind: 'rule', heading: 0, result: false, resultFrom: 0, keepWithNext: false, spaceBefore: false, text: '---', a: 0, d: 0 });
       return;
     }
+    if (b.kind === 'figure') {
+      const { spec, errors } = parseFigure(b.fig, b.body);
+      for (const e of errors.slice(0, 3)) mathErrors.push(`Grafik – ${e}`);
+      const maxH = Math.max(4 * pitch, (paper.baselines.length - 2) * pitch);
+      const m = measureFigure(spec, textWidth - safety, maxH, paper.grid?.step ?? null, xh);
+      lines.push({
+        blockKey: b.key, lineNo: 0, pieces: [], startX: paper.textLeft, kind: 'figure', heading: 0, result: false, resultFrom: 0,
+        keepWithNext: false, spaceBefore: false, text: `[${b.fig}]`, a: 0, d: 0, figure: { spec, m },
+      });
+      return;
+    }
     if (b.kind === 'math') {
       const x0 = paper.textLeft + b.indent * indentStep;
       const maxW = paper.textRight - x0 - safety;
@@ -400,6 +416,7 @@ export function layoutDocument(rawText: string, settings: Settings, fonts: Layou
       ps.forEach((p, i) => {
         p.gap = 0;
         lines.push({
+          keepGroup: i === 0 && ps.length > 1 ? ps.length : undefined,
           blockKey: b.key, lineNo: i, pieces: [p], startX: x0 + (i > 0 ? 4 * MM : 0), kind: 'text', heading: 0,
           result: b.result && i === ps.length - 1, resultFrom: 0, keepWithNext: i < ps.length - 1, spaceBefore: false,
           text: b.tex, a: p.a, d: p.d, mathResult: b.result,
@@ -580,6 +597,24 @@ export function layoutDocument(rawText: string, settings: Settings, fonts: Layou
     }
     slot += pendingBelow;
     pendingBelow = 0;
+    if (ln.kind === 'figure') {
+      // Grafiken werden nie über zwei Seiten verteilt
+      let fp = figurePlacement(ln, slot);
+      if (slot > 0 && fp.end > slots) {
+        newPage();
+        fp = figurePlacement(ln, 0);
+      }
+      page.lines.push(placeFigure(ln, fp));
+      slot = Math.min(fp.end, slots);
+      freeAbove = 0;
+      continue;
+    }
+    if (ln.keepGroup && slot > 0) {
+      // Mehrzeilige Formeln zusammenhalten
+      let need = 0;
+      for (let k = i; k < Math.min(lines.length, i + ln.keepGroup); k++) need += 1 + rowsAbove(lines[k]) + rowsBelow(lines[k]);
+      if (need <= slots && slot + need > slots) newPage();
+    }
     if (ln.spaceBefore && slot > 0 && freeAbove === 0) {
       slot++;
       freeAbove++;
@@ -656,6 +691,23 @@ export function layoutDocument(rawText: string, settings: Settings, fonts: Layou
   const nonEmpty = pages.filter((p, i) => i === 0 || p.lines.length > 0);
   nonEmpty.forEach((p, i) => (p.index = i));
 
+  // Handschriftliche Seitenzahlen
+  if (settings.pageNumbers !== 'none') {
+    const H = paper.height;
+    const bottomY = H - Math.max(5, Math.min(12, settings.pageMargins.bottom * 0.55)) * MM;
+    const topY = 9 * MM + xh;
+    nonEmpty.forEach((pg, i) => {
+      const piece = makeWord(String(i + 1), `pn|${i}`, {}, 0.9, false, false);
+      const y = settings.pageNumbers === 'top-right' ? topY : bottomY;
+      const x =
+        settings.pageNumbers === 'bottom-center' ? paper.width / 2 - piece.width / 2 : paper.textRight - safety - piece.width;
+      const para = paraOf(`pn|${i}`);
+      const lm = hand.line(`pn|${i}`, x, para);
+      const word = placeWord(piece, x, y + lm.dy(x), lm, para);
+      pg.lines.push({ baseline: y, words: [word], strokes: [], text: String(i + 1), top: y - piece.a, bottom: y + piece.d, decor: true });
+    });
+  }
+
   const amtQ = Math.round(irr * 0.85 * 20) / 20;
   const warpAmount = connected ? amtQ * 0.85 : amtQ;
   const glyphs: GlyphProvider = {
@@ -672,6 +724,48 @@ export function layoutDocument(rawText: string, settings: Settings, fonts: Layou
   return { fontKey: main.key, paper, pages: nonEmpty, glyphs, detected, mathErrors, texture: pen === 'bleistift' ? 'graphite' : undefined };
 
   // ---------- Platzierung ----------
+
+  /** Wo eine Grafik ab Zeile `slot` liegt: oberer Rand der Zeichenfläche und erste freie Zeile danach. */
+  function figurePlacement(ln: VLine, slot: number): { left: number; top: number; end: number } {
+    const m = ln.figure!.m;
+    const g = paper.grid?.step;
+    const ref = slot < slots ? paper.baselines[slot] : paper.baselines[slots - 1] + (slot - slots + 1) * pitch;
+    // oberste Datenlinie (y1) auf eine Kästchenlinie legen
+    let yTop = ref - pitch + m.padTop;
+    if (g && paper.grid) yTop = paper.grid.y0 + Math.ceil((yTop - paper.grid.y0) / g - 1e-6) * g;
+    const bottom = yTop + m.h + m.padBottom;
+    let end = slot;
+    while ((end < slots ? paper.baselines[end] : paper.baselines[slots - 1] + (end - slots + 1) * pitch) < bottom + pitch * 0.35) end++;
+    let xLeft = paper.textLeft + (textWidth - safety - (m.w + m.padLeft + m.padRight)) / 2 + m.padLeft;
+    if (g && paper.grid) xLeft = paper.grid.x0 + Math.round((xLeft - paper.grid.x0) / g) * g;
+    return { left: xLeft - m.padLeft, top: yTop - m.padTop, end };
+  }
+
+  function placeFigure(ln: VLine, fp: { left: number; top: number }): PlacedLine {
+    const { spec, m } = ln.figure!;
+    const r = new Rng(mix(hashString(ln.blockKey) ^ seed));
+    const color = colorFor(r);
+    const { strokes, labels } = drawFigure(spec, m, fp.left, fp.top, { width: rule * 0.85, color, nat, seed, xh }, ln.blockKey);
+    const words: PlacedWord[] = [];
+    labels.forEach((lb, k) => {
+      if (!lb.text) return;
+      const key = `${ln.blockKey}|lab${k}|${lb.text}`;
+      const asTex = wordAsTex(lb.text);
+      const piece = asTex ? makeMath(asTex, key, false, textWidth, false, lb.size)[0] : makeWord(lb.text, key, {}, lb.size, false, false);
+      const x = lb.align === 'l' ? lb.x : lb.align === 'r' ? lb.x - piece.width : lb.x - piece.width / 2;
+      const y = lb.middle ? lb.y + (xh * lb.size) / 2 : lb.y;
+      const para = paraOf(key);
+      const lm = hand.line(key, x, para);
+      if (piece.kind === 'math') {
+        const res = placeMath(piece, x, y, lm.tan(x), color, lm);
+        words.push(res.word);
+        strokes.push(...res.strokes);
+      } else words.push(placeWord(piece, x, y + lm.dy(x) * 0.25, lm, para));
+    });
+    const top = fp.top;
+    const bottom = fp.top + m.padTop + m.h + m.padBottom;
+    return { baseline: bottom, words, strokes, text: ln.text, top, bottom };
+  }
 
   function colorFor(r: Rng, extra = 0, custom?: RGB): RGB {
     const base = custom ?? ink;

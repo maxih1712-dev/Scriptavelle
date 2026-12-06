@@ -74,6 +74,8 @@ export interface PdfOptions {
   pages?: number[];
   /** Hintergrund: Papier (Standard), weiß ohne Linien, transparent */
   background?: 'paper' | 'white' | 'transparent';
+  /** Druckoptimiert: weißer Untergrund (spart Tinte), Papierlinien kräftiger, damit sie im Druck sichtbar bleiben. */
+  print?: boolean;
 }
 
 /** Erzeugt eine echte, vektorbasierte PDF aus demselben Layout wie die Vorschau. */
@@ -125,7 +127,8 @@ export async function buildPdf(layout: DocumentLayout, opts: PdfOptions = {}): P
       return n;
     };
     const ops: PDFOperator[] = [];
-    if (bg === 'white' || (bg === 'paper' && layout.paper.background)) {
+    const lineCol = (c: number[]) => (opts.print ? c.map((v) => r4(v * 0.72)) : c);
+    if (!opts.print && (bg === 'white' || (bg === 'paper' && layout.paper.background))) {
       const c = bg === 'white' ? [1, 1, 1] : layout.paper.background!;
       if (!(c[0] === 1 && c[1] === 1 && c[2] === 1)) ops.push(setFillingRgbColor(c[0], c[1], c[2]), rectangle(0, 0, W, H), fill());
     }
@@ -151,8 +154,8 @@ export async function buildPdf(layout: DocumentLayout, opts: PdfOptions = {}): P
           lastRound = !!r.round;
         }
         ops.push(
-          setStrokingRgbColor(r.color[0], r.color[1], r.color[2]),
-          setLineWidth(r4(r.width)),
+          setStrokingRgbColor(lineCol(r.color)[0], lineCol(r.color)[1], lineCol(r.color)[2]),
+          setLineWidth(r4(opts.print ? Math.max(r.width, 0.5) : r.width)),
           moveTo(r4(r.x1), r4(H - r.y1)),
           lineTo(r4(r.round ? r.x2 + 0.001 : r.x2), r4(H - r.y2)),
           stroke(),
@@ -183,13 +186,14 @@ export async function buildPdf(layout: DocumentLayout, opts: PdfOptions = {}): P
       }
       if (line.strokes.length) ops.push(setLineCap(LineCapStyle.Round));
       for (const s of line.strokes) {
-        ops.push(setStrokingRgbColor(r4(s.color[0]), r4(s.color[1]), r4(s.color[2])), setLineWidth(r4(s.width)));
+        if (s.fill) ops.push(setFillingRgbColor(r4(s.color[0]), r4(s.color[1]), r4(s.color[2])));
+        else ops.push(setStrokingRgbColor(r4(s.color[0]), r4(s.color[1]), r4(s.color[2])), setLineWidth(r4(s.width)));
         for (const c of s.cmds) {
           if (c.t === 'M') ops.push(moveTo(r4(c.x), r4(H - c.y)));
           else if (c.t === 'L') ops.push(lineTo(r4(c.x), r4(H - c.y)));
           else ops.push(appendBezierCurve(r4(c.x1), r4(H - c.y1), r4(c.x2), r4(H - c.y2), r4(c.x), r4(H - c.y)));
         }
-        ops.push(stroke());
+        ops.push(s.fill ? fill() : stroke());
       }
     }
     page.pushOperators(...ops);
