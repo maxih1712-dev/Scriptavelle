@@ -1,33 +1,34 @@
 import { useCallback, useDeferredValue, useEffect, useMemo, useRef, useState } from 'react';
-import { Preview } from './components/Preview';
+import { ExportDialog, GoodnotesSheet } from './components/ExportDialogs';
+import { HandwritingCreator } from './components/HandwritingCreator';
+import { DetectedList, FormulaDialog, insertAtCursor, mathAt, MathToolbar, SystemDialog } from './components/MathTools';
+import { Preview, type Selection } from './components/Preview';
 import { SettingsPanel } from './components/SettingsPanel';
-import type { HandFont } from './engine/hb';
+import type { GlyphFont } from './engine/hb';
 import { layoutDocument } from './engine/layout';
 import { normalizeText } from './engine/parse';
-import { normalizeLineSpacing } from './engine/paper';
+import { convertClipboard } from './engine/paste';
+import { migrateSettings } from './engine/settings';
 import type { DocumentLayout, Settings } from './engine/types';
+import { downloadFile } from './export/deliver';
+import { makeImages, makePdf } from './export/exporters';
+import { renderPng } from './export/raster';
 import { builtinEntries, listCustomFonts, loadFont, type FontEntry } from './fonts/manager';
-import { DEFAULT_FONT_ID } from './fonts/registry';
+import { DEFAULT_FONT_ID, FALLBACK_FONT_ID } from './fonts/registry';
 import { drawPage } from './render/canvas';
-import { buildPdf } from './render/pdf';
-import { downloadErrorMessage, hostDownloads, isHosted } from './platform';
+import { isHosted } from './platform';
 import { SAMPLE_TEXT } from './sample';
 import { loadState, saveState } from './storage';
 
-const DEFAULT_SETTINGS: Settings = {
-  fontId: DEFAULT_FONT_ID,
-  sizePct: 100,
-  ink: 'blue',
-  variation: 35,
-  paper: 'lined',
-  lineSpacing: 8,
-  margin: 'right',
-  wordSpacing: 'normal',
-  seed: 1,
-};
-
 type Mode = 'wide' | 'medium' | 'narrow';
 type View = 'text' | 'preview';
+type Modal =
+  | { kind: 'export' }
+  | { kind: 'goodnotes' }
+  | { kind: 'formula'; tex: string; display: boolean; range: [number, number] | null }
+  | { kind: 'system' }
+  | { kind: 'creator'; editId?: string }
+  | null;
 
 function useMode(): Mode {
   const get = (): Mode => (window.innerWidth >= 1280 ? 'wide' : window.innerWidth >= 900 ? 'medium' : 'narrow');
@@ -44,35 +45,17 @@ function useMode(): Mode {
   return mode;
 }
 
-function fileNameFor(text: string): string {
+function baseNameFor(text: string): string {
   const first = normalizeText(text)
     .split('\n')
-    .map((l) => l.replace(/^#+\s*/, '').trim())
+    .map((l) => l.replace(/^#+\s*/, '').replace(/\*\*|__|<\/?u>/g, '').replace(/\\[([].*$/, '').trim())
     .find(Boolean);
-  // Nur ASCII: manche Browser verwerfen sonst den Dateinamen.
-  const base = (first || 'Schreibblatt')
-    .replace(/[äÄöÖüÜß]/g, (c) => ({ ä: 'ae', Ä: 'Ae', ö: 'oe', Ö: 'Oe', ü: 'ue', Ü: 'Ue', ß: 'ss' })[c] ?? c)
-    .replace(/[–—]/g, '-')
-    .normalize('NFKD')
-    .replace(/[^\x20-\x7e]/g, '')
-    .replace(/[\\/:*?"<>|]+/g, '')
-    .replace(/\s+/g, ' ')
-    .slice(0, 50)
-    .trim();
-  return `${base || 'Schreibblatt'}.pdf`;
-}
-
-interface ExportResult {
-  url: string;
-  name: string;
-  file: File;
-  pages: number;
+  return (first || 'Schreibblatt').slice(0, 60);
 }
 
 const initial = (() => {
   const saved = loadState();
-  const settings: Settings = { ...DEFAULT_SETTINGS, ...(saved?.settings ?? {}) };
-  settings.lineSpacing = normalizeLineSpacing(settings.paper, settings.lineSpacing);
+  const settings = migrateSettings(saved?.settings as unknown as Record<string, unknown>);
   const hasDraft = saved && typeof saved.text === 'string' && saved.isSample === false;
   return {
     text: hasDraft ? (saved!.text as string) : SAMPLE_TEXT,
@@ -94,12 +77,15 @@ export default function App() {
   const [drawerOpen, setDrawerOpen] = useState(false);
   const [zoom, setZoom] = useState<'width' | 'page'>('width');
   const [fonts, setFonts] = useState<FontEntry[]>(builtinEntries());
-  const [font, setFont] = useState<HandFont | null>(null);
+  const [main, setMain] = useState<{ font: GlyphFont; id: string; weight: number } | null>(null);
+  const [fallback, setFallback] = useState<GlyphFont | null>(null);
   const [fontError, setFontError] = useState<string | null>(null);
   const [saved, setSaved] = useState<'idle' | 'saved' | 'error'>('idle');
-  const [exporting, setExporting] = useState(false);
-  const [exported, setExported] = useState<ExportResult | null>(null);
-  const [exportError, setExportError] = useState<string | null>(null);
+  const [modal, setModal] = useState<Modal>(null);
+  const [selecting, setSelecting] = useState<null | 'export' | 'goodnotes'>(null);
+  const [selection, setSelection] = useState<Selection | null>(null);
+  const [notice, setNotice] = useState<string | null>(null);
+  const [quickBusy, setQuickBusy] = useState(false);
   const textRef = useRef<HTMLTextAreaElement>(null);
 
   // Eigene Schriften laden
@@ -107,41 +93,52 @@ export default function App() {
     const custom = await listCustomFonts();
     setFonts([...builtinEntries(), ...custom]);
     if (selectId) setSettings((s) => ({ ...s, fontId: selectId }));
-    else setSettings((s) => (s.fontId.startsWith('eigene:') && !custom.some((c) => c.id === s.fontId) ? { ...s, fontId: DEFAULT_FONT_ID } : s));
+    else setSettings((s) => ((s.fontId.startsWith('eigene:') || s.fontId.startsWith('hand:')) && !custom.some((c) => c.id === s.fontId) ? { ...s, fontId: DEFAULT_FONT_ID } : s));
   }, []);
   useEffect(() => {
     refreshFonts();
   }, [refreshFonts]);
 
-  // Gewählte Schrift laden
+  // Ersatzschrift für Sonderzeichen
+  useEffect(() => {
+    loadFont(FALLBACK_FONT_ID).then(setFallback, () => setFallback(null));
+  }, []);
+
+  // Gewählte Schrift laden (mit Strichstärke)
   useEffect(() => {
     let alive = true;
     setFontError(null);
-    loadFont(settings.fontId)
-      .then((f) => alive && setFont(f))
+    const id = settings.fontId;
+    const weight = settings.strokeWeight;
+    loadFont(id, weight)
+      .then((f) => alive && setMain({ font: f, id, weight }))
       .catch((e: Error) => {
         if (!alive) return;
         setFontError(e.message);
-        if (settings.fontId !== DEFAULT_FONT_ID) setSettings((s) => ({ ...s, fontId: DEFAULT_FONT_ID }));
+        if (id !== DEFAULT_FONT_ID) setSettings((s) => ({ ...s, fontId: DEFAULT_FONT_ID }));
       });
     return () => {
       alive = false;
     };
-  }, [settings.fontId]);
+  }, [settings.fontId, settings.strokeWeight]);
 
-  const profile = useMemo(
-    () => fonts.find((f) => f.id === font?.key)?.profile,
-    [fonts, font],
-  );
+  const profile = useMemo(() => fonts.find((f) => f.id === main?.id)?.profile, [fonts, main]);
 
-  // Layout: gemeinsame Grundlage für Vorschau und PDF
+  // Layout: gemeinsame Grundlage für Vorschau und alle Exporte
   const deferredText = useDeferredValue(text);
   const deferredSettings = useDeferredValue(settings);
-  const laid = useMemo<{ layout: DocumentLayout; font: HandFont } | null>(() => {
-    if (!font || !profile) return null;
-    return { layout: layoutDocument(deferredText, deferredSettings, font, profile), font };
-  }, [deferredText, deferredSettings, font, profile]);
-  const busy = deferredText !== text || deferredSettings !== settings || (font != null && font.key !== settings.fontId);
+  const layout = useMemo<DocumentLayout | null>(() => {
+    if (!main || !profile || !fallback) return null;
+    return layoutDocument(deferredText, deferredSettings, { main: main.font, profile, fallback });
+  }, [deferredText, deferredSettings, main, profile, fallback]);
+  const busy = deferredText !== text || deferredSettings !== settings || (main != null && (main.id !== settings.fontId || main.weight !== settings.strokeWeight));
+
+  /** Immer mit dem aktuellen Stand rechnen (nicht mit der verzögerten Vorschau). */
+  const getLayout = useCallback((): DocumentLayout | null => {
+    if (!main || !profile || !fallback) return null;
+    if (layout && deferredText === text && deferredSettings === settings) return layout;
+    return layoutDocument(text, settings, { main: main.font, profile, fallback });
+  }, [main, profile, fallback, layout, deferredText, deferredSettings, text, settings]);
 
   // Automatisch speichern
   useEffect(() => {
@@ -151,7 +148,6 @@ export default function App() {
     }, 350);
     return () => window.clearTimeout(t);
   }, [text, isSample, settings, currentPage, view]);
-
   useEffect(() => {
     const flush = () => saveState({ text, isSample, settings, currentPage, view });
     window.addEventListener('pagehide', flush);
@@ -161,7 +157,7 @@ export default function App() {
   const patchSettings = useCallback((p: Partial<Settings>) => setSettings((s) => ({ ...s, ...p })), []);
   const onPageChange = useCallback((p: number) => setCurrentPage(p), []);
 
-  // Text-Eingabe
+  // ---------------- Text-Eingabe ----------------
   const replaceAll = (t: string) => {
     setText(normalizeText(t));
     setIsSample(false);
@@ -175,15 +171,36 @@ export default function App() {
     });
   };
   const onPaste = (e: React.ClipboardEvent<HTMLTextAreaElement>) => {
-    if (!isSample) return;
-    const t = e.clipboardData.getData('text/plain');
-    if (!t) return;
-    e.preventDefault();
-    replaceAll(t);
+    const plain = e.clipboardData.getData('text/plain');
+    const html = e.clipboardData.getData('text/html');
+    if (!plain && !html) return;
+    const converted = normalizeText(convertClipboard(plain, html));
+    if (isSample) {
+      e.preventDefault();
+      replaceAll(converted);
+      return;
+    }
+    if (converted !== normalizeText(plain)) {
+      e.preventDefault();
+      insertAtCursor(e.currentTarget, converted);
+    }
   };
   const pasteFromClipboard = async () => {
     try {
-      const t = await navigator.clipboard.readText();
+      let plain = '';
+      let html = '';
+      if (typeof navigator.clipboard?.read === 'function') {
+        try {
+          const items = await navigator.clipboard.read();
+          for (const it of items) {
+            if (it.types.includes('text/html')) html = await (await it.getType('text/html')).text();
+            if (it.types.includes('text/plain')) plain = await (await it.getType('text/plain')).text();
+          }
+        } catch {
+          plain = await navigator.clipboard.readText();
+        }
+      } else plain = await navigator.clipboard.readText();
+      const t = convertClipboard(plain, html);
       if (t) replaceAll(t);
     } catch {
       textRef.current?.focus();
@@ -191,106 +208,140 @@ export default function App() {
     }
   };
 
-  // PDF
-  const exportPdf = async () => {
-    if (!font || !profile || exporting) return;
-    setExporting(true);
-    setExportError(null);
-    try {
-      // Immer mit dem aktuellen Stand rechnen (nicht mit einer verzögerten Vorschau).
-      const layout = layoutDocument(text, settings, font, profile);
-      const name = fileNameFor(text);
-      const bytes = await buildPdf(layout, font, { title: name.replace(/\.pdf$/, '') });
-      const blob = new Blob([bytes as BlobPart], { type: 'application/pdf' });
-      const file = new File([blob], name, { type: 'application/pdf' });
-      const url = URL.createObjectURL(blob);
-      const downloads = isHosted ? await hostDownloads() : null;
-      if (downloads) {
-        // Auf claude.ai: über die Download-Funktion der Plattform speichern
-        // (iPad/iPhone-App: Teilen-Menü mit „In Dateien sichern“).
-        try {
-          await downloads.save({ filename: name, data: blob });
-        } catch (err) {
-          URL.revokeObjectURL(url);
-          const msg = downloadErrorMessage(err);
-          if (msg) setExportError(msg);
-          return;
-        }
-      } else if (isHosted) {
-        URL.revokeObjectURL(url);
-        setExportError('PDF-Speichern ist in dieser Ansicht nicht verfügbar. Bitte die Seite neu laden.');
+  // ---------------- Formeln ----------------
+  const openFormulaEditor = () => {
+    const el = textRef.current;
+    if (el) {
+      const m = mathAt(el.value, el.selectionStart);
+      if (m) {
+        const inner = el.value.slice(m.start + m.open.length, m.end - m.close.length);
+        setModal({ kind: 'formula', tex: inner.trim(), display: m.open === '\\[' || m.open === '$$', range: [m.start, m.end] });
         return;
-      } else {
-        const a = document.createElement('a');
-        a.href = url;
-        a.download = name;
-        a.rel = 'noopener';
-        document.body.appendChild(a);
-        a.click();
-        a.remove();
       }
-      setExported((prev) => {
-        if (prev) URL.revokeObjectURL(prev.url);
-        return { url, name, file, pages: layout.pages.length };
-      });
-      (window as unknown as { __lastPdf?: Uint8Array }).__lastPdf = bytes;
-    } catch (e) {
-      setExportError(`PDF konnte nicht erstellt werden: ${(e as Error).message}`);
-    } finally {
-      setExporting(false);
+      const sel = el.value.slice(el.selectionStart, el.selectionEnd);
+      if (sel.trim()) {
+        setModal({ kind: 'formula', tex: sel.trim(), display: false, range: [el.selectionStart, el.selectionEnd] });
+        return;
+      }
+    }
+    setModal({ kind: 'formula', tex: '', display: true, range: null });
+  };
+  const insertFormula = (tex: string, display: boolean, range: [number, number] | null) => {
+    const el = textRef.current;
+    setModal(null);
+    if (!el) return;
+    if (isSample) {
+      replaceAll(display ? `\\[${tex}\\]` : `\\(${tex}\\)`);
+      return;
+    }
+    if (range) el.setSelectionRange(range[0], range[1]);
+    else {
+      // nicht mitten in eine bestehende Formel einfügen
+      const inside = mathAt(el.value, el.selectionStart);
+      if (inside) el.setSelectionRange(inside.end, inside.end);
+    }
+    const before = el.value.slice(0, el.selectionStart);
+    const block = display ? `${before && !before.endsWith('\n') ? '\n' : ''}\\[${tex}\\]\n` : `\\(${tex}\\)`;
+    requestAnimationFrame(() => insertAtCursor(el, block));
+  };
+  const toggleDetected = (src: string, asMath: boolean) =>
+    setSettings((s) => ({ ...s, mathIgnore: asMath ? s.mathIgnore.filter((x) => x !== src) : [...new Set([...s.mathIgnore, src])] }));
+
+  // ---------------- Bereichsauswahl ----------------
+  const startSelect = (from: 'export' | 'goodnotes') => {
+    setModal(null);
+    setSelecting(from);
+    if (mode === 'narrow') {
+      setView('preview');
+      setDrawerOpen(false);
     }
   };
-  const canShare = useMemo(() => {
-    if (!exported || isHosted || typeof navigator.canShare !== 'function') return false;
+  const finishSelect = () => {
+    const from = selecting;
+    setSelecting(null);
+    if (from) setModal({ kind: from });
+  };
+
+  // ---------------- Schnell-PDF ----------------
+  const baseName = useMemo(() => baseNameFor(text), [text]);
+  const quickPdf = async () => {
+    const l = getLayout();
+    if (!l || quickBusy) return;
+    setQuickBusy(true);
     try {
-      return navigator.canShare({ files: [exported.file] });
-    } catch {
-      return false;
-    }
-  }, [exported]);
-  const share = async () => {
-    if (!exported) return;
-    try {
-      await navigator.share({ files: [exported.file], title: exported.name });
-    } catch {
-      /* abgebrochen */
+      const file = await makePdf(l, l.pages.map((_, i) => i), baseName);
+      const r = await downloadFile(file);
+      (window as unknown as { __lastExport?: File }).__lastExport = file;
+      if (r.kind === 'error') setNotice(r.message);
+      else if (r.kind === 'downloaded' || r.kind === 'saved') setNotice(`${file.name} · ${l.pages.length} ${l.pages.length === 1 ? 'Seite' : 'Seiten'} gespeichert`);
+    } catch (e) {
+      setNotice(`PDF konnte nicht erstellt werden: ${(e as Error).message}`);
+    } finally {
+      setQuickBusy(false);
     }
   };
 
-  // Test-/Diagnose-Schnittstelle (nur lesend): erlaubt den Vergleich Vorschau ↔ PDF.
+  // Test-/Diagnose-Schnittstelle (nur lesend): Vergleich Vorschau ↔ Export.
   useEffect(() => {
     (window as unknown as { __schreibblatt?: unknown }).__schreibblatt = {
-      layout: laid?.layout,
+      layout,
       settings,
-      renderPage: (i: number, widthPx: number) => {
-        if (!laid) return null;
+      renderPage: (i: number, widthPx: number, background: 'paper' | 'white' | 'transparent' = 'paper') => {
+        if (!layout) return null;
         const c = document.createElement('canvas');
         c.width = widthPx;
-        c.height = Math.round((widthPx * laid.layout.paper.height) / laid.layout.paper.width);
-        drawPage(c.getContext('2d')!, laid.layout, i, laid.font, widthPx / laid.layout.paper.width);
+        c.height = Math.round((widthPx * layout.paper.height) / layout.paper.width);
+        drawPage(c.getContext('2d')!, layout, i, widthPx / layout.paper.width, { background });
         return c.toDataURL('image/png');
       },
+      exportPdf: async (pages?: number[]) => {
+        const l = getLayout();
+        if (!l) return null;
+        const f = await makePdf(l, pages ?? l.pages.map((_, i) => i), baseName);
+        return new Uint8Array(await f.arrayBuffer());
+      },
+      exportImage: async (pages: number[], opts: { kind: 'png' | 'jpg'; dpi: number; background: 'paper' | 'white' | 'transparent'; area: 'page' | 'crop'; quality?: number }) => {
+        const l = getLayout();
+        if (!l) return null;
+        const f = await makeImages(l, pages, baseName, opts);
+        return { name: f.name, type: f.type, bytes: new Uint8Array(await f.arrayBuffer()) };
+      },
+      pngInfo: async (page: number, dpi: number) => {
+        const l = getLayout();
+        if (!l) return null;
+        const r = await renderPng(l, page, { dpi, background: 'transparent', area: 'page' });
+        return { width: r.width, height: r.height, size: r.blob.size };
+      },
     };
-  }, [laid, settings]);
+  }, [layout, settings, getLayout, baseName]);
 
-  const pageCount = laid?.layout.pages.length ?? 0;
+  const pageCount = layout?.pages.length ?? 0;
   const showText = mode === 'narrow' ? view === 'text' : mode === 'wide' || sideTab === 'text';
   const showPreview = mode !== 'narrow' || view === 'preview';
   const showSideSettings = mode === 'wide' || (mode === 'medium' && sideTab === 'style');
-  const drawerVisible = mode === 'narrow' && view === 'preview' && drawerOpen;
+  const drawerVisible = mode === 'narrow' && view === 'preview' && drawerOpen && !selecting;
+  const detected = layout?.detected ?? [];
 
   const settingsPanel = (
-    <SettingsPanel settings={settings} fonts={fonts} onChange={patchSettings} onFontsChanged={refreshFonts} />
+    <SettingsPanel
+      settings={settings}
+      fonts={fonts}
+      onChange={patchSettings}
+      onFontsChanged={refreshFonts}
+      onCreateHandwriting={(editId) => setModal({ kind: 'creator', editId })}
+      detectedCount={detected.length}
+    />
   );
 
   const words = useMemo(() => (text.trim() ? text.trim().split(/\s+/).length : 0), [text]);
+  const previewFonts = useMemo(() => ({ main: main?.font ?? null, fallback, profile }), [main, fallback, profile]);
 
   const textPanel = (
     <div className="text-panel" hidden={!showText}>
       {isSample && (
         <div className="sample-banner" role="note">
           <p>
-            <strong>Beispieltext.</strong> Füge einfach deinen eigenen Text ein – er ersetzt das Beispiel vollständig.
+            <strong>Beispieltext.</strong> Füge einfach deinen eigenen Text ein – auch komplette ChatGPT-Antworten mit Formeln. Er ersetzt das Beispiel vollständig.
           </p>
           <div className="sample-actions">
             {!isHosted && (
@@ -304,6 +355,7 @@ export default function App() {
           </div>
         </div>
       )}
+      <MathToolbar textRef={textRef} onEditFormula={openFormulaEditor} onSystem={() => setModal({ kind: 'system' })} />
       <label htmlFor="text" className="visually-hidden">
         Dein Text
       </label>
@@ -314,7 +366,7 @@ export default function App() {
         value={text}
         spellCheck
         lang="de"
-        placeholder={'Text hier einfügen …\n\n# Überschrift\nAbsatz …\n1. Aufgabe'}
+        placeholder={'Text hier einfügen …\n\n# Überschrift\nAbsatz mit Formel \\(x^2\\) …\n1. Aufgabe'}
         onChange={(e) => {
           setText(e.target.value);
           setIsSample(false);
@@ -327,11 +379,12 @@ export default function App() {
           }
         }}
       />
+      {settings.mathAuto && <DetectedList detected={detected} ignored={settings.mathIgnore} onToggle={toggleDetected} />}
       <div className="text-footer">
         <span>
           {words} {words === 1 ? 'Wort' : 'Wörter'} · {pageCount} {pageCount === 1 ? 'Seite' : 'Seiten'}
         </span>
-        <span className="hint"># Überschrift · 1. Aufgabe · - Punkt</span>
+        <span className="hint"># Überschrift · **fett** · 1. Aufgabe · \(x^2\)</span>
       </div>
     </div>
   );
@@ -352,13 +405,7 @@ export default function App() {
             <button type="button" role="tab" aria-selected={view === 'text'} className={view === 'text' ? 'active' : ''} onClick={() => setView('text')}>
               Text
             </button>
-            <button
-              type="button"
-              role="tab"
-              aria-selected={view === 'preview'}
-              className={view === 'preview' ? 'active' : ''}
-              onClick={() => setView('preview')}
-            >
+            <button type="button" role="tab" aria-selected={view === 'preview'} className={view === 'preview' ? 'active' : ''} onClick={() => setView('preview')}>
               Vorschau
             </button>
           </div>
@@ -377,7 +424,7 @@ export default function App() {
             }}
             aria-expanded={drawerVisible}
           >
-            Aa Stil
+            Aa <span className="label-long">Stil</span>
           </button>
         )}
         {showPreview && mode !== 'narrow' && (
@@ -385,11 +432,20 @@ export default function App() {
             {zoom === 'width' ? 'Ganze Seite' : 'Seitenbreite'}
           </button>
         )}
-        <button type="button" className="btn btn-primary btn-pdf" onClick={exportPdf} disabled={!laid || exporting}>
+        <button type="button" className="btn btn-secondary btn-goodnotes" onClick={() => setModal({ kind: 'goodnotes' })} disabled={!layout} title="In Goodnotes öffnen">
+          <svg width="18" height="18" viewBox="0 0 24 24" aria-hidden>
+            <path d="M12 15V3m0 0L7.5 7.5M12 3l4.5 4.5M5 12v7a2 2 0 002 2h10a2 2 0 002-2v-7" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" />
+          </svg>
+          <span className="label-long">Goodnotes</span>
+        </button>
+        <button type="button" className="btn btn-secondary" onClick={() => setModal({ kind: 'export' })} disabled={!layout}>
+          Export<span className="label-long"> …</span>
+        </button>
+        <button type="button" className="btn btn-primary btn-pdf" onClick={quickPdf} disabled={!layout || quickBusy}>
           <svg width="18" height="18" viewBox="0 0 24 24" aria-hidden>
             <path d="M12 3v12m0 0l-5-5m5 5l5-5M4 19h16" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" />
           </svg>
-          {exporting ? 'Wird erstellt …' : 'PDF herunterladen'}
+          {quickBusy ? 'Wird erstellt …' : <>PDF<span className="label-long"> herunterladen</span></>}
         </button>
       </header>
 
@@ -414,8 +470,7 @@ export default function App() {
 
         <section className="stage" hidden={!showPreview} aria-label="Vorschau">
           <Preview
-            layout={laid?.layout ?? null}
-            font={laid?.font ?? null}
+            layout={layout}
             currentPage={currentPage}
             onPageChange={onPageChange}
             visible={showPreview}
@@ -423,6 +478,10 @@ export default function App() {
             zoom={mode === 'narrow' ? 'width' : zoom}
             bottomInset={drawerVisible ? Math.round(window.innerHeight * 0.48) : 0}
             busy={busy}
+            selecting={!!selecting}
+            selection={selection}
+            onSelection={setSelection}
+            onSelectDone={finishSelect}
           />
           {drawerVisible && (
             <div className="drawer" role="dialog" aria-label="Schrift und Papier">
@@ -440,32 +499,72 @@ export default function App() {
         {mode === 'wide' && <aside className="side side-right">{settingsPanel}</aside>}
       </main>
 
-      {(fontError || exportError) && (
-        <div className="toast toast-error" role="alert">
-          <span>{exportError || fontError}</span>
-          <button type="button" className="btn btn-ghost btn-small" onClick={() => { setExportError(null); setFontError(null); }}>
-            OK
-          </button>
-        </div>
+      {modal?.kind === 'export' && (
+        <ExportDialog
+          getLayout={getLayout}
+          currentPage={currentPage}
+          pageCount={pageCount}
+          baseName={baseName}
+          selection={selection}
+          settings={settings}
+          onSettings={patchSettings}
+          onStartSelect={() => startSelect('export')}
+          onClose={() => setModal(null)}
+        />
       )}
-      {exported && !exportError && (
-        <div className="toast" role="status">
-          <span>
-            <strong>{exported.name}</strong> · {exported.pages} {exported.pages === 1 ? 'Seite' : 'Seiten'}
-          </span>
-          {isHosted ? (
-            <span className="toast-note">gespeichert</span>
-          ) : (
-            <a className="btn btn-ghost btn-small" href={exported.url} target="_blank" rel="noreferrer">
-              Öffnen
-            </a>
-          )}
-          {canShare && (
-            <button type="button" className="btn btn-ghost btn-small" onClick={share}>
-              Teilen / In Dateien sichern
+      {modal?.kind === 'goodnotes' && (
+        <GoodnotesSheet
+          getLayout={getLayout}
+          currentPage={currentPage}
+          pageCount={pageCount}
+          baseName={baseName}
+          selection={selection}
+          onStartSelect={() => startSelect('goodnotes')}
+          onClose={() => setModal(null)}
+        />
+      )}
+      {modal?.kind === 'formula' && (
+        <FormulaDialog
+          initial={modal.tex}
+          display={modal.display}
+          replacing={!!modal.range}
+          settings={settings}
+          fonts={previewFonts}
+          onClose={() => setModal(null)}
+          onInsert={(tex, display) => insertFormula(tex, display, modal.range)}
+        />
+      )}
+      {modal?.kind === 'system' && (
+        <SystemDialog settings={settings} fonts={previewFonts} onClose={() => setModal(null)} onInsert={(tex) => insertFormula(tex, true, null)} />
+      )}
+      {modal?.kind === 'creator' && (
+        <HandwritingCreator
+          editId={modal.editId}
+          settings={settings}
+          fallback={fallback}
+          onClose={() => setModal(null)}
+          onSaved={async (id, persisted) => {
+            setModal(null);
+            await refreshFonts(id);
+            setNotice(persisted ? 'Deine Handschrift ist gespeichert und ausgewählt.' : 'Deine Handschrift gilt nur bis zum Neuladen (diese Ansicht erlaubt kein dauerhaftes Speichern).');
+          }}
+        />
+      )}
+
+      {(fontError || layout?.mathErrors.length) && !notice ? (
+        <div className={`toast${fontError ? ' toast-error' : ''}`} role={fontError ? 'alert' : 'status'}>
+          <span>{fontError || `Formel nicht lesbar: ${layout!.mathErrors[0]}`}</span>
+          {fontError && (
+            <button type="button" className="btn btn-ghost btn-small" onClick={() => setFontError(null)}>
+              OK
             </button>
           )}
-          <button type="button" className="btn btn-ghost btn-small" aria-label="Schließen" onClick={() => setExported(null)}>
+        </div>
+      ) : null}
+      {notice && (
+        <div className="toast" role="status">
+          <span>{notice}</span>
+          <button type="button" className="btn btn-ghost btn-small" aria-label="Schließen" onClick={() => setNotice(null)}>
             ×
           </button>
         </div>

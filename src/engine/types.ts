@@ -1,48 +1,115 @@
-export type PaperKind = 'lined' | 'grid' | 'blank';
+export type PatternKind = 'lined' | 'grid' | 'dots' | 'blank';
 export type MarginKind = 'none' | 'left' | 'right' | 'both';
-export type InkKind = 'blue' | 'black';
-export type WordSpacingKind = 'normal' | 'wide';
+export type PenKind = 'kuli' | 'fueller' | 'bleistift' | 'fineliner';
+export type PageFormat = 'A4' | 'A5';
+export type Orientation = 'portrait' | 'landscape';
 
 export interface Settings {
   fontId: string;
+  /** Voreinstellung für „Handschrift anpassen“ ('eigen' = frei eingestellt). */
+  handPreset: string;
   /** Schriftgröße in Prozent (100 = Standard für den Zeilenabstand). */
   sizePct: number;
-  ink: InkKind;
-  /** Natürliche Variation 0–100. */
-  variation: number;
-  paper: PaperKind;
-  /** Zeilenabstand in mm. */
-  lineSpacing: number;
-  margin: MarginKind;
-  wordSpacing: WordSpacingKind;
+  /** Natürlichkeit 0–100: Schwankungen ganzer Wörter, Tempo, Tinte. */
+  naturalness: number;
+  /** Unregelmäßigkeit 0–100: Buchstabenformen, Einzelzeichen. */
+  irregularity: number;
+  /** Zusätzliche Schriftneigung in Grad (positiv = nach rechts). */
+  slant: number;
+  /** Größenvariation 0–100. */
+  sizeVariation: number;
+  /** Buchstabenabstand in Promille der Schriftgröße (-60 … +120). */
+  letterSpacing: number;
+  /** Wortabstand in Prozent (50 … 220). */
+  wordSpacing: number;
+  /** Schwankung der Grundlinie 0–100. */
+  baselineWobble: number;
+  /** Tintenintensität 30–100. */
+  inkIntensity: number;
+  /** Strichstärke -100 … +100 (0 = Original). */
+  strokeWeight: number;
+  pen: PenKind;
+  /** Tintenfarbe als #rrggbb. */
+  inkColor: string;
   /** Zufallsvariante: gleiche Zahl → gleiches Schriftbild. */
   seed: number;
+
+  // Papier
+  paperPreset: string;
+  format: PageFormat;
+  orientation: Orientation;
+  pattern: PatternKind;
+  /** Zeilenabstand (Abstand der Schreiblinien) in mm. */
+  lineSpacing: number;
+  /** Kästchen- bzw. Punktabstand in mm. */
+  gridSize: number;
+  margin: MarginKind;
+  /** Abstand der roten Randlinie vom Blattrand in mm (Korrekturrand). */
+  marginWidth: number;
+  /** '#rrggbb' oder 'transparent'. */
+  paperColor: string;
+  lineColor: string;
+  /** Linienstärke in pt. */
+  lineWidth: number;
+  marginColor: string;
+  /** Seitenränder des Schreibbereichs in mm. */
+  pageMargins: { top: number; bottom: number; left: number; right: number };
+  /** Lochung (Collegeblock). */
+  holes: boolean;
+  /** Kopfzeile (Collegeblock). */
+  header: boolean;
+
+  // Darstellung von Formatierungen
+  headingUnderline: boolean;
+  headingLarger: boolean;
+  headingColored: boolean;
+  headingColor: string;
+  resultDoubleUnderline: boolean;
+  taskSpacing: boolean;
+
+  // Mathematik
+  mathAuto: boolean;
+  /** Automatisch erkannte Ausdrücke, die als normaler Text bleiben sollen. */
+  mathIgnore: string[];
 }
+
+export type RGB = [number, number, number];
 
 /** Affine 2D-Matrix [a, b, c, d, e, f] in Seitenkoordinaten (pt, y nach unten). */
 export type Matrix = [number, number, number, number, number, number];
 
 export interface PlacedGlyph {
+  /** Schlüssel der Schrift (siehe DocumentLayout.fonts). */
+  f: string;
   glyphId: number;
+  /** Formvariante (0 = Original). */
+  v: number;
   m: Matrix;
+  /** Zusätzliche Strichstärke in pt (0 = nur füllen). */
+  sw: number;
+  color: RGB;
 }
 
 export interface PlacedWord {
   glyphs: PlacedGlyph[];
-  /** RGB 0–1 */
-  color: [number, number, number];
-  /** Grobe Begrenzung in pt (für Tests und Hervorhebung). */
   x0: number;
   x1: number;
   baseline: number;
   text: string;
 }
 
+/** Pfadbefehle in Seitenkoordinaten (pt). */
+export type StrokeCmd =
+  | { t: 'M'; x: number; y: number }
+  | { t: 'L'; x: number; y: number }
+  | { t: 'C'; x1: number; y1: number; x2: number; y2: number; x: number; y: number };
+
 export interface Stroke {
-  /** Kubische Bézierkurve in pt: Start, Kontrollpunkt 1, Kontrollpunkt 2, Ende. */
-  pts: [number, number, number, number, number, number, number, number];
+  cmds: StrokeCmd[];
   width: number;
-  color: [number, number, number];
+  color: RGB;
+  /** Gefüllte Form statt Linie (z. B. Pfeilspitzen, Punkte). */
+  fill?: boolean;
 }
 
 export interface PlacedLine {
@@ -51,6 +118,9 @@ export interface PlacedLine {
   strokes: Stroke[];
   /** Quelltext der Zeile (für Tests). */
   text: string;
+  /** Senkrechte Ausdehnung (für Zuschnitt). */
+  top: number;
+  bottom: number;
 }
 
 export interface PageLayout {
@@ -64,21 +134,62 @@ export interface PaperRule {
   x2: number;
   y2: number;
   width: number;
-  color: [number, number, number];
+  color: RGB;
+  /** Runde Enden (für Punktraster). */
+  round?: boolean;
+}
+
+export interface PaperCircle {
+  cx: number;
+  cy: number;
+  r: number;
+  color: RGB;
 }
 
 export interface PaperGeometry {
   width: number;
   height: number;
+  /** null = transparent */
+  background: RGB | null;
   rules: PaperRule[];
+  circles: PaperCircle[];
   baselines: number[];
   textLeft: number;
   textRight: number;
   pitch: number;
 }
 
+export interface GlyphOutline {
+  cmds: PathCmd[];
+  bbox: [number, number, number, number];
+}
+
+export type PathCmd =
+  | { t: 'M'; v: [number, number] }
+  | { t: 'L'; v: [number, number] }
+  | { t: 'Q'; v: [number, number, number, number] }
+  | { t: 'C'; v: [number, number, number, number, number, number] }
+  | { t: 'Z' };
+
+/** Liefert die (ggf. leicht verformten) Umrisse für platzierte Glyphen. */
+export interface GlyphProvider {
+  key(g: PlacedGlyph): string;
+  outline(g: PlacedGlyph): GlyphOutline;
+}
+
+export interface DetectedMath {
+  /** Originaltext im Eingabefeld. */
+  src: string;
+  tex: string;
+}
+
 export interface DocumentLayout {
   fontKey: string;
   paper: PaperGeometry;
   pages: PageLayout[];
+  glyphs: GlyphProvider;
+  /** Automatisch erkannte Formeln (für die Korrekturliste). */
+  detected: DetectedMath[];
+  /** Fehlermeldungen beim Formelsatz. */
+  mathErrors: string[];
 }

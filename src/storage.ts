@@ -1,3 +1,4 @@
+import type { HandwritingSet } from './fonts/drawn';
 import type { Settings } from './engine/types';
 
 const KEY = 'schreibblatt.v1';
@@ -28,7 +29,7 @@ export function saveState(s: SavedState): boolean {
   }
 }
 
-// ---- IndexedDB für eigene Schriften (bleiben auf dem Gerät) ----
+// ---- IndexedDB für eigene Schriften und Handschriften (bleiben auf dem Gerät) ----
 
 export interface StoredFont {
   id: string;
@@ -39,24 +40,27 @@ export interface StoredFont {
 }
 
 const DB = 'schreibblatt';
-const STORE = 'fonts';
+const FONTS = 'fonts';
+const HANDS = 'handwriting';
 
 function openDb(): Promise<IDBDatabase> {
   return new Promise((resolve, reject) => {
-    const req = indexedDB.open(DB, 1);
+    const req = indexedDB.open(DB, 2);
     req.onupgradeneeded = () => {
-      req.result.createObjectStore(STORE, { keyPath: 'id' });
+      const db = req.result;
+      if (!db.objectStoreNames.contains(FONTS)) db.createObjectStore(FONTS, { keyPath: 'id' });
+      if (!db.objectStoreNames.contains(HANDS)) db.createObjectStore(HANDS, { keyPath: 'id' });
     };
     req.onsuccess = () => resolve(req.result);
     req.onerror = () => reject(req.error);
   });
 }
 
-async function tx<T>(mode: IDBTransactionMode, fn: (s: IDBObjectStore) => IDBRequest<T>): Promise<T> {
+async function tx<T>(store: string, mode: IDBTransactionMode, fn: (s: IDBObjectStore) => IDBRequest<T>): Promise<T> {
   const db = await openDb();
   return new Promise<T>((resolve, reject) => {
-    const t = db.transaction(STORE, mode);
-    const req = fn(t.objectStore(STORE));
+    const t = db.transaction(store, mode);
+    const req = fn(t.objectStore(store));
     req.onsuccess = () => resolve(req.result);
     req.onerror = () => reject(req.error);
     t.oncomplete = () => db.close();
@@ -64,8 +68,15 @@ async function tx<T>(mode: IDBTransactionMode, fn: (s: IDBObjectStore) => IDBReq
 }
 
 export const fontStore = {
-  all: () => tx<StoredFont[]>('readonly', (s) => s.getAll() as IDBRequest<StoredFont[]>),
-  get: (id: string) => tx<StoredFont | undefined>('readonly', (s) => s.get(id) as IDBRequest<StoredFont | undefined>),
-  put: (f: StoredFont) => tx('readwrite', (s) => s.put(f)),
-  remove: (id: string) => tx('readwrite', (s) => s.delete(id)),
+  all: () => tx<StoredFont[]>(FONTS, 'readonly', (s) => s.getAll() as IDBRequest<StoredFont[]>),
+  get: (id: string) => tx<StoredFont | undefined>(FONTS, 'readonly', (s) => s.get(id) as IDBRequest<StoredFont | undefined>),
+  put: (f: StoredFont) => tx(FONTS, 'readwrite', (s) => s.put(f)),
+  remove: (id: string) => tx(FONTS, 'readwrite', (s) => s.delete(id)),
+};
+
+export const handStore = {
+  all: () => tx<HandwritingSet[]>(HANDS, 'readonly', (s) => s.getAll() as IDBRequest<HandwritingSet[]>),
+  get: (id: string) => tx<HandwritingSet | undefined>(HANDS, 'readonly', (s) => s.get(id) as IDBRequest<HandwritingSet | undefined>),
+  put: (h: HandwritingSet) => tx(HANDS, 'readwrite', (s) => s.put(h)),
+  remove: (id: string) => tx(HANDS, 'readwrite', (s) => s.delete(id)),
 };

@@ -1,84 +1,110 @@
-import type { MarginKind, PaperGeometry, PaperKind, PaperRule } from './types';
+import { hexToRgb } from './settings';
+import type { PaperCircle, PaperGeometry, PaperRule, Settings } from './types';
 
 export const MM = 72 / 25.4;
 export const A4_W = 210 * MM;
 export const A4_H = 297 * MM;
 
-const RULE_COLOR: [number, number, number] = [0.62, 0.68, 0.76];
-const GRID_COLOR: [number, number, number] = [0.66, 0.74, 0.82];
-const MARGIN_COLOR: [number, number, number] = [0.86, 0.33, 0.33];
-
-/** Erste Grundlinie und letzte erlaubte Grundlinie (mm). Unterlängen der
- *  letzten Zeile haben darunter noch mindestens 15 mm Platz. */
-const FIRST_BASELINE_MM = 25;
-const LAST_BASELINE_MM = 282;
-const GRID_MM = 5;
-const GRID_TOP_MM = 10;
-const GRID_BOTTOM_MM = 290;
-const GRID_LEFT_MM = 10;
-const GRID_RIGHT_MM = 200;
-const MARGIN_LEFT_MM = 25;
-const MARGIN_RIGHT_MM = 185;
+export function pageSize(s: Pick<Settings, 'format' | 'orientation'>): { w: number; h: number } {
+  const [w, h] = s.format === 'A5' ? [148, 210] : [210, 297];
+  return s.orientation === 'landscape' ? { w: h * MM, h: w * MM } : { w: w * MM, h: h * MM };
+}
 
 export interface LineSpacingOption {
   value: number;
   label: string;
 }
 
-export function lineSpacingOptions(paper: PaperKind): LineSpacingOption[] {
-  if (paper === 'grid') {
-    return [
-      { value: 5, label: 'Jede Kästchenreihe (5 mm)' },
-      { value: 10, label: 'Jede zweite Reihe (10 mm)' },
-    ];
+/** Sinnvolle Zeilenabstände für das gewählte Muster. */
+export function lineSpacingOptions(pattern: Settings['pattern'], grid: number): LineSpacingOption[] {
+  if (pattern === 'grid' || pattern === 'dots') {
+    return [1, 2, 3].map((n) => ({ value: grid * n, label: `${n === 1 ? 'Jede Kästchenreihe' : n === 2 ? 'Jede zweite Reihe' : 'Jede dritte Reihe'} (${+(grid * n).toFixed(1)} mm)` }));
   }
-  return [
-    { value: 7, label: 'Eng (7 mm)' },
-    { value: 8, label: 'Normal (8 mm)' },
-    { value: 9, label: 'Weit (9 mm)' },
-    { value: 10, label: 'Sehr weit (10 mm)' },
-  ];
+  return [6, 7, 8, 9, 10, 12].map((v) => ({ value: v, label: `${v} mm` }));
 }
 
-export function normalizeLineSpacing(paper: PaperKind, value: number): number {
-  const opts = lineSpacingOptions(paper);
-  if (opts.some((o) => o.value === value)) return value;
-  return paper === 'grid' ? 10 : 8;
+export function normalizeLineSpacing(pattern: Settings['pattern'], value: number, grid: number): number {
+  if (pattern === 'grid' || pattern === 'dots') {
+    const n = Math.max(1, Math.round(value / grid));
+    return grid * Math.min(3, n);
+  }
+  return Math.max(5, Math.min(14, value));
 }
 
-export function buildPaper(paper: PaperKind, spacingMm: number, margin: MarginKind): PaperGeometry {
-  const pitchMm = normalizeLineSpacing(paper, spacingMm);
+const LIGHT = (c: [number, number, number], k: number): [number, number, number] => c.map((v) => v + (1 - v) * k) as [number, number, number];
+
+export function buildPaper(s: Settings): PaperGeometry {
+  const { w: W, h: H } = pageSize(s);
+  const small = s.format === 'A5';
+  const scale = small ? 0.8 : 1;
+  const pitchMm = normalizeLineSpacing(s.pattern, s.lineSpacing, s.gridSize);
+  const pitch = pitchMm * MM;
   const rules: PaperRule[] = [];
+  const circles: PaperCircle[] = [];
+  const lineColor = hexToRgb(s.lineColor);
+  const marginColor = hexToRgb(s.marginColor);
+  const background = s.paperColor === 'transparent' ? null : hexToRgb(s.paperColor);
+  const lw = s.lineWidth;
+  const top = Math.max(6, s.pageMargins.top * scale) * MM + (s.header ? 8 * MM : 0);
+  const bottom = H - Math.max(6, s.pageMargins.bottom * scale) * MM;
+
   const baselines: number[] = [];
-  const hair = 0.45; // pt
-  for (let y = FIRST_BASELINE_MM; y <= LAST_BASELINE_MM + 1e-6; y += pitchMm) {
-    baselines.push(y * MM);
+  if (s.pattern === 'grid' || s.pattern === 'dots') {
+    const g = s.gridSize * MM;
+    const gridTop = 10 * MM * scale;
+    // Schreiblinien liegen auf Kästchenlinien
+    let y = gridTop + Math.ceil((top - gridTop) / g - 1e-6) * g;
+    for (; y <= bottom + 1e-6; y += pitch) baselines.push(y);
+    const gx0 = 10 * MM * scale;
+    const nx = Math.floor((W - 2 * gx0) / g + 1e-6);
+    const x0 = (W - nx * g) / 2;
+    const ny = Math.floor((H - gridTop - 7 * MM * scale) / g + 1e-6);
+    if (s.pattern === 'grid') {
+      for (let i = 0; i <= ny; i++) rules.push({ x1: x0, y1: gridTop + i * g, x2: x0 + nx * g, y2: gridTop + i * g, width: lw, color: lineColor });
+      for (let i = 0; i <= nx; i++) rules.push({ x1: x0 + i * g, y1: gridTop, x2: x0 + i * g, y2: gridTop + ny * g, width: lw, color: lineColor });
+    } else {
+      for (let j = 0; j <= ny; j++)
+        for (let i = 0; i <= nx; i++) {
+          const x = x0 + i * g, y2 = gridTop + j * g;
+          rules.push({ x1: x, y1: y2, x2: x, y2: y2, width: Math.max(0.6, lw), color: lineColor, round: true });
+        }
+    }
+  } else {
+    for (let y = top; y <= bottom + 1e-6; y += pitch) baselines.push(y);
+    if (s.pattern === 'lined') {
+      for (const b of baselines) rules.push({ x1: 0, y1: b, x2: W, y2: b, width: lw, color: lineColor });
+    }
   }
 
-  if (paper === 'lined') {
-    for (const b of baselines) {
-      rules.push({ x1: 0, y1: b, x2: A4_W, y2: b, width: hair, color: RULE_COLOR });
-    }
-  } else if (paper === 'grid') {
-    for (let y = GRID_TOP_MM; y <= GRID_BOTTOM_MM + 1e-6; y += GRID_MM) {
-      rules.push({ x1: GRID_LEFT_MM * MM, y1: y * MM, x2: GRID_RIGHT_MM * MM, y2: y * MM, width: 0.4, color: GRID_COLOR });
-    }
-    for (let x = GRID_LEFT_MM; x <= GRID_RIGHT_MM + 1e-6; x += GRID_MM) {
-      rules.push({ x1: x * MM, y1: GRID_TOP_MM * MM, x2: x * MM, y2: GRID_BOTTOM_MM * MM, width: 0.4, color: GRID_COLOR });
-    }
+  // Ränder
+  let textLeft = Math.max(6, s.pageMargins.left * scale) * MM;
+  let textRight = W - Math.max(6, s.pageMargins.right * scale) * MM;
+  const mw = Math.min(s.marginWidth * scale, W / MM / 3) * MM;
+  const mTop = s.pattern === 'grid' || s.pattern === 'dots' ? 10 * MM * scale : 0;
+  const mBottom = s.pattern === 'grid' || s.pattern === 'dots' ? H - 7 * MM * scale : H;
+  if (s.margin === 'left' || s.margin === 'both') {
+    rules.push({ x1: mw, y1: mTop, x2: mw, y2: mBottom, width: Math.max(0.6, lw * 1.5), color: marginColor });
+    textLeft = Math.max(textLeft, mw + 3.5 * MM);
   }
-
-  const top = paper === 'grid' ? GRID_TOP_MM * MM : 0;
-  const bottom = paper === 'grid' ? GRID_BOTTOM_MM * MM : A4_H;
-  let textLeft = 20 * MM;
-  let textRight = 192 * MM;
-  if (margin === 'left' || margin === 'both') {
-    rules.push({ x1: MARGIN_LEFT_MM * MM, y1: top, x2: MARGIN_LEFT_MM * MM, y2: bottom, width: 0.7, color: MARGIN_COLOR });
-    textLeft = (MARGIN_LEFT_MM + 3.5) * MM;
+  if (s.margin === 'right' || s.margin === 'both') {
+    rules.push({ x1: W - mw, y1: mTop, x2: W - mw, y2: mBottom, width: Math.max(0.6, lw * 1.5), color: marginColor });
+    textRight = Math.min(textRight, W - mw - 3 * MM);
   }
-  if (margin === 'right' || margin === 'both') {
-    rules.push({ x1: MARGIN_RIGHT_MM * MM, y1: top, x2: MARGIN_RIGHT_MM * MM, y2: bottom, width: 0.7, color: MARGIN_COLOR });
-    textRight = (MARGIN_RIGHT_MM - 3) * MM;
+  if (s.header) {
+    const hy = top - 8 * MM - 2 * MM;
+    rules.push({ x1: 0, y1: hy, x2: W, y2: hy, width: lw * 1.6, color: lineColor });
+    rules.push({ x1: W * 0.62, y1: hy - 7 * MM, x2: W * 0.62, y2: hy, width: lw, color: LIGHT(lineColor, 0.2) });
   }
-  return { width: A4_W, height: A4_H, rules, baselines, textLeft, textRight, pitch: pitchMm * MM };
+  if (s.holes) {
+    const hx = (s.orientation === 'landscape' ? 0 : 0) + 7.5 * MM * scale;
+    const n = small ? 2 : 4;
+    const spacing = small ? 80 * MM : 80 * MM;
+    const mid = H / 2;
+    const ys = n === 4 ? [-1.5, -0.5, 0.5, 1.5].map((k) => mid + k * spacing) : [-0.5, 0.5].map((k) => mid + k * spacing);
+    for (const cy of ys) if (cy > 8 * MM && cy < H - 8 * MM) circles.push({ cx: hx, cy, r: 2.75 * MM, color: [0.86, 0.86, 0.86] });
+    textLeft = Math.max(textLeft, 16 * MM * scale);
+  }
+  if (textRight - textLeft < 40 * MM) textRight = textLeft + 40 * MM;
+  if (!baselines.length) baselines.push(top);
+  return { width: W, height: H, background, rules, circles, baselines, textLeft, textRight, pitch };
 }

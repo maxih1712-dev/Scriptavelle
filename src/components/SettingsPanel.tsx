@@ -1,183 +1,285 @@
 import { lineSpacingOptions, normalizeLineSpacing } from '../engine/paper';
-import type { InkKind, MarginKind, PaperKind, Settings, WordSpacingKind } from '../engine/types';
+import { DEFAULT_SETTINGS, HAND_PRESETS, INK_COLORS, PAPER_PRESETS, PENS } from '../engine/settings';
+import type { MarginKind, PatternKind, Settings } from '../engine/types';
 import type { FontEntry } from '../fonts/manager';
 import { BUILTIN_FONTS } from '../fonts/registry';
 import { FontPicker } from './FontPicker';
+import { ColorField, Section, Segmented, Slider, Toggle } from './ui';
 
 interface Props {
   settings: Settings;
   fonts: FontEntry[];
   onChange: (patch: Partial<Settings>) => void;
   onFontsChanged: (selectId?: string) => void;
+  onCreateHandwriting: (editId?: string) => void;
+  detectedCount: number;
 }
 
-function Segmented<T extends string>({
-  value,
-  options,
-  onChange,
-  label,
-}: {
-  value: T;
-  options: { value: T; label: string; swatch?: string }[];
-  onChange: (v: T) => void;
-  label: string;
-}) {
+const HAND_KEYS = ['naturalness', 'irregularity', 'slant', 'sizeVariation', 'letterSpacing', 'wordSpacing', 'baselineWobble', 'inkIntensity'] as const;
+
+function PaperThumb({ id }: { id: string }) {
+  const p = PAPER_PRESETS.find((x) => x.id === id)!.values;
+  const bg = p.paperColor === 'transparent' ? 'repeating-conic-gradient(#e9e9e9 0 25%, #fff 0 50%) 0 0 / 8px 8px' : p.paperColor;
+  const lc = p.lineColor ?? '#9eadc2';
+  let pattern = '';
+  if (p.pattern === 'lined') pattern = `repeating-linear-gradient(to bottom, transparent 0 ${(p.lineSpacing ?? 8) * 0.9 - 1}px, ${lc} ${(p.lineSpacing ?? 8) * 0.9 - 1}px ${(p.lineSpacing ?? 8) * 0.9}px)`;
+  if (p.pattern === 'grid') {
+    const g = (p.gridSize ?? 5) * 0.9;
+    pattern = `repeating-linear-gradient(to bottom, transparent 0 ${g - 1}px, ${lc} ${g - 1}px ${g}px), repeating-linear-gradient(to right, transparent 0 ${g - 1}px, ${lc} ${g - 1}px ${g}px)`;
+  }
+  if (p.pattern === 'dots') pattern = `radial-gradient(circle, ${lc} 0.8px, transparent 1px) 0 0 / 5px 5px`;
   return (
-    <div className="segmented" role="group" aria-label={label}>
-      {options.map((o) => (
-        <button
-          key={o.value}
-          type="button"
-          aria-pressed={value === o.value}
-          className={value === o.value ? 'active' : ''}
-          onClick={() => onChange(o.value)}
-        >
-          {o.swatch && <span className="swatch" style={{ background: o.swatch }} />}
-          {o.label}
-        </button>
-      ))}
-    </div>
+    <span className="paper-thumb" style={{ background: bg }}>
+      {pattern && <span style={{ position: 'absolute', inset: 0, background: pattern }} />}
+      {(p.margin === 'right' || p.margin === 'both') && <span className="paper-thumb-margin" style={{ right: p.marginWidth === 45 ? 9 : 6 }} />}
+      {(p.margin === 'left' || p.margin === 'both') && <span className="paper-thumb-margin" style={{ left: 6 }} />}
+      {p.holes && <span className="paper-thumb-holes" />}
+    </span>
   );
 }
 
-export function SettingsPanel({ settings, fonts, onChange, onFontsChanged }: Props) {
-  const spacing = lineSpacingOptions(settings.paper);
+export function SettingsPanel({ settings: s, fonts, onChange, onFontsChanged, onCreateHandwriting, detectedCount }: Props) {
+  const spacing = lineSpacingOptions(s.pattern, s.gridSize);
+  const setHand = (patch: Partial<Settings>) => onChange({ ...patch, handPreset: 'eigen' });
+  const setPaper = (patch: Partial<Settings>) => onChange({ ...patch, paperPreset: 'eigen' });
+  const fontPen = BUILTIN_FONTS.find((f) => f.id === s.fontId)?.pen;
+
   return (
     <div className="settings">
-      <section className="field">
-        <h2 className="field-label">Handschrift</h2>
+      <Section title="Handschrift" open id="sec-font">
         <FontPicker
           fonts={fonts}
-          settings={settings}
-          onSelect={(fontId) => onChange({ fontId })}
+          settings={s}
+          onSelect={(fontId) => {
+            const pen = BUILTIN_FONTS.find((f) => f.id === fontId)?.pen;
+            // Bleistift-Schriften bringen den passenden Stift mit
+            if (pen === 'bleistift' && s.pen !== 'bleistift') onChange({ fontId, pen: 'bleistift', inkColor: PENS.find((p) => p.id === 'bleistift')!.color });
+            else onChange({ fontId });
+          }}
           onFontsChanged={onFontsChanged}
+          onCreateHandwriting={onCreateHandwriting}
         />
-      </section>
+      </Section>
 
-      <section className="field">
-        <label className="field-label" htmlFor="size">
-          Schriftgröße <span className="field-value">{settings.sizePct} %</span>
+      <Section title="Handschrift anpassen" open id="sec-hand">
+        <div className="preset-grid" role="group" aria-label="Voreinstellung">
+          {HAND_PRESETS.map((p) => (
+            <button
+              key={p.id}
+              type="button"
+              className={`preset${s.handPreset === p.id ? ' active' : ''}`}
+              aria-pressed={s.handPreset === p.id}
+              onClick={() => onChange({ ...p.values, handPreset: p.id })}
+            >
+              {p.label}
+            </button>
+          ))}
+        </div>
+        <Slider label="Schriftgröße" value={s.sizePct} min={60} max={150} step={5} unit=" %" onChange={(sizePct) => onChange({ sizePct })} />
+        <Slider label="Natürlichkeit" value={s.naturalness} min={0} max={100} unit=" %" onChange={(naturalness) => setHand({ naturalness })} hint="Tempo, Wortlage, Tintenfluss" />
+        <Slider label="Unregelmäßigkeit" value={s.irregularity} min={0} max={100} unit=" %" onChange={(irregularity) => setHand({ irregularity })} hint="Abweichende Buchstabenformen" />
+        <Slider label="Schriftneigung" value={s.slant} min={-15} max={20} format={(v) => `${v > 0 ? '+' : ''}${v}°`} onChange={(slant) => setHand({ slant })} />
+        <Slider label="Größenvariation" value={s.sizeVariation} min={0} max={100} unit=" %" onChange={(sizeVariation) => setHand({ sizeVariation })} />
+        <Slider label="Buchstabenabstand" value={s.letterSpacing} min={-60} max={120} step={5} format={(v) => `${v > 0 ? '+' : ''}${(v / 10).toFixed(1)} %`} onChange={(letterSpacing) => setHand({ letterSpacing })} />
+        <Slider label="Wortabstand" value={s.wordSpacing} min={50} max={220} step={5} unit=" %" onChange={(wordSpacing) => setHand({ wordSpacing })} />
+        <label className="slider">
+          <span className="slider-label">
+            <span>Zeilenabstand</span>
+          </span>
+          <select
+            className="select"
+            value={normalizeLineSpacing(s.pattern, s.lineSpacing, s.gridSize)}
+            onChange={(e) => setPaper({ lineSpacing: Number(e.target.value) })}
+          >
+            {spacing.map((o) => (
+              <option key={o.value} value={o.value}>
+                {o.label}
+              </option>
+            ))}
+          </select>
         </label>
-        <input
-          id="size"
-          type="range"
-          min={60}
-          max={150}
-          step={5}
-          value={settings.sizePct}
-          onChange={(e) => onChange({ sizePct: Number(e.target.value) })}
-        />
-      </section>
-
-      <section className="field">
-        <span className="field-label">Tintenfarbe</span>
-        <Segmented<InkKind>
-          label="Tintenfarbe"
-          value={settings.ink}
-          onChange={(ink) => onChange({ ink })}
-          options={[
-            { value: 'blue', label: 'Kuli-Blau', swatch: '#1a3399' },
-            { value: 'black', label: 'Schwarz', swatch: '#17171c' },
-          ]}
-        />
-      </section>
-
-      <section className="field">
-        <label className="field-label" htmlFor="variation">
-          Natürliche Variation <span className="field-value">{settings.variation} %</span>
-        </label>
-        <input
-          id="variation"
-          type="range"
-          min={0}
+        <Slider label="Grundlinienschwankung" value={s.baselineWobble} min={0} max={100} unit=" %" onChange={(baselineWobble) => setHand({ baselineWobble })} />
+        <Slider label="Tintenintensität" value={s.inkIntensity} min={30} max={100} unit=" %" onChange={(inkIntensity) => setHand({ inkIntensity })} />
+        <Slider
+          label="Strichstärke"
+          value={s.strokeWeight}
+          min={-100}
           max={100}
-          step={5}
-          value={settings.variation}
-          onChange={(e) => onChange({ variation: Number(e.target.value) })}
+          step={10}
+          format={(v) => (v === 0 ? 'Original' : v > 0 ? `+${v}` : `${v}`)}
+          onChange={(strokeWeight) => onChange({ strokeWeight })}
         />
         <div className="field-row">
-          <span className="hint">0 % = ruhig und gleichmäßig</span>
           <button
             type="button"
             className="btn btn-ghost btn-small"
-            onClick={() => onChange({ seed: (settings.seed + 1) % 1000 })}
+            onClick={() => onChange({ seed: (s.seed % 9999) + 1 })}
             title="Andere, ebenso natürliche Variante erzeugen"
           >
             ↻ Andere Variante
           </button>
+          <button
+            type="button"
+            className="btn btn-ghost btn-small"
+            onClick={() => {
+              const patch: Partial<Settings> = { handPreset: DEFAULT_SETTINGS.handPreset, sizePct: 100, strokeWeight: 0 };
+              for (const k of HAND_KEYS) (patch as Record<string, unknown>)[k] = DEFAULT_SETTINGS[k];
+              onChange(patch);
+            }}
+          >
+            Zurücksetzen
+          </button>
         </div>
-      </section>
+        <span className="hint">Variante {s.seed} · gleiche Einstellungen ergeben in Vorschau und Export dasselbe Schriftbild.</span>
+      </Section>
 
-      <section className="field">
-        <span className="field-label">Papier</span>
-        <Segmented<PaperKind>
-          label="Papier"
-          value={settings.paper}
-          onChange={(paper) => onChange({ paper, lineSpacing: normalizeLineSpacing(paper, settings.lineSpacing) })}
-          options={[
-            { value: 'lined', label: 'Liniert' },
-            { value: 'grid', label: 'Kariert' },
-            { value: 'blank', label: 'Blanko' },
-          ]}
+      <Section title="Stift & Tinte" id="sec-pen">
+        <Segmented
+          label="Stift"
+          value={s.pen}
+          onChange={(pen) => onChange({ pen, inkColor: PENS.find((p) => p.id === pen)!.color })}
+          options={PENS.map((p) => ({ value: p.id, label: p.label }))}
+          className="segmented-wrap"
         />
-      </section>
-
-      <section className="field">
-        <label className="field-label" htmlFor="spacing">
-          Zeilenabstand
-        </label>
-        <select
-          id="spacing"
-          className="select"
-          value={normalizeLineSpacing(settings.paper, settings.lineSpacing)}
-          onChange={(e) => onChange({ lineSpacing: Number(e.target.value) })}
-        >
-          {spacing.map((o) => (
-            <option key={o.value} value={o.value}>
-              {o.label}
-            </option>
+        {fontPen === 'bleistift' && s.pen !== 'bleistift' && <span className="hint">Diese Schrift wirkt mit Bleistift am natürlichsten.</span>}
+        <div className="swatches" role="group" aria-label="Tintenfarbe">
+          {INK_COLORS.map((c) => (
+            <button
+              key={c.color}
+              type="button"
+              className={`swatch-btn${s.inkColor.toLowerCase() === c.color ? ' active' : ''}`}
+              style={{ background: c.color }}
+              aria-label={c.label}
+              aria-pressed={s.inkColor.toLowerCase() === c.color}
+              title={c.label}
+              onClick={() => onChange({ inkColor: c.color })}
+            />
           ))}
-        </select>
-      </section>
+          <ColorField label="Eigene" value={s.inkColor} onChange={(inkColor) => onChange({ inkColor })} />
+        </div>
+      </Section>
 
-      <section className="field">
-        <span className="field-label">Roter Heftrand</span>
-        <Segmented<MarginKind>
-          label="Roter Heftrand"
-          value={settings.margin}
-          onChange={(margin) => onChange({ margin })}
-          options={[
-            { value: 'none', label: 'Ohne' },
-            { value: 'left', label: 'Links' },
-            { value: 'right', label: 'Rechts' },
-            { value: 'both', label: 'Beide' },
-          ]}
-        />
-      </section>
+      <Section title="Papier" open id="sec-paper">
+        <div className="paper-grid" role="group" aria-label="Papier">
+          {PAPER_PRESETS.map((p) => (
+            <button
+              key={p.id}
+              type="button"
+              className={`paper-option${s.paperPreset === p.id ? ' active' : ''}`}
+              aria-pressed={s.paperPreset === p.id}
+              onClick={() => onChange({ ...p.values, paperPreset: p.id })}
+            >
+              <PaperThumb id={p.id} />
+              <span>{p.label}</span>
+            </button>
+          ))}
+        </div>
+        <div className="two-col">
+          <Segmented label="Format" value={s.format} onChange={(format) => onChange({ format })} options={[{ value: 'A4', label: 'A4' }, { value: 'A5', label: 'A5' }]} />
+          <Segmented
+            label="Ausrichtung"
+            value={s.orientation}
+            onChange={(orientation) => onChange({ orientation })}
+            options={[
+              { value: 'portrait', label: 'Hoch' },
+              { value: 'landscape', label: 'Quer' },
+            ]}
+          />
+        </div>
+        <details className="sub-details">
+          <summary>Papier anpassen</summary>
+          <div className="sub-body">
+            <Segmented<PatternKind>
+              label="Muster"
+              value={s.pattern}
+              onChange={(pattern) => setPaper({ pattern, lineSpacing: normalizeLineSpacing(pattern, pattern === 'grid' || pattern === 'dots' ? s.gridSize * 2 : 8, s.gridSize) })}
+              options={[
+                { value: 'lined', label: 'Liniert' },
+                { value: 'grid', label: 'Kariert' },
+                { value: 'dots', label: 'Punkte' },
+                { value: 'blank', label: 'Blanko' },
+              ]}
+            />
+            {(s.pattern === 'grid' || s.pattern === 'dots') && (
+              <Slider
+                label="Kästchengröße"
+                value={s.gridSize}
+                min={3}
+                max={10}
+                step={0.5}
+                unit=" mm"
+                onChange={(gridSize) => setPaper({ gridSize, lineSpacing: gridSize * Math.max(1, Math.round(s.lineSpacing / s.gridSize)) })}
+              />
+            )}
+            <div className="color-row">
+              <ColorField label="Papier" value={s.paperColor === 'transparent' ? '#ffffff' : s.paperColor} onChange={(paperColor) => setPaper({ paperColor })} />
+              <ColorField label="Linien" value={s.lineColor} onChange={(lineColor) => setPaper({ lineColor })} />
+              <ColorField label="Rand" value={s.marginColor} onChange={(marginColor) => setPaper({ marginColor })} />
+            </div>
+            <Toggle label="Transparentes Papier" checked={s.paperColor === 'transparent'} onChange={(v) => setPaper({ paperColor: v ? 'transparent' : '#ffffff' })} />
+            <Slider label="Linienstärke" value={s.lineWidth} min={0.1} max={1.5} step={0.05} format={(v) => `${v.toFixed(2)} pt`} onChange={(lineWidth) => setPaper({ lineWidth })} />
+            <span className="slider-label">Randlinie (Korrekturrand)</span>
+            <Segmented<MarginKind>
+              label="Randlinie"
+              value={s.margin}
+              onChange={(margin) => setPaper({ margin })}
+              options={[
+                { value: 'none', label: 'Ohne' },
+                { value: 'left', label: 'Links' },
+                { value: 'right', label: 'Rechts' },
+                { value: 'both', label: 'Beide' },
+              ]}
+            />
+            {s.margin !== 'none' && (
+              <Slider label="Breite Korrekturrand" value={s.marginWidth} min={10} max={60} unit=" mm" onChange={(marginWidth) => setPaper({ marginWidth })} />
+            )}
+            <span className="slider-label">Seitenränder</span>
+            <div className="two-col">
+              <Slider label="Oben" value={s.pageMargins.top} min={5} max={60} unit=" mm" onChange={(top) => setPaper({ pageMargins: { ...s.pageMargins, top } })} />
+              <Slider label="Unten" value={s.pageMargins.bottom} min={5} max={60} unit=" mm" onChange={(bottom) => setPaper({ pageMargins: { ...s.pageMargins, bottom } })} />
+              <Slider label="Links" value={s.pageMargins.left} min={5} max={60} unit=" mm" onChange={(left) => setPaper({ pageMargins: { ...s.pageMargins, left } })} />
+              <Slider label="Rechts" value={s.pageMargins.right} min={5} max={60} unit=" mm" onChange={(right) => setPaper({ pageMargins: { ...s.pageMargins, right } })} />
+            </div>
+            <Toggle label="Lochung" checked={s.holes} onChange={(holes) => setPaper({ holes })} />
+            <Toggle label="Kopfzeile" checked={s.header} onChange={(header) => setPaper({ header })} />
+          </div>
+        </details>
+      </Section>
 
-      <section className="field">
-        <span className="field-label">Wortabstand</span>
-        <Segmented<WordSpacingKind>
-          label="Wortabstand"
-          value={settings.wordSpacing}
-          onChange={(wordSpacing) => onChange({ wordSpacing })}
-          options={[
-            { value: 'normal', label: 'Normal' },
-            { value: 'wide', label: 'Weit' },
-          ]}
+      <Section title="Formatierung" id="sec-format">
+        <Toggle label="Überschriften unterstreichen" checked={s.headingUnderline} onChange={(headingUnderline) => onChange({ headingUnderline })} />
+        <Toggle label="Überschriften größer" checked={s.headingLarger} onChange={(headingLarger) => onChange({ headingLarger })} />
+        <Toggle label="Überschriften farbig" checked={s.headingColored} onChange={(headingColored) => onChange({ headingColored })} />
+        {s.headingColored && <ColorField label="Farbe der Überschriften" value={s.headingColor} onChange={(headingColor) => onChange({ headingColor })} />}
+        <Toggle label="Ergebnisse doppelt unterstreichen" checked={s.resultDoubleUnderline} onChange={(resultDoubleUnderline) => onChange({ resultDoubleUnderline })} />
+        <Toggle label="Mehr Abstand zwischen Aufgaben" checked={s.taskSpacing} onChange={(taskSpacing) => onChange({ taskSpacing })} />
+        <span className="hint">Markdown aus ChatGPT (# Überschrift, **fett**, Listen, Tabellen) wird als Handschrift dargestellt – die Zeichen selbst erscheinen nicht.</span>
+      </Section>
+
+      <Section title="Mathematik" id="sec-math">
+        <Toggle
+          label="Mathematische Formeln automatisch erkennen"
+          checked={s.mathAuto}
+          onChange={(mathAuto) => onChange({ mathAuto })}
+          hint={s.mathAuto ? `${detectedCount} ${detectedCount === 1 ? 'Formel' : 'Formeln'} im Text erkannt` : 'Nur Formeln mit $…$, \\(…\\) oder \\[…\\]'}
         />
-      </section>
+        {s.mathIgnore.length > 0 && (
+          <button type="button" className="btn btn-ghost btn-small" onClick={() => onChange({ mathIgnore: [] })}>
+            {s.mathIgnore.length} als Text markierte Ausdrücke zurücksetzen
+          </button>
+        )}
+      </Section>
 
       <details className="licenses">
         <summary>Schriften &amp; Lizenzen</summary>
         <p>
-          Alle mitgelieferten Handschriften stehen unter der SIL Open Font License 1.1 und liegen lokal in dieser App.
+          Alle {BUILTIN_FONTS.length} mitgelieferten Schriften sind frei lizenziert (SIL Open Font License 1.1 oder Apache License 2.0) und liegen lokal in dieser App.
           Text, Einstellungen und eigene Schriften bleiben auf diesem Gerät.
         </p>
         <ul>
           {BUILTIN_FONTS.map((f) => (
             <li key={f.id}>
-              <strong>{f.name}</strong>: {f.author} ·{' '}
+              <strong>{f.hidden ? `${f.family} (Sonderzeichen)` : f.name}</strong>: {f.author} · {f.licenseName === 'Apache License 2.0' ? 'Apache 2.0' : 'OFL 1.1'} ·{' '}
               <a href={`${import.meta.env.BASE_URL}fonts/licenses/${f.license}`} target="_blank" rel="noreferrer">
                 Lizenz
               </a>

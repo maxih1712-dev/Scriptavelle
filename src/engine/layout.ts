@@ -1,17 +1,28 @@
-import type { HandFont, ShapedRun } from './hb';
-import { parseText, type Block } from './parse';
+// Seitenlayout: verteilt Text und Formeln auf Papierzeilen und berechnet für
+// jede Glyphe eine Matrix. Vorschau (Canvas) und Export (PDF/PNG) zeichnen
+// exakt dieselben Daten.
+
+import { ALWAYS_DRAWN, layoutFormula, type MathEnv, type MBox } from '../math/layout';
+import type { GlyphFont, ShapedRun } from './hb';
+import { parseText, type Block, type Inline, type Style } from './parse';
 import { buildPaper, MM } from './paper';
 import { hashString, mix, Rng } from './rng';
+import { hexToRgb } from './settings';
 import type {
   DocumentLayout,
+  GlyphOutline,
+  GlyphProvider,
   Matrix,
   PageLayout,
   PlacedGlyph,
   PlacedLine,
   PlacedWord,
+  RGB,
   Settings,
   Stroke,
+  StrokeCmd,
 } from './types';
+import { VARIANTS, warpedOutline } from './warp';
 
 export interface FontProfile {
   /** Faktor auf die Leerzeichenbreite der Schrift. */
@@ -22,12 +33,14 @@ export interface FontProfile {
   sizeAdjust: number;
 }
 
-export const DEFAULT_PROFILE: FontProfile = { wordSpacing: 1, connected: true, sizeAdjust: 1 };
+export const DEFAULT_PROFILE: FontProfile = { wordSpacing: 1.1, connected: false, sizeAdjust: 1 };
 
-export const INK: Record<Settings['ink'], [number, number, number]> = {
-  blue: [0.1, 0.2, 0.6],
-  black: [0.09, 0.09, 0.11],
-};
+export interface LayoutFonts {
+  main: GlyphFont;
+  profile: FontProfile;
+  /** Ersatzschrift für fehlende Zeichen (griechische Buchstaben, ∞ …). */
+  fallback: GlyphFont | null;
+}
 
 const DEG = Math.PI / 180;
 
@@ -44,167 +57,459 @@ export function mul(m: Matrix, n: Matrix): Matrix {
 const translate = (x: number, y: number): Matrix => [1, 0, 0, 1, x, y];
 const rotate = (a: number): Matrix => [Math.cos(a), Math.sin(a), -Math.sin(a), Math.cos(a), 0, 0];
 const scale = (sx: number, sy: number): Matrix => [sx, 0, 0, sy, 0, 0];
+const shear = (t: number): Matrix => [1, 0, -t, 1, 0, 0];
 
-/** Ein Wortstück vor der Platzierung. */
-interface Piece {
-  text: string;
-  run: ShapedRun;
-  /** Breite in pt inklusive Größenvariation. */
-  width: number;
-  /** Abstand vor diesem Wort in pt (0 am Zeilenanfang). */
-  gap: number;
-  sizeJitter: number;
-  dy: number;
-  rot: number;
-  ink: number;
-  seed: number;
+export function fontUnitScale(font: GlyphFont, sizePct: number, profile: FontProfile, pitch: number): number {
+  const m = font.metrics;
+  const mid = 0.5 * (m.xHeight + m.ascender);
+  const target = 0.46 * pitch * (sizePct / 100) * profile.sizeAdjust;
+  return target / mid;
 }
 
-interface VisualLine {
+/** Ein gesetztes Glyph relativ zum Wortanfang (pt, y nach unten). */
+interface SGlyph {
+  font: GlyphFont;
+  id: number;
+  x: number;
+  y: number;
+  /** pt pro Schrifteinheit */
+  s: number;
+  ch: string;
+  adv: number;
+}
+
+interface WordShape {
+  glyphs: SGlyph[];
+  width: number;
+}
+
+/** Ein Element einer Zeile (Wort, Formel oder Aufzählungszeichen). */
+interface Piece {
+  kind: 'word' | 'math';
+  text: string;
+  shape?: WordShape;
+  box?: MBox;
+  width: number;
+  a: number;
+  d: number;
+  gap: number;
+  style: Style;
+  seed: number;
+  /** Größenfaktor (Überschriften) */
+  f: number;
+  color?: RGB;
+  /** feste x-Position (Tabellen), sonst fortlaufend */
+  x?: number;
+}
+
+interface VLine {
   blockKey: string;
   lineNo: number;
   pieces: Piece[];
   startX: number;
-  heading: boolean;
-  blank: boolean;
-  /** Folgezeile gehört zum selben Block (für Überschriften am Seitenende). */
+  kind: 'text' | 'blank' | 'rule' | 'table';
+  heading: number;
+  result: boolean;
+  resultFrom: number;
   keepWithNext: boolean;
+  /** Leerzeile davor (Aufgabenabstand) */
+  spaceBefore: boolean;
   text: string;
-  /** Aufzählungszeichen/Nummer der ersten Zeile eines Listenpunkts. */
-  marker?: { piece: Piece; x: number };
+  marker?: Piece;
+  markerX?: number;
+  a: number;
+  d: number;
+  table?: { id: string; colX: number[]; colW: number[]; row: number; rows: number; scale: number };
+  mathResult?: boolean;
 }
 
-export function fontUnitScale(font: HandFont, settings: Settings, profile: FontProfile, pitch: number): number {
-  const m = font.metrics;
-  const mid = 0.5 * (m.xHeight + m.ascender);
-  const target = 0.46 * pitch * (settings.sizePct / 100) * profile.sizeAdjust;
-  return target / mid;
+const extentCache = new WeakMap<GlyphFont, { ascent: number; descent: number }>();
+/** Ober-/Unterlänge aus den Umrissen typischer Buchstaben (in Schrifteinheiten). */
+function measureExtents(font: GlyphFont): { ascent: number; descent: number } {
+  const hit = extentCache.get(font);
+  if (hit) return hit;
+  const top = (t: string) => {
+    let m = 0;
+    for (const g of font.shape(t).glyphs) {
+      const b = font.outline(g.id).bbox;
+      if (b[0] <= b[2]) m = Math.max(m, b[3] + g.y);
+    }
+    return m;
+  };
+  const bottom = (t: string) => {
+    let m = 0;
+    for (const g of font.shape(t).glyphs) {
+      const b = font.outline(g.id).bbox;
+      if (b[0] <= b[2]) m = Math.max(m, -(b[1] + g.y));
+    }
+    return m;
+  };
+  const declaredA = Math.max(font.metrics.ascender, font.metrics.capHeight);
+  const declaredD = Math.max(0, -font.metrics.descender);
+  let ascent = top('bdfhklABDEFHKLMNT0123456789');
+  let descent = bottom('gjpqy');
+  if (!(ascent > font.metrics.xHeight)) ascent = declaredA;
+  if (!(descent > 0)) descent = declaredD;
+  const r = { ascent: Math.min(ascent, declaredA * 1.2), descent: Math.min(descent, declaredD * 1.2 || descent) };
+  extentCache.set(font, r);
+  return r;
 }
 
-export function layoutDocument(
-  rawText: string,
-  settings: Settings,
-  font: HandFont,
-  profile: FontProfile = DEFAULT_PROFILE,
-): DocumentLayout {
-  const paper = buildPaper(settings.paper, settings.lineSpacing, settings.margin);
-  const blocks = parseText(rawText);
-  const s = fontUnitScale(font, settings, profile, paper.pitch);
-  const v = Math.max(0, Math.min(1, settings.variation / 100));
-  const pitchFactor = paper.pitch / (8 * MM);
+export function layoutDocument(rawText: string, settings: Settings, fonts: LayoutFonts): DocumentLayout {
+  const { main, profile, fallback } = fonts;
+  const paper = buildPaper(settings);
+  const { blocks, detected } = parseText(rawText, { mathAuto: settings.mathAuto, mathIgnore: settings.mathIgnore });
+  const pitch = paper.pitch;
+  const s = fontUnitScale(main, settings.sizePct, profile, pitch);
+  const fbScale = fallback ? (s * main.metrics.xHeight) / Math.max(1, fallback.metrics.xHeight) : 0;
+  const nat = clamp01(settings.naturalness / 100);
+  const irr = clamp01(settings.irregularity / 100);
+  const sizeVar = clamp01(settings.sizeVariation / 100);
+  const wob = clamp01(settings.baselineWobble / 100);
+  const pitchFactor = pitch / (8 * MM);
   const seed = mix((settings.seed >>> 0) ^ 0x51ed270b);
-  const spaceBase = font.metrics.space * s * profile.wordSpacing * (settings.wordSpacing === 'wide' ? 1.7 : 1);
-  const xHeightPt = font.metrics.xHeight * s;
+  const connected = profile.connected;
+  const xh = main.metrics.xHeight * s;
+  const paperTone: RGB = paper.background ?? [1, 1, 1];
+  const ink = hexToRgb(settings.inkColor);
+  const pen = settings.pen;
+  const intensity = Math.max(0.3, Math.min(1, settings.inkIntensity / 100));
+  const baseLight = (1 - intensity) * 0.85 + (pen === 'bleistift' ? 0.1 : 0);
+  const inkVar = (pen === 'fueller' ? 0.13 : pen === 'bleistift' ? 0.12 : pen === 'fineliner' ? 0.03 : 0.06) * (0.3 + nat);
+  // Strichstärke: variable Schriften regeln das über die wght-Achse (beim Laden)
+  const weightByAxis = !!main.weightAxis;
+  const swUser = settings.strokeWeight > 0 && !weightByAxis ? (settings.strokeWeight / 100) * xh * 0.09 : 0;
+  const swPen = pen === 'fineliner' ? xh * 0.035 : pen === 'fueller' ? xh * 0.018 : 0;
+  const baseStroke = swUser + swPen;
+  const boldStroke = xh * 0.075;
+  const rule = Math.max(0.42, xh * 0.085) + baseStroke * 0.8;
+  const spaceBase = main.metrics.space * s * profile.wordSpacing * (settings.wordSpacing / 100);
+  const letterSp = connected ? 0 : (settings.letterSpacing / 1000) * main.metrics.upem;
+  const slantT = Math.tan(settings.slant * DEG);
   const indentStep = 6 * MM;
   const safety = 1 * MM;
+  const textWidth = paper.textRight - paper.textLeft;
+  const headingColor = settings.headingColored ? hexToRgb(settings.headingColor) : null;
+  const mathErrors: string[] = [];
 
-  const makePiece = (text: string, key: string, first: boolean): Piece => {
+  const fontsByKey = new Map<string, GlyphFont>([[main.key, main]]);
+  if (fallback) fontsByKey.set(fallback.key, fallback);
+
+  // ---------- Wörter formen ----------
+  const UMLAUT_BASE: Record<string, string> = { ä: 'a', ö: 'o', ü: 'u', Ä: 'A', Ö: 'O', Ü: 'U' };
+  const shapeWord = (text: string, f: number, key: string): WordShape => {
+    const chars = Array.from(text);
+    const out: SGlyph[] = [];
+    let x = 0;
+    let i = 0;
+    const r = new Rng(mix(hashString(key) ^ seed ^ 0x2545f491));
+    while (i < chars.length) {
+      let font: GlyphFont | null = main.has(chars[i]) ? main : fallback && fallback.has(chars[i]) ? fallback : null;
+      if (!font) {
+        const ch = chars[i];
+        const baseCh = UMLAUT_BASE[ch];
+        if (ch === 'ß' && main.has('s')) {
+          // Notlösung ohne ß: „ss“
+          const run = main.shape('ss');
+          const sc = s * f;
+          for (const g of run.glyphs) out.push({ font: main, id: g.id, x: x + g.x * sc, y: -g.y * sc, s: sc, ch: 's', adv: 0 });
+          x += run.advance * sc;
+          i++;
+          continue;
+        }
+        if (baseCh && main.has(baseCh)) {
+          // Umlaut aus Grundbuchstabe und zwei Punkten zusammensetzen
+          const run = main.shape(baseCh);
+          const sc = s * f;
+          const g0 = run.glyphs[0];
+          out.push({ font: main, id: g0.id, x, y: 0, s: sc, ch: baseCh, adv: run.advance * sc });
+          if (main.has('.')) {
+            const dot = main.shape('.').glyphs[0];
+            const o = main.outline(dot.id).bbox;
+            const ob = main.outline(g0.id).bbox;
+            const ds = sc * 0.75;
+            const top = (ob[3] + main.metrics.upem * 0.08) * sc + (ch === ch.toUpperCase() ? main.metrics.upem * 0.02 * sc : 0);
+            const cxg = ((ob[0] + ob[2]) / 2) * sc;
+            const dw = (o[2] - o[0]) * ds;
+            for (const dx of [-0.22, 0.22]) out.push({ font: main, id: dot.id, x: x + cxg + dx * xh * 1.2 * f - dw / 2 - o[0] * ds, y: -top, s: ds, ch: '.', adv: 0 });
+          }
+          x += run.advance * sc;
+          i++;
+          continue;
+        }
+        font = main;
+      }
+      let j = i + 1;
+      while (j < chars.length) {
+        const c = chars[j];
+        const fj = main.has(c) ? main : fallback && fallback.has(c) ? fallback : null;
+        if (fj !== font) break;
+        j++;
+      }
+      const runText = chars.slice(i, j).join('');
+      const sc = (font === main ? s : fbScale) * f;
+      // Stilsets mit Buchstabenalternativen (z. B. Caveat ss01/ss02)
+      let feats: { tag: string; start: number; end: number }[] | undefined;
+      if (font === main && main.altFeatures.length && !connected && irr > 0.05) {
+        feats = [];
+        let u16 = 0;
+        for (const c of chars.slice(i, j)) {
+          if (/\p{L}/u.test(c) && r.next() < 0.18 + irr * 0.4) {
+            feats.push({ tag: main.altFeatures[Math.floor(r.next() * main.altFeatures.length)], start: u16, end: u16 + c.length });
+          }
+          u16 += c.length;
+        }
+      }
+      const run: ShapedRun = font.shape(runText, feats);
+      const runChars = runText;
+      for (let gi = 0; gi < run.glyphs.length; gi++) {
+        const g = run.glyphs[gi];
+        let id = g.id;
+        const alts = font.alternates?.(id);
+        if (alts && alts.length > 1) id = alts[Math.floor(r.next() * alts.length)];
+        const nextX = gi + 1 < run.glyphs.length ? run.glyphs[gi + 1].x : run.advance;
+        const ch = String.fromCodePoint(runChars.codePointAt(g.cluster) ?? 32);
+        out.push({ font, id, x: x + g.x * sc + (font === main ? letterSp * gi * sc : 0), y: -g.y * sc, s: sc, ch, adv: (nextX - g.x) * sc });
+      }
+      x += run.advance * sc + (font === main ? letterSp * run.glyphs.length * sc : 0);
+      i = j;
+    }
+    return { glyphs: out, width: x };
+  };
+
+  // Tatsächliche Ober- und Unterlängen der Buchstaben (die Angaben in den
+  // Schriftdateien sind oft viel größer als die gezeichneten Formen).
+  const measured = measureExtents(main);
+  const ascentOf = (f: number) => measured.ascent * s * f;
+  const descentOf = (f: number) => measured.descent * s * f;
+
+  const mathEnv = (key: string, f = 1, boxedAsUnderline = settings.resultDoubleUnderline): MathEnv => ({
+    main,
+    mainScale: s,
+    fallback,
+    fallbackScale: fbScale,
+    xh,
+    rule,
+    pitch,
+    wobble: 0.35 + nat * 0.9,
+    seed: mix(hashString(key) ^ seed ^ Math.round(f * 100)),
+    boxedAsUnderline,
+  });
+
+  const makeWord = (text: string, key: string, style: Style, f: number, gapAllowed: boolean, space: boolean, color?: RGB): Piece => {
     const pSeed = mix(hashString(key) ^ seed);
     const r = new Rng(pSeed);
-    const sizeJitter = 1 + r.gauss() * 0.022 * v;
-    const gapJ = 1 + r.gauss() * 0.22 * v;
-    const dy = r.gauss() * 0.22 * MM * v * pitchFactor;
-    const rot = r.gauss() * 0.55 * DEG * v;
-    const ink = Math.abs(r.gauss()) * 0.07 * v;
-    const run = font.shape(text);
+    const sizeJ = 1 + r.gauss() * 0.03 * sizeVar;
+    const gapJ = 1 + r.gauss() * 0.25 * nat;
+    const shape = shapeWord(text, f * sizeJ, key);
     return {
+      kind: 'word',
       text,
-      run,
-      width: run.advance * s * sizeJitter,
-      gap: first ? 0 : Math.max(spaceBase * 0.55, spaceBase * gapJ),
-      sizeJitter,
-      dy,
-      rot,
-      ink,
+      shape,
+      width: shape.width,
+      a: ascentOf(f),
+      d: descentOf(f),
+      gap: gapAllowed && space ? Math.max(spaceBase * 0.55, spaceBase * gapJ * f) : gapAllowed ? 0 : 0,
+      style,
       seed: pSeed,
+      f,
+      color,
     };
   };
 
-  /** Teilt ein überlanges Wort so, dass jedes Stück (mit Trennstrich) passt. */
-  const splitLongWord = (word: string, firstWidth: number, fullWidth: number): string[] => {
-    const chars = Array.from(word);
-    const out: string[] = [];
-    let start = 0;
-    let limit = firstWidth;
-    while (start < chars.length) {
-      const rest = chars.slice(start).join('');
-      if (font.shape(rest).advance * s * 1.05 <= limit) {
-        out.push(rest);
-        break;
-      }
-      let lo = 1;
-      let hi = chars.length - start - 1;
-      let best = 1;
-      while (lo <= hi) {
-        const mid = (lo + hi) >> 1;
-        const w = font.shape(chars.slice(start, start + mid).join('') + '-').advance * s * 1.05;
-        if (w <= limit) {
-          best = mid;
-          lo = mid + 1;
-        } else hi = mid - 1;
-      }
-      out.push(chars.slice(start, start + best).join('') + '-');
-      start += best;
-      limit = fullWidth;
+  /** Zeichen, die im Fließtext gezeichnet werden müssen (fehlen in den Schriften oder sind mehrdeutig, z. B. α). */
+  const drawnChar = (c: string) => !/\s/.test(c) && (ALWAYS_DRAWN.has(c) || (!main.has(c) && !(fallback?.has(c) ?? false)));
+  const wordAsTex = (t: string): string | null => {
+    const cs = [...t];
+    if (!cs.some(drawnChar)) return null;
+    let out = '';
+    let run = '';
+    const flush = () => {
+      if (run) out += `\\text{${run.replace(/[{}\\]/g, '')}}`;
+      run = '';
+    };
+    for (const c of cs) {
+      if (drawnChar(c)) {
+        flush();
+        out += c;
+      } else run += c;
     }
+    flush();
     return out;
   };
 
-  const lines: VisualLine[] = [];
-  const wrapBlock = (b: Block) => {
+  const makeMath = (tex: string, key: string, display: boolean, maxW: number, space: boolean, f = 1): Piece[] => {
+    let res = layoutFormula(tex, mathEnv(key, f), display, maxW, f);
+    if (!display && res.lines.length === 1 && !res.error) {
+      // Formeln im Fließtext etwas kleiner schreiben, wenn sie sonst eine Leerzeile bräuchten
+      const bx = res.lines[0];
+      const k = Math.min(1, (0.7 * pitch) / Math.max(1e-6, bx.a), (0.36 * pitch) / Math.max(1e-6, bx.d));
+      if (k < 1 && k >= 0.78) {
+        const f2 = f * k * 0.99;
+        res = layoutFormula(tex, mathEnv(key, f2), display, maxW, f2);
+      }
+    }
+    if (res.error) mathErrors.push(res.error);
+    return res.lines.map((box, i) => ({
+      kind: 'math' as const,
+      text: tex,
+      box,
+      width: box.w,
+      a: box.a,
+      d: box.d,
+      gap: space || i > 0 ? spaceBase * 1.0 : 0,
+      style: {},
+      seed: mix(hashString(`${key}|${i}`) ^ seed),
+      f,
+    }));
+  };
+
+  // ---------- Zeilen bilden ----------
+  const lines: VLine[] = [];
+  const pushBlank = (key: string) => lines.push({ blockKey: key, lineNo: 0, pieces: [], startX: paper.textLeft, kind: 'blank', heading: 0, result: false, resultFrom: 0, keepWithNext: false, spaceBefore: false, text: '', a: 0, d: 0 });
+
+  let tableCounter = 0;
+  const wrapBlock = (b: Block, bi: number) => {
     if (b.kind === 'blank') {
-      lines.push({ blockKey: b.key, lineNo: 0, pieces: [], startX: paper.textLeft, heading: false, blank: true, keepWithNext: false, text: '' });
+      pushBlank(b.key);
       return;
     }
+    if (b.kind === 'rule') {
+      lines.push({ blockKey: b.key, lineNo: 0, pieces: [], startX: paper.textLeft, kind: 'rule', heading: 0, result: false, resultFrom: 0, keepWithNext: false, spaceBefore: false, text: '---', a: 0, d: 0 });
+      return;
+    }
+    if (b.kind === 'math') {
+      const x0 = paper.textLeft + b.indent * indentStep;
+      const maxW = paper.textRight - x0 - safety;
+      const ps = makeMath(b.tex, b.key, true, maxW, false);
+      ps.forEach((p, i) => {
+        p.gap = 0;
+        lines.push({
+          blockKey: b.key, lineNo: i, pieces: [p], startX: x0 + (i > 0 ? 4 * MM : 0), kind: 'text', heading: 0,
+          result: b.result && i === ps.length - 1, resultFrom: 0, keepWithNext: i < ps.length - 1, spaceBefore: false,
+          text: b.tex, a: p.a, d: p.d, mathResult: b.result,
+        });
+      });
+      return;
+    }
+    if (b.kind === 'table') {
+      const id = `t${tableCounter++}`;
+      const ncol = Math.max(...b.rows.map((r) => r.length));
+      const pad = 2.2 * MM;
+      const measure = (cell: Inline[], f: number, key: string): Piece[] => {
+        const ps: Piece[] = [];
+        cell.forEach((inl, k) => {
+          const asTex = inl.t === 'word' ? wordAsTex(inl.text) : null;
+          if (inl.t === 'word' && asTex) ps.push(...makeMath(asTex, `${key}|m${k}`, false, 0, inl.space && ps.length > 0, f));
+          else if (inl.t === 'word') ps.push(makeWord(inl.text, `${key}|${k}`, inl.style, f, ps.length > 0, inl.space));
+          else ps.push(...makeMath(inl.tex, `${key}|m${k}`, false, 0, inl.space && ps.length > 0, f));
+        });
+        if (ps.length) ps[0].gap = 0;
+        return ps;
+      };
+      let f = 1;
+      let cellPieces: Piece[][][] = [];
+      let colW: number[] = [];
+      for (let attempt = 0; attempt < 4; attempt++) {
+        cellPieces = b.rows.map((r, ri) => Array.from({ length: ncol }, (_, ci) => measure(r[ci] ?? [], f, `${b.key}|${ri}|${ci}`)));
+        colW = Array.from({ length: ncol }, (_, ci) => Math.max(8 * MM, ...cellPieces.map((r) => r[ci].reduce((w, p) => w + p.gap + p.width, 0) + 2 * pad)));
+        const total = colW.reduce((a, w) => a + w, 0);
+        if (total <= textWidth - safety || f <= 0.62) {
+          if (total > textWidth - safety) colW = colW.map((w) => (w * (textWidth - safety)) / total);
+          break;
+        }
+        f = Math.max(0.62, f * ((textWidth - safety) / total) * 0.98);
+      }
+      const colX: number[] = [];
+      let cx = paper.textLeft;
+      for (const w of colW) {
+        colX.push(cx);
+        cx += w;
+      }
+      cellPieces.forEach((row, ri) => {
+        const pieces: Piece[] = [];
+        row.forEach((cell, ci) => {
+          let x = colX[ci] + pad;
+          cell.forEach((p) => {
+            x += p.gap;
+            pieces.push({ ...p, x });
+            x += p.width;
+          });
+        });
+        const a = Math.max(ascentOf(f), ...pieces.map((p) => p.a));
+        const d = Math.max(descentOf(f), ...pieces.map((p) => p.d));
+        lines.push({
+          blockKey: `${b.key}|r${ri}`, lineNo: 0, pieces, startX: paper.textLeft, kind: 'table', heading: 0, result: false, resultFrom: 0,
+          keepWithNext: ri === 0, spaceBefore: false, text: '', a, d, table: { id, colX, colW, row: ri, rows: b.rows.length, scale: f },
+        });
+      });
+      void bi;
+      return;
+    }
+    // Absatz
+    const hf = b.heading && settings.headingLarger ? (b.heading <= 1 ? 1.32 : b.heading === 2 ? 1.22 : 1.12) : 1;
+    const color = b.heading && headingColor ? headingColor : undefined;
     const baseX = paper.textLeft + b.indent * indentStep;
     let contentX = baseX;
-    let markerPiece: Piece | null = null;
+    let markerPiece: Piece | undefined;
     if (b.marker) {
-      const m = b.marker === '•' && !font.has('•') ? '–' : b.marker;
-      markerPiece = makePiece(m, `${b.key}|marker`, true);
-      const minOffset = 5.5 * MM;
-      contentX = baseX + Math.max(minOffset, markerPiece.width + spaceBase * 1.1);
+      const m = b.marker === '•' && !main.has('•') ? '–' : b.marker;
+      markerPiece = makeWord(m, `${b.key}|marker`, {}, 1, false, false);
+      contentX = baseX + Math.max(5.5 * MM, markerPiece.width + spaceBase * 1.1);
     }
     const fullWidth = paper.textRight - contentX - safety;
-    const words = b.text.split(' ').filter(Boolean);
+    const pieces: Piece[] = [];
+    b.inlines.forEach((inl, k) => {
+      const key = `${b.key}|${k}|${inl.t === 'word' ? inl.text : inl.tex}`;
+      if (inl.t === 'word') {
+        const f = hf * (inl.style.code ? 0.95 : 1);
+        const asTex = wordAsTex(inl.text);
+        if (asTex) pieces.push(...makeMath(asTex, key, false, fullWidth, inl.space, hf));
+        else pieces.push(makeWord(inl.text, key, inl.style, f, true, inl.space, color));
+      } else {
+        pieces.push(...makeMath(inl.tex, key, false, fullWidth, inl.space, hf));
+      }
+    });
+    // Ergebnis: alles nach dem ersten Doppelpunkt
+    let resultFrom = 0;
+    if (b.result) {
+      const ci = b.inlines.findIndex((x) => x.t === 'word' && /:$/.test(x.text));
+      resultFrom = ci >= 0 ? ci + 1 : 0;
+    }
     let cur: Piece[] = [];
     let curW = 0;
     let lineNo = 0;
+    let consumed = 0;
     const flush = (last: boolean) => {
+      const a = Math.max(ascentOf(hf), ...cur.map((p) => p.a));
+      const d = Math.max(descentOf(hf), ...cur.map((p) => p.d));
+      const rf = Math.max(0, resultFrom - consumed);
       lines.push({
-        blockKey: b.key,
-        lineNo,
-        pieces: cur,
-        startX: contentX,
-        heading: b.heading,
-        blank: false,
-        keepWithNext: !last,
-        text: cur.map((p) => p.text).join(' '),
-        marker: lineNo === 0 && markerPiece ? { piece: markerPiece, x: baseX } : undefined,
+        blockKey: b.key, lineNo, pieces: cur, startX: contentX, kind: 'text', heading: b.heading, result: b.result, resultFrom: rf,
+        keepWithNext: !last, spaceBefore: lineNo === 0 && b.task && settings.taskSpacing, text: cur.map((p) => p.text).join(' '),
+        marker: lineNo === 0 ? markerPiece : undefined, markerX: baseX, a, d,
       });
+      consumed += cur.length;
       lineNo++;
       cur = [];
       curW = 0;
     };
-    words.forEach((word, wi) => {
-      const key = `${b.key}|${wi}|${word}`;
-      let p = makePiece(word, key, cur.length === 0);
+    pieces.forEach((p0, wi) => {
+      let p = p0;
       if (cur.length && curW + p.gap + p.width > fullWidth) {
-        // Passt nicht mehr in die Zeile.
         const remaining = fullWidth - curW - p.gap;
-        if (p.width > fullWidth && remaining > fullWidth * 0.3) {
-          // Überlanges Wort: Rest der Zeile auffüllen.
-        } else {
+        if (!(p.kind === 'word' && p.width > fullWidth && remaining > fullWidth * 0.3)) {
           flush(false);
-          p = makePiece(word, key, true);
+          p = { ...p, gap: 0 };
         }
       }
-      if (p.width > fullWidth - (cur.length ? curW + p.gap : 0)) {
+      if (!cur.length) p = { ...p, gap: 0 };
+      if (p.kind === 'word' && p.width > fullWidth - (cur.length ? curW + p.gap : 0)) {
+        // überlanges Wort trennen
         const firstLimit = cur.length ? fullWidth - curW - p.gap : fullWidth;
-        const parts = splitLongWord(word, firstLimit, fullWidth);
+        const parts = splitLongWord(p.text, firstLimit, fullWidth, (t) => shapeWord(t, p.f, 'm').width * 1.05);
         parts.forEach((part, pi) => {
-          const pk = `${key}|part${pi}`;
-          const pp = makePiece(part, pk, cur.length === 0);
+          const pp = makeWord(part, `${b.key}|${wi}|part${pi}`, p.style, p.f, cur.length > 0, cur.length > 0 && pi === 0 ? p.gap > 0 : false, color);
           cur.push(pp);
           curW += pp.gap + pp.width;
           if (pi < parts.length - 1) flush(false);
@@ -218,94 +523,337 @@ export function layoutDocument(
   };
   blocks.forEach(wrapBlock);
 
-  // Seitenaufteilung
+  // ---------- Seitenaufteilung ----------
+  // Wie weit darf etwas über/unter die eigene Linie ragen? Wörter dürfen (wie
+  // echte Schleifen) etwas in die Nachbarzeile reichen, Formeln nicht.
+  const over = (v: number, allowed: number) => Math.max(0, Math.ceil((v - allowed * pitch) / pitch - 0.001));
+  const rowsAbove = (ln: VLine) =>
+    ln.pieces.length ? Math.max(...ln.pieces.map((p) => over(p.a, p.kind === 'math' ? 0.7 : 1.0))) : over(ln.a, 1.0);
+  const rowsBelow = (ln: VLine) =>
+    ln.pieces.length ? Math.max(...ln.pieces.map((p) => over(p.d, p.kind === 'math' ? 0.36 : 0.62))) : over(ln.d, 0.62);
+
   const pages: PageLayout[] = [];
   let page: PageLayout = { index: 0, lines: [] };
   let slot = 0;
   const slots = paper.baselines.length;
+  let freeAbove = 0; // leere Zeilen direkt davor
+  let pendingBelow = 0; // reservierte Zeilen unter der letzten Zeile
+  const tableRows: { id: string; page: number; baseline: number; ln: VLine; placed: PlacedLine }[] = [];
   const newPage = () => {
     pages.push(page);
     page = { index: pages.length, lines: [] };
     slot = 0;
+    freeAbove = 0;
+    pendingBelow = 0;
   };
   for (let i = 0; i < lines.length; i++) {
     const ln = lines[i];
-    if (slot >= slots) newPage();
-    if (ln.blank && slot === 0 && page.index > 0) continue; // keine Leerzeile oben auf neuer Seite
-    if (ln.heading && ln.lineNo === 0 && slot >= slots - 1 && i < lines.length - 1 && slot > 0) {
-      newPage(); // Überschrift nicht allein am Seitenende
-    }
-    if (ln.blank) {
-      page.lines.push({ baseline: paper.baselines[slot], words: [], strokes: [], text: '' });
+    if (ln.kind === 'blank') {
+      if (pendingBelow > 0) {
+        // Die Leerzeile fällt mit der Zeile zusammen, in die die Formel hineinragt.
+        pendingBelow--;
+        slot++;
+        continue;
+      }
+      if (slot === 0 && page.index > 0) continue; // keine Leerzeile oben auf neuer Seite
+      if (slot >= slots) newPage();
+      if (slot === 0 && page.index > 0) continue;
+      page.lines.push({ baseline: paper.baselines[slot], words: [], strokes: [], text: '', top: paper.baselines[slot], bottom: paper.baselines[slot] });
       slot++;
+      freeAbove++;
       continue;
     }
-    page.lines.push(placeLine(ln, paper.baselines[slot]));
+    slot += pendingBelow;
+    pendingBelow = 0;
+    if (ln.spaceBefore && slot > 0 && freeAbove === 0) {
+      slot++;
+      freeAbove++;
+    }
+    let above = Math.max(0, rowsAbove(ln) - freeAbove);
+    const below = rowsBelow(ln);
+    if (slot > 0 && (slot + above >= slots || slot + above + below > slots)) {
+      newPage();
+      above = rowsAbove(ln);
+    }
+    // Überschrift nicht allein am Seitenende
+    if (ln.heading && ln.lineNo === 0 && slot + above >= slots - 1 && slot > 0 && i < lines.length - 1) {
+      newPage();
+      above = rowsAbove(ln);
+    }
+    // Tabellenkopf nicht allein
+    if (ln.kind === 'table' && ln.table!.row === 0 && slot + above >= slots - 1 && slot > 0) {
+      newPage();
+      above = rowsAbove(ln);
+    }
+    slot += above;
+    if (slot >= slots) {
+      newPage();
+      slot = Math.min(rowsAbove(ln), slots - 1);
+    }
+    const baseline = paper.baselines[slot];
+    let placed: PlacedLine;
+    if (ln.kind === 'rule') {
+      const r = new Rng(mix(hashString(ln.blockKey) ^ seed));
+      const y = baseline - pitch * 0.35;
+      placed = { baseline, words: [], strokes: [wobblyLine(paper.textLeft, y, paper.textRight - safety, y + r.gauss() * 0.3 * nat, r, rule * 0.9, ink, nat)], text: '---', top: y - 1, bottom: y + 1 };
+    } else {
+      placed = placeLine(ln, baseline);
+    }
+    page.lines.push(placed);
+    if (ln.kind === 'table') tableRows.push({ id: ln.table!.id, page: page.index, baseline, ln, placed });
     slot++;
+    freeAbove = 0;
+    pendingBelow = Math.min(below, slots);
   }
   pages.push(page);
 
-  // Leerzeilen am Seitenende entfernen (keine sichtbare Wirkung, aber saubere Daten)
+  // Tabellenlinien je Seite
+  const groups = new Map<string, typeof tableRows>();
+  for (const t of tableRows) {
+    const k = `${t.id}|${t.page}`;
+    if (!groups.has(k)) groups.set(k, []);
+    groups.get(k)!.push(t);
+  }
+  for (const rows of groups.values()) {
+    const tb = rows[0].ln.table!;
+    const r = new Rng(mix(hashString(tb.id) ^ seed));
+    const w = rule * 0.9;
+    const x0 = tb.colX[0];
+    const x1 = tb.colX[tb.colX.length - 1] + tb.colW[tb.colW.length - 1];
+    const top = rows[0].baseline - rows[0].ln.a - pitch * 0.12;
+    const ys = [top];
+    rows.forEach((row) => ys.push(row.baseline + Math.max(row.ln.d * 0.7, pitch * 0.24)));
+    const strokes: Stroke[] = [];
+    ys.forEach((y, k) => {
+      strokes.push(wobblyLine(x0, y, x1, y + r.gauss() * 0.25 * nat, r, k === 1 ? w * 1.15 : w, ink, nat));
+    });
+    const yb = ys[ys.length - 1];
+    for (let c = 0; c <= tb.colX.length; c++) {
+      const x = c < tb.colX.length ? tb.colX[c] : x1;
+      strokes.push(wobblyLine(x, top, x + r.gauss() * 0.25 * nat, yb, r, w, ink, nat));
+    }
+    rows[rows.length - 1].placed.strokes.push(...strokes);
+  }
+
   for (const p of pages) {
-    while (p.lines.length && p.lines[p.lines.length - 1].words.length === 0) p.lines.pop();
+    while (p.lines.length && p.lines[p.lines.length - 1].words.length === 0 && p.lines[p.lines.length - 1].strokes.length === 0) p.lines.pop();
   }
   const nonEmpty = pages.filter((p, i) => i === 0 || p.lines.length > 0);
   nonEmpty.forEach((p, i) => (p.index = i));
 
-  return { fontKey: font.key, paper, pages: nonEmpty };
+  const amtQ = Math.round(irr * 20) / 20;
+  const warpAmount = connected ? amtQ * 0.85 : amtQ;
+  const glyphs: GlyphProvider = {
+    key: (g) => (g.v ? `${g.f}|${g.glyphId}|${g.v}|${warpAmount}` : `${g.f}|${g.glyphId}`),
+    outline: (g): GlyphOutline => {
+      const font = fontsByKey.get(g.f)!;
+      const base = font.outline(g.glyphId);
+      if (!g.v) return base;
+      const adv = base.bbox[2];
+      return warpedOutline(`${g.f}|${g.glyphId}|${g.v}|${warpAmount}`, base, g.v, warpAmount, font.metrics.upem, font.metrics.xHeight, adv, connected && font === main, hashString(`${g.f}|${g.glyphId}`));
+    },
+  };
 
-  function placeLine(ln: VisualLine, baseline: number): PlacedLine {
+  return { fontKey: main.key, paper, pages: nonEmpty, glyphs, detected, mathErrors };
+
+  // ---------- Platzierung ----------
+
+  function colorFor(r: Rng, extra = 0, custom?: RGB): RGB {
+    const base = custom ?? ink;
+    const l = Math.max(0, Math.min(0.75, baseLight + Math.abs(r.gauss()) * inkVar * 0.6 + extra));
+    return base.map((c, k) => c + (paperTone[k] - c) * l) as RGB;
+  }
+
+  function placeLine(ln: VLine, baseline: number): PlacedLine {
     const r = new Rng(mix(hashString(`${ln.blockKey}|L${ln.lineNo}`) ^ seed));
-    const slope = r.gauss() * 0.1 * DEG * v;
-    const lineDy = r.gauss() * 0.12 * MM * v * pitchFactor;
-    const xJ = Math.max(-0.3 * MM, Math.min(0.6 * MM, r.gauss() * 0.35 * MM)) * v;
+    const slope = r.gauss() * 0.16 * DEG * wob;
+    const lineDy = r.gauss() * 0.14 * MM * wob * pitchFactor;
+    const xJ = ln.kind === 'table' ? 0 : Math.max(-0.4 * MM, Math.min(0.9 * MM, r.gauss() * 0.45 * MM)) * nat;
     const words: PlacedWord[] = [];
     const strokes: Stroke[] = [];
     const startX = ln.startX + xJ;
     const tan = Math.tan(slope);
-    const marker = ln.marker;
-    if (marker) {
-      words.push(placeWord(marker.piece, marker.x + xJ, baseline + lineDy + (marker.x - startX) * tan));
+    let top = baseline - ln.a;
+    let bottom = baseline + ln.d;
+    if (ln.marker) {
+      const mx = ln.markerX! + xJ;
+      words.push(placeWord(ln.marker, mx, baseline + lineDy + (mx - startX) * tan, 0, r));
     }
+    // Schreibtempo: langsam veränderlicher Zufallsverlauf entlang der Zeile
+    let speed = r.gauss() * 0.5;
     let x = startX;
-    for (const p of ln.pieces) {
-      x += p.gap;
-      words.push(placeWord(p, x, baseline + lineDy + (x - startX) * tan));
-      x += p.width;
+    const spans: { x0: number; x1: number; kind: 'u' | 'r'; y: number }[] = [];
+    ln.pieces.forEach((p, idx) => {
+      speed = speed * 0.75 + r.gauss() * 0.35;
+      const px = p.x !== undefined ? p.x + xJ : x + p.gap;
+      const y = baseline + lineDy + (px - startX) * tan;
+      if (p.kind === 'math') {
+        const res = placeMath(p, px, y, tan, ln.mathResult ? ink : p.color);
+        words.push(res.word);
+        strokes.push(...res.strokes);
+        top = Math.min(top, y - p.a);
+        bottom = Math.max(bottom, y + p.d);
+      } else {
+        words.push(placeWord(p, px, y, speed, r));
+      }
+      if (p.style.underline) spans.push({ x0: px, x1: px + p.width, kind: 'u', y });
+      if (ln.result && !ln.mathResult && idx >= ln.resultFrom && !(p.kind === 'math' && p.box?.result)) spans.push({ x0: px, x1: px + p.width, kind: 'r', y });
+      x = px + p.width;
+    });
+    // Unterstreichungen zusammenfassen
+    const merged: typeof spans = [];
+    for (const sp of spans) {
+      const last = merged[merged.length - 1];
+      if (last && last.kind === sp.kind && sp.x0 - last.x1 < spaceBase * 3) last.x1 = sp.x1;
+      else merged.push({ ...sp });
     }
-    if (ln.heading && ln.pieces.length) {
+    const ulY = (y: number, deep: number) => y + Math.max(1.1 * MM * pitchFactor, deep * 0.55, descentOf(1) * 0.55);
+    for (const sp of merged) {
+      const deep = ln.pieces.filter((p) => p.kind === 'math').reduce((m, p) => Math.max(m, p.d), 0);
+      const y0 = ulY(sp.y, deep);
+      const ex = sp.x1 + 0.6 * MM;
+      strokes.push(wobblyLine(sp.x0 - 0.5 * MM, y0, ex, y0 + (ex - sp.x0) * tan, r, rule, ink, nat));
+      if (sp.kind === 'r' && settings.resultDoubleUnderline) {
+        const g = Math.max(0.9 * MM, xh * 0.3);
+        strokes.push(wobblyLine(sp.x0 - 0.3 * MM, y0 + g, ex + 0.3 * MM, y0 + g + (ex - sp.x0) * tan, r, rule, ink, nat));
+      }
+      bottom = Math.max(bottom, y0 + 2 * MM);
+    }
+    // Abgesetzte Ergebnisformel ohne \boxed: doppelt unterstreichen
+    if (ln.result && ln.mathResult && ln.pieces.length === 1 && ln.pieces[0].kind === 'math' && !ln.pieces[0].box?.result && settings.resultDoubleUnderline) {
+      const p = ln.pieces[0];
+      const px = p.x !== undefined ? p.x : startX;
+      const y0 = baseline + Math.max(p.d + 0.8 * MM, 1.2 * MM * pitchFactor);
+      const g = Math.max(0.9 * MM, xh * 0.3);
+      strokes.push(wobblyLine(px - 0.5 * MM, y0, px + p.width + 0.6 * MM, y0 + p.width * tan, r, rule, ink, nat));
+      strokes.push(wobblyLine(px - 0.3 * MM, y0 + g, px + p.width + 0.9 * MM, y0 + g + p.width * tan, r, rule, ink, nat));
+      bottom = Math.max(bottom, y0 + g + 1);
+    }
+    if (ln.heading && settings.headingUnderline && ln.pieces.length) {
       const x0 = startX - 0.6 * MM;
       const x1 = x + 0.8 * MM;
-      const y = baseline + Math.max(1.2 * MM, -font.metrics.descender * s * 0.55);
-      const w = (x1 - x0) / 3;
-      const j = () => r.gauss() * 0.25 * MM * Math.max(0.25, v);
-      const yEnd = y + (x1 - x0) * tan + j();
-      strokes.push({
-        pts: [x0, y + j(), x0 + w, y + j() + w * tan, x0 + 2 * w, y + j() + 2 * w * tan, x1, yEnd],
-        width: Math.max(0.5, xHeightPt * 0.085),
-        color: INK[settings.ink],
-      });
+      const y0 = baseline + lineDy + Math.max(1.2 * MM * pitchFactor, descentOf(1) * 0.55);
+      strokes.push(wobblyLine(x0, y0, x1, y0 + (x1 - x0) * tan, r, Math.max(0.5, rule), ln.pieces[0].color ?? ink, Math.max(0.25, nat)));
     }
-    return { baseline, words, strokes, text: ln.text };
+    return { baseline, words, strokes, text: ln.text, top, bottom };
   }
 
-  function placeWord(p: Piece, x: number, y: number): PlacedWord {
-    const k = s * p.sizeJitter;
-    const base = mul(mul(translate(x, y + p.dy), rotate(p.rot)), scale(k, -k));
+  function placeWord(p: Piece, x: number, y: number, speed: number, lr: Rng): PlacedWord {
+    const r = new Rng(p.seed);
+    const k = 1 + r.gauss() * 0.02 * sizeVar - speed * 0.012 * nat;
+    const dy = r.gauss() * 0.26 * MM * wob * pitchFactor;
+    const rot = r.gauss() * 0.6 * DEG * nat;
+    const localSlant = slantT + speed * 0.035 * nat + (p.style.italic ? Math.tan(9 * DEG) : 0);
+    const wordLight = Math.abs(r.gauss()) * inkVar * 0.5 + Math.max(0, speed) * 0.03 * nat;
+    void lr;
+    const base = mul(mul(mul(translate(x, y + dy), rotate(rot)), shear(localSlant)), scale(k, k));
     const glyphs: PlacedGlyph[] = [];
     const gr = new Rng(p.seed ^ 0xa5a5a5a5);
-    for (const g of p.run.glyphs) {
-      let m = mul(base, translate(g.x, g.y));
-      if (!profile.connected && v > 0) {
-        const jy = (gr.gauss() * 0.09 * MM * v) / k;
-        const jr = gr.gauss() * 1.6 * DEG * v;
-        const js = 1 + gr.gauss() * 0.025 * v;
-        m = mul(m, mul(translate(0, jy), mul(rotate(jr), scale(js, js))));
+    const sw = baseStroke + (p.style.bold ? boldStroke : 0) + (pen === 'fueller' || pen === 'kuli' ? Math.abs(gr.gauss()) * xh * 0.012 * nat : 0);
+    const shape = p.shape!;
+    const n = shape.glyphs.length;
+    shape.glyphs.forEach((g, gi) => {
+      let gx = g.x;
+      let gy = g.y;
+      let m: Matrix;
+      const punct = /[.,;:!?'"„“”‚‘’]/.test(g.ch);
+      if (!connected || g.font !== main) {
+        gx += gr.gauss() * 0.012 * xh * 2.2 * nat;
+        gy += gr.gauss() * 0.07 * MM * wob * pitchFactor;
+        if (punct) {
+          gx += gr.gauss() * 0.22 * MM * nat;
+          gy += gr.gauss() * 0.18 * MM * nat;
+        }
+        const jr = gr.gauss() * 1.7 * DEG * irr;
+        const js = 1 + gr.gauss() * 0.04 * sizeVar;
+        const cx = g.adv / 2;
+        m = mul(base, mul(translate(gx + cx, gy), mul(rotate(jr), mul(scale(js, js), translate(-cx, 0)))));
+      } else {
+        const jsy = 1 + gr.gauss() * 0.022 * sizeVar;
+        m = mul(base, mul(translate(gx, gy), scale(1, jsy)));
       }
-      glyphs.push({ glyphId: g.id, m });
-    }
-    const baseInk = INK[settings.ink];
-    const color = baseInk.map((c) => c + (1 - c) * p.ink) as [number, number, number];
-    return { glyphs, color, x0: x, x1: x + p.width, baseline: y, text: p.text };
+      m = mul(m, scale(g.s, -g.s));
+      const v = irr > 0.02 ? 1 + Math.floor(gr.next() * VARIANTS) : 0;
+      const extra = wordLight + (pen === 'bleistift' ? Math.abs(gr.gauss()) * 0.08 : 0) + (pen === 'fueller' ? (gi / Math.max(1, n)) * 0.08 * nat : 0);
+      glyphs.push({ f: g.font.key, glyphId: g.id, v, m, sw: Math.max(0, sw), color: colorFor(gr, extra, p.color) });
+    });
+    return { glyphs, x0: x, x1: x + p.width * k, baseline: y, text: p.text };
   }
+
+  function placeMath(p: Piece, x: number, y: number, tan: number, color?: RGB): { word: PlacedWord; strokes: Stroke[] } {
+    const r = new Rng(p.seed);
+    const box = p.box!;
+    const glyphs: PlacedGlyph[] = [];
+    const strokes: Stroke[] = [];
+    const sl = slantT * 0.6;
+    const X = (bx: number, by: number) => x + bx - by * sl;
+    const Y = (bx: number, by: number) => y + by + bx * tan;
+    const wordLight = Math.abs(r.gauss()) * inkVar * 0.4;
+    for (const it of box.items) {
+      if (it.k === 'g') {
+        const jx = r.gauss() * 0.01 * xh * 2 * nat;
+        const jy = r.gauss() * 0.05 * MM * wob;
+        const jr = r.gauss() * 1.3 * DEG * irr;
+        const base = mul(mul(translate(X(it.x, it.y) + jx, Y(it.x, it.y) + jy), mul(rotate(jr + Math.atan(tan)), shear(sl))), scale(it.s, -it.s));
+        const v = irr > 0.02 ? 1 + Math.floor(r.next() * VARIANTS) : 0;
+        glyphs.push({ f: it.font.key, glyphId: it.id, v, m: base, sw: baseStroke + (it.bold ? boldStroke : 0), color: colorFor(r, wordLight, color) });
+      } else {
+        const cmds: StrokeCmd[] = it.cmds.map((c) =>
+          c.t === 'C'
+            ? { t: 'C', x1: X(c.x1, c.y1), y1: Y(c.x1, c.y1), x2: X(c.x2, c.y2), y2: Y(c.x2, c.y2), x: X(c.x, c.y), y: Y(c.x, c.y) }
+            : { t: c.t, x: X(c.x, c.y), y: Y(c.x, c.y) },
+        );
+        strokes.push({ cmds, width: it.w + baseStroke * 0.8, color: colorFor(r, wordLight, color) });
+      }
+    }
+    return { word: { glyphs, x0: x, x1: x + box.w, baseline: y, text: p.text }, strokes };
+  }
+}
+
+function clamp01(v: number) {
+  return Math.max(0, Math.min(1, v));
+}
+
+/** Leicht unruhige, gezogene Linie. */
+function wobblyLine(x0: number, y0: number, x1: number, y1: number, r: Rng, width: number, color: RGB, nat: number): Stroke {
+  const j = () => r.gauss() * 0.22 * MM * Math.max(0.25, nat);
+  const w = (x1 - x0) / 3;
+  const h = (y1 - y0) / 3;
+  return {
+    cmds: [
+      { t: 'M', x: x0, y: y0 + j() * 0.5 },
+      { t: 'C', x1: x0 + w, y1: y0 + h + j(), x2: x0 + 2 * w, y2: y0 + 2 * h + j(), x: x1, y: y1 + j() * 0.5 },
+    ],
+    width,
+    color,
+  };
+}
+
+/** Teilt ein überlanges Wort so, dass jedes Stück (mit Trennstrich) passt. */
+function splitLongWord(word: string, firstWidth: number, fullWidth: number, measure: (t: string) => number): string[] {
+  const chars = Array.from(word);
+  const out: string[] = [];
+  let start = 0;
+  let limit = firstWidth;
+  while (start < chars.length) {
+    const rest = chars.slice(start).join('');
+    if (measure(rest) <= limit) {
+      out.push(rest);
+      break;
+    }
+    let lo = 1;
+    let hi = chars.length - start - 1;
+    let best = 1;
+    while (lo <= hi) {
+      const mid = (lo + hi) >> 1;
+      if (measure(chars.slice(start, start + mid).join('') + '-') <= limit) {
+        best = mid;
+        lo = mid + 1;
+      } else hi = mid - 1;
+    }
+    out.push(chars.slice(start, start + best).join('') + '-');
+    start += best;
+    limit = fullWidth;
+  }
+  return out;
 }

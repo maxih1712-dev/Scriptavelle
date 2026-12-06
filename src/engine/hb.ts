@@ -10,12 +10,8 @@ export function loadHarfBuzz(): Promise<HB> {
   return hbPromise;
 }
 
-export type PathCmd =
-  | { t: 'M'; v: [number, number] }
-  | { t: 'L'; v: [number, number] }
-  | { t: 'Q'; v: [number, number, number, number] }
-  | { t: 'C'; v: [number, number, number, number, number, number] }
-  | { t: 'Z' };
+import type { GlyphOutline, PathCmd } from './types';
+export type { GlyphOutline, PathCmd };
 
 export interface ShapedGlyph {
   id: number;
@@ -32,11 +28,6 @@ export interface ShapedRun {
   missing: boolean;
 }
 
-export interface GlyphOutline {
-  cmds: PathCmd[];
-  bbox: [number, number, number, number];
-}
-
 export interface FontMetrics {
   upem: number;
   xHeight: number;
@@ -46,7 +37,38 @@ export interface FontMetrics {
   space: number;
 }
 
-export class HandFont {
+/** Ein Stilset (z. B. ss01) für einen Zeichenbereich eines Wortes. */
+export interface ClusterFeature {
+  tag: string;
+  start: number;
+  end: number;
+}
+
+/** Gemeinsame Schnittstelle für OpenType-Schriften und selbst gezeichnete Handschriften. */
+export interface GlyphFont {
+  readonly key: string;
+  readonly metrics: FontMetrics;
+  /** Variable Strichstärke (wght-Achse), falls vorhanden. */
+  readonly weightAxis: { min: number; def: number; max: number } | null;
+  /** Vorhandene Stilsets mit Buchstabenalternativen. */
+  readonly altFeatures: string[];
+  has(ch: string): boolean;
+  missingChars(text: string): string[];
+  shape(text: string, features?: ClusterFeature[]): ShapedRun;
+  outline(id: number): GlyphOutline;
+  /** Weitere Formen derselben Glyphe (z. B. mehrere gezeichnete Varianten). */
+  alternates?(id: number): number[];
+}
+
+/** Alternativglyphen, die beim Lesen wie ein anderer Buchstabe wirken (Schrift → Glyphname → Ersatz). */
+const GLYPH_SWAPS: Record<string, Record<string, string>> = {
+  // Mynerves n.alt2 hat einen langen Abstrich und liest sich wie „m“ („lautem“ statt „lauten“)
+  mynerve: { 'n.alt2': 'n.alt3' },
+};
+
+export class HandFont implements GlyphFont {
+  readonly weightAxis: { min: number; def: number; max: number } | null;
+  readonly altFeatures: string[];
   readonly key: string;
   readonly metrics: FontMetrics;
   private hb: HB;
@@ -54,6 +76,7 @@ export class HandFont {
   private shapeCache = new Map<string, ShapedRun>();
   private outlineCache = new Map<number, GlyphOutline>();
   private unicodes: Set<number>;
+  private swaps = new Map<number, number>();
 
   constructor(hb: HB, key: string, data: ArrayBuffer, variations: Record<string, number> = {}) {
     this.hb = hb;
@@ -66,9 +89,24 @@ export class HandFont {
     }
     this.unicodes = new Set(unicodes);
     this.font = new hb.Font(face);
+    for (const [from, to] of Object.entries(GLYPH_SWAPS[key.split('~')[0]] ?? {})) {
+      const a = this.font.glyphFromName(from);
+      const b = this.font.glyphFromName(to);
+      if (a && b) this.swaps.set(a, b);
+    }
+    const axesAll = face.getAxisInfos() as Record<string, { min: number; default: number; max: number }> | undefined;
+    const w = axesAll?.wght;
+    this.weightAxis = w ? { min: w.min, def: variations.wght ?? w.default, max: w.max } : null;
+    let gsub: string[] = [];
+    try {
+      gsub = face.getTableFeatureTags('GSUB') ?? [];
+    } catch {
+      gsub = [];
+    }
+    this.altFeatures = gsub.filter((t) => /^(ss0[1-3]|salt)$/.test(t));
     const vars = Object.entries(variations);
     if (vars.length) {
-      const axes = face.getAxisInfos();
+      const axes = axesAll;
       const list = vars
         .filter(([tag]) => axes && axes[tag])
         .map(([tag, v]) => new hb.Variation(tag, v));
@@ -111,29 +149,33 @@ export class HandFont {
     return [...out];
   }
 
-  shape(text: string): ShapedRun {
-    const hit = this.shapeCache.get(text);
+  shape(text: string, features?: ClusterFeature[]): ShapedRun {
+    const ck = features?.length ? `${text}\u0000${features.map((f) => `${f.tag}${f.start}-${f.end}`).join(',')}` : text;
+    const hit = this.shapeCache.get(ck);
     if (hit) return hit;
     const hb = this.hb;
     const buf = new hb.Buffer();
     buf.addText(text);
     buf.guessSegmentProperties();
     buf.setLanguage('de');
-    hb.shape(this.font, buf);
+    if (features?.length) {
+      hb.shape(this.font, buf, features.map((f) => new hb.Feature(f.tag, 1, f.start, f.end)));
+    } else hb.shape(this.font, buf);
     const infos = buf.getGlyphInfos();
     const pos = buf.getGlyphPositions();
     let x = 0;
     let missing = false;
     const glyphs: ShapedGlyph[] = [];
     for (let i = 0; i < infos.length; i++) {
-      const id = infos[i].codepoint;
+      const raw = infos[i].codepoint;
+      const id = this.swaps.get(raw) ?? raw;
       if (id === 0) missing = true;
       glyphs.push({ id, x: x + pos[i].xOffset, y: pos[i].yOffset, cluster: infos[i].cluster });
       x += pos[i].xAdvance;
     }
     const run = { glyphs, advance: x, missing };
     if (this.shapeCache.size > 20000) this.shapeCache.clear();
-    this.shapeCache.set(text, run);
+    this.shapeCache.set(ck, run);
     return run;
   }
 

@@ -1,48 +1,105 @@
-import { HandFont, loadHarfBuzz } from '../engine/hb';
+import { HandFont, loadHarfBuzz, type GlyphFont } from '../engine/hb';
 import { DEFAULT_PROFILE, type FontProfile } from '../engine/layout';
-import { fontStore, type StoredFont } from '../storage';
-import { BUILTIN_FONTS } from './registry';
+import { fontStore, handStore, type StoredFont } from '../storage';
+import { DrawnFont, type HandwritingSet } from './drawn';
+import { BUILTIN_FONTS, type FontTag } from './registry';
 
 export interface FontEntry {
   id: string;
   name: string;
   description: string;
+  family?: string;
   custom: boolean;
+  drawn?: boolean;
   profile: FontProfile;
+  tags: FontTag[];
+  pen?: string;
 }
 
 export const CUSTOM_PREFIX = 'eigene:';
+export const DRAWN_PREFIX = 'hand:';
 
 export function builtinEntries(): FontEntry[] {
-  return BUILTIN_FONTS.map((f) => ({ id: f.id, name: f.name, description: f.description, custom: false, profile: f.profile }));
+  return BUILTIN_FONTS.filter((f) => !f.hidden).map((f) => ({
+    id: f.id,
+    name: f.name,
+    description: f.description,
+    family: f.family,
+    custom: false,
+    profile: f.profile,
+    tags: f.tags,
+    pen: f.pen,
+  }));
 }
 
 export function customEntry(f: Pick<StoredFont, 'id' | 'name' | 'fileName'>): FontEntry {
-  return { id: f.id, name: f.name, description: `Eigene Schrift · ${f.fileName}`, custom: true, profile: DEFAULT_PROFILE };
+  return { id: f.id, name: f.name, description: `Eigene Schrift · ${f.fileName}`, custom: true, profile: DEFAULT_PROFILE, tags: [] };
 }
 
-const cache = new Map<string, Promise<HandFont>>();
+export function drawnEntry(h: Pick<HandwritingSet, 'id' | 'name' | 'glyphs'>): FontEntry {
+  const chars = new Set(h.glyphs.map((g) => g.ch)).size;
+  return { id: h.id, name: h.name, description: `Selbst geschrieben · ${chars} Zeichen`, custom: true, drawn: true, profile: { wordSpacing: 1, connected: false, sizeAdjust: 1 }, tags: [] };
+}
+
+const dataCache = new Map<string, Promise<ArrayBuffer>>();
+const fontCache = new Map<string, Promise<GlyphFont>>();
 /** Schriften, die nicht dauerhaft gespeichert werden konnten (nur diese Sitzung). */
 const sessionFonts = new Map<string, StoredFont>();
+const sessionHands = new Map<string, HandwritingSet>();
 
-export function loadFont(id: string): Promise<HandFont> {
-  let p = cache.get(id);
+function fontData(id: string): Promise<ArrayBuffer> {
+  let p = dataCache.get(id);
   if (!p) {
     p = (async () => {
-      const hb = await loadHarfBuzz();
       if (id.startsWith(CUSTOM_PREFIX)) {
         const stored = sessionFonts.get(id) ?? (await fontStore.get(id).catch(() => undefined));
         if (!stored) throw new Error('Die eigene Schrift wurde auf diesem Gerät nicht gefunden.');
-        return new HandFont(hb, id, stored.data);
+        return stored.data;
       }
       const def = BUILTIN_FONTS.find((f) => f.id === id);
       if (!def) throw new Error(`Unbekannte Schrift: ${id}`);
       const res = await fetch(`${import.meta.env.BASE_URL}fonts/${def.file}`);
       if (!res.ok) throw new Error(`Schrift konnte nicht geladen werden (${res.status}).`);
-      return new HandFont(hb, id, await res.arrayBuffer(), def.variations);
+      return res.arrayBuffer();
     })();
-    cache.set(id, p);
-    p.catch(() => cache.delete(id));
+    dataCache.set(id, p);
+    p.catch(() => dataCache.delete(id));
+  }
+  return p;
+}
+
+/** wght-Wert für die gewünschte Strichstärke (-100 … +100). */
+function targetWeight(axis: { min: number; def: number; max: number }, weight: number): number {
+  const w = weight >= 0 ? axis.def + (weight / 100) * (axis.max - axis.def) * 0.75 : axis.def + (weight / 100) * (axis.def - axis.min) * 0.9;
+  return Math.round(Math.max(axis.min, Math.min(axis.max, w)) / 5) * 5;
+}
+
+/**
+ * Lädt eine Schrift. `weight` (Strichstärke) wirkt bei variablen Schriften
+ * über die wght-Achse; der Schlüssel der Schrift enthält dann den Wert.
+ */
+export function loadFont(id: string, weight = 0): Promise<GlyphFont> {
+  const cacheKey = `${id}@${weight}`;
+  let p = fontCache.get(cacheKey);
+  if (!p) {
+    p = (async () => {
+      if (id.startsWith(DRAWN_PREFIX)) {
+        const set = sessionHands.get(id) ?? (await handStore.get(id).catch(() => undefined));
+        if (!set) throw new Error('Die eigene Handschrift wurde auf diesem Gerät nicht gefunden.');
+        return new DrawnFont(set);
+      }
+      const hb = await loadHarfBuzz();
+      const data = await fontData(id);
+      const def = BUILTIN_FONTS.find((f) => f.id === id);
+      const baseVars = def?.variations ?? {};
+      const probe = new HandFont(hb, id, data, baseVars);
+      if (!probe.weightAxis || weight === 0) return probe;
+      const wght = targetWeight(probe.weightAxis, weight);
+      if (wght === probe.weightAxis.def) return probe;
+      return new HandFont(hb, `${id}~w${wght}`, data, { ...baseVars, wght });
+    })();
+    fontCache.set(cacheKey, p);
+    p.catch(() => fontCache.delete(cacheKey));
   }
   return p;
 }
@@ -80,7 +137,6 @@ export async function importFontFile(file: File): Promise<ImportResult> {
   } catch (e) {
     throw new Error(`Die Schrift kann nicht gelesen werden: ${(e as Error).message}`);
   }
-  // Probe: Umrisse vorhanden?
   const probe = font.shape('a');
   if (probe.missing || font.outline(probe.glyphs[0].id).cmds.length === 0) {
     throw new Error('Die Schrift enthält keine darstellbaren Buchstaben.');
@@ -94,10 +150,15 @@ export async function importFontFile(file: File): Promise<ImportResult> {
     persisted = false;
     sessionFonts.set(id, stored);
   }
-  cache.set(id, Promise.resolve(font));
+  dataCache.set(id, Promise.resolve(data));
+  fontCache.set(`${id}@0`, Promise.resolve(font));
   const missing = font.missingChars(GERMAN);
   const notes: string[] = [];
-  if (missing.length) notes.push(`In dieser Schrift fehlen die Zeichen ${missing.join(' ')}. Sie erscheinen als leere Kästchen.`);
+  if (missing.length) {
+    const umlauts = missing.filter((c) => c !== 'ß');
+    if (umlauts.length) notes.push(`Die Umlaute ${umlauts.join(' ')} fehlen in der Schrift und werden aus Grundbuchstabe und Punkten zusammengesetzt.`);
+    if (missing.includes('ß')) notes.push('Das ß fehlt in der Schrift und wird als „ss“ geschrieben.');
+  }
   if (!persisted) notes.push('Diese Ansicht erlaubt kein dauerhaftes Speichern: Die Schrift gilt nur bis zum Neuladen.');
   return {
     entry: customEntry(stored),
@@ -107,20 +168,48 @@ export async function importFontFile(file: File): Promise<ImportResult> {
 
 export async function listCustomFonts(): Promise<FontEntry[]> {
   let all: StoredFont[] = [];
+  let hands: HandwritingSet[] = [];
   try {
     all = await fontStore.all();
   } catch {
     /* IndexedDB nicht verfügbar */
   }
-  return [...all, ...sessionFonts.values()].sort((a, b) => a.addedAt - b.addedAt).map(customEntry);
+  try {
+    hands = await handStore.all();
+  } catch {
+    /* IndexedDB nicht verfügbar */
+  }
+  const fonts = [...all, ...sessionFonts.values()].sort((a, b) => a.addedAt - b.addedAt).map(customEntry);
+  const drawn = [...hands, ...sessionHands.values()].sort((a, b) => a.updatedAt - b.updatedAt).map(drawnEntry);
+  return [...drawn, ...fonts];
 }
 
 export async function removeCustomFont(id: string) {
   sessionFonts.delete(id);
-  cache.delete(id);
+  sessionHands.delete(id);
+  for (const k of [...fontCache.keys()]) if (k.startsWith(`${id}@`)) fontCache.delete(k);
+  dataCache.delete(id);
   try {
-    await fontStore.remove(id);
+    if (id.startsWith(DRAWN_PREFIX)) await handStore.remove(id);
+    else await fontStore.remove(id);
   } catch {
     /* nur Sitzung */
   }
+}
+
+/** Speichert eine selbst geschriebene Handschrift. Gibt false zurück, wenn nur die Sitzung möglich ist. */
+export async function saveHandwriting(set: HandwritingSet): Promise<boolean> {
+  for (const k of [...fontCache.keys()]) if (k.startsWith(`${set.id}@`)) fontCache.delete(k);
+  try {
+    await handStore.put(set);
+    sessionHands.delete(set.id);
+    return true;
+  } catch {
+    sessionHands.set(set.id, set);
+    return false;
+  }
+}
+
+export async function loadHandwriting(id: string): Promise<HandwritingSet | undefined> {
+  return sessionHands.get(id) ?? (await handStore.get(id).catch(() => undefined));
 }
