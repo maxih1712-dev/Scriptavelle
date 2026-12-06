@@ -186,7 +186,7 @@ export function TemplateWizard({ settings, fallback, onClose, onSaved }: Props) 
             <input type="checkbox" checked={consent} onChange={(e) => setConsent(e.target.checked)} />
             <span>Das ist meine eigene Handschrift oder die Person hat zugestimmt. Ich lade keine Unterschriften hoch.</span>
           </label>
-          <span className="hint">Die Handschrift wird privat auf diesem Gerät gespeichert.</span>
+          <span className="hint">Die Handschrift wird privat auf diesem Gerät gespeichert. Mit Konto wird sie zusätzlich in dein Konto synchronisiert – nur für dich sichtbar.</span>
         </li>
       </ol>
       {busy && (

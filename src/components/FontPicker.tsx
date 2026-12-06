@@ -6,6 +6,7 @@ import { importFontFile, loadFont, removeCustomFont, type FontEntry } from '../f
 import { FALLBACK_FONT_ID, FONT_CATEGORIES, SAMPLE_SENTENCE, type FontTag } from '../fonts/registry';
 import { setPrefs, toggleFavoriteFont, usePrefs } from '../data/prefs';
 import { Slider } from './ui';
+import { useRemoteConfig } from '../backend/remoteConfig';
 import { drawSnippet } from '../render/snippet';
 
 /** Einstellungen für Schriftproben: eine Zeile auf transparentem Papier. */
@@ -93,7 +94,10 @@ interface Props {
 
 type Filter = FontTag | 'alle' | 'eigene' | 'favoriten';
 
-export function FontPicker({ fonts, settings, onSelect, onFontsChanged, onCreateHandwriting, large, onOpenLibrary, onScanTemplate }: Props) {
+export function FontPicker({ fonts: allFonts, settings, onSelect, onFontsChanged, onCreateHandwriting, large, onOpenLibrary, onScanTemplate }: Props) {
+  const { flags, hiddenFonts } = useRemoteConfig();
+  // vom Betrieb ausgeblendete Schriften (die gerade gewählte bleibt sichtbar)
+  const fonts = useMemo(() => (hiddenFonts.length ? allFonts.filter((f) => f.id === settings.fontId || !hiddenFonts.includes(f.id)) : allFonts), [allFonts, hiddenFonts, settings.fontId]);
   const fileRef = useRef<HTMLInputElement>(null);
   const prefs = usePrefs();
   const [msg, setMsg] = useState<{ kind: 'error' | 'info'; text: string } | null>(null);
@@ -308,17 +312,21 @@ export function FontPicker({ fonts, settings, onSelect, onFontsChanged, onCreate
             Handschriftenbibliothek öffnen
           </button>
         )}
-        <button type="button" className="btn btn-secondary" onClick={() => onCreateHandwriting()}>
-          ✎ Eigene Handschrift erstellen
-        </button>
-        {onScanTemplate && (
+        {flags.handwriting_creator && (
+          <button type="button" className="btn btn-secondary" onClick={() => onCreateHandwriting()}>
+            ✎ Eigene Handschrift erstellen
+          </button>
+        )}
+        {onScanTemplate && flags.template_scan && (
           <button type="button" className="btn btn-secondary" onClick={onScanTemplate}>
             Handschrift aus Vorlage scannen
           </button>
         )}
-        <button type="button" className="btn btn-ghost" onClick={() => fileRef.current?.click()} disabled={importing}>
-          {importing ? 'Schrift wird geprüft …' : '+ Schrift importieren (TTF/OTF)'}
-        </button>
+        {flags.font_import && (
+          <button type="button" className="btn btn-ghost" onClick={() => fileRef.current?.click()} disabled={importing}>
+            {importing ? 'Schrift wird geprüft …' : '+ Schrift importieren (TTF/OTF)'}
+          </button>
+        )}
       </div>
       {msg && (
         <p className={`note ${msg.kind === 'error' ? 'note-error' : 'note-info'}`} role={msg.kind === 'error' ? 'alert' : 'status'}>

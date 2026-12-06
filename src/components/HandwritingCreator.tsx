@@ -235,8 +235,9 @@ export function HandwritingCreator({ editId, settings, fallback, onClose, onSave
     drawSnippet(c, lay, { pad: 4 });
   }, [font, fallback, settings, set.id]);
 
+  const [consent, setConsent] = useState(() => !!editId);
   const save = async () => {
-    if (!set.glyphs.length) return;
+    if (!set.glyphs.length || !consent) return;
     setSaving(true);
     const s = { ...set, name: set.name.trim() || 'Meine Handschrift', updatedAt: Date.now() };
     const persisted = await saveHandwriting(s);
@@ -253,7 +254,11 @@ export function HandwritingCreator({ editId, settings, fallback, onClose, onSave
       footer={
         <>
           <span className="hint">{doneCount} Zeichen geschrieben · fehlende Zeichen kommen aus der Schülerhandschrift</span>
-          <button type="button" className="btn btn-primary" onClick={save} disabled={!set.glyphs.length || saving}>
+          <label className="consent compact">
+            <input type="checkbox" checked={consent} onChange={(e) => setConsent(e.target.checked)} />
+            <span>Meine eigene Handschrift (oder mit Zustimmung der Person) – keine Unterschrift. Wird privat gespeichert, mit Konto nur für dich synchronisiert.</span>
+          </label>
+          <button type="button" className="btn btn-primary" onClick={save} disabled={!set.glyphs.length || saving || !consent}>
             {saving ? 'Wird gespeichert …' : 'Speichern & verwenden'}
           </button>
         </>

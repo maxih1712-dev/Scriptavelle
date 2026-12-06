@@ -22,7 +22,12 @@ import { drawPage } from '../render/canvas';
 import { buildSvg } from '../render/svg';
 import { isHosted } from '../platform';
 import { noteFontUsed, usePrefs } from '../data/prefs';
-import { updateDoc, type DocRecord } from '../data/docs';
+import { getDoc, subscribeDocs, updateDoc, type DocRecord } from '../data/docs';
+import { migrateSettings } from '../engine/settings';
+import { FONTS_CHANGED } from '../fonts/manager';
+import { useAuth } from '../backend/auth';
+import { SyncBadge } from '../components/SyncBadge';
+import { VersionsDialog } from '../components/VersionsDialog';
 import { navigate, routes } from '../router';
 import { BrandMark } from '../components/Brand';
 
@@ -36,6 +41,7 @@ type Modal =
   | { kind: 'creator'; editId?: string }
   | { kind: 'library' }
   | { kind: 'template' }
+  | { kind: 'versions' }
   | null;
 
 function useMode(): Mode {
@@ -61,6 +67,7 @@ type SaveStatus = 'idle' | 'saving' | 'saved' | 'memory' | 'error';
 
 export function Editor({ doc }: { doc: DocRecord }) {
   const mode = useMode();
+  const auth = useAuth();
   const [text, setText] = useState(doc.text);
   const [isSample, setIsSample] = useState(doc.sample);
   const [settings, setSettings] = useState<Settings>(doc.settings);
@@ -93,6 +100,10 @@ export function Editor({ doc }: { doc: DocRecord }) {
   }, []);
   useEffect(() => {
     refreshFonts();
+    // Handschriften, die die Synchronisierung geholt hat
+    const onChange = () => void refreshFonts();
+    window.addEventListener(FONTS_CHANGED, onChange);
+    return () => window.removeEventListener(FONTS_CHANGED, onChange);
   }, [refreshFonts]);
 
   // Ersatzschrift für Sonderzeichen
@@ -148,8 +159,30 @@ export function Editor({ doc }: { doc: DocRecord }) {
 
   // Automatisch speichern (lokal, Synchronisierung übernimmt src/sync)
   const first = useRef(true);
+  const skipSave = useRef(false);
   const latest = useRef({ text, isSample, settings, currentPage, title, titleLocked });
   latest.current = { text, isSample, settings, currentPage, title, titleLocked };
+
+  // Neuere Fassung aus der Cloud (anderes Gerät) übernehmen, solange hier nichts ungespeichert ist
+  const knownVersion = useRef(doc.remoteVersion);
+  useEffect(
+    () =>
+      subscribeDocs(() => {
+        const d = getDoc(doc.id);
+        if (!d || d.remoteVersion === null || d.remoteVersion === knownVersion.current) return;
+        knownVersion.current = d.remoteVersion;
+        const v = latest.current;
+        if (d.dirty || (d.text === v.text && JSON.stringify(d.settings) === JSON.stringify(v.settings) && d.title === v.title)) return;
+        skipSave.current = true;
+        setText(d.text);
+        setSettings(d.settings);
+        setTitle(d.title);
+        setTitleLocked(d.titleLocked);
+        setIsSample(false);
+        setNotice('Dieses Dokument wurde auf einem anderen Gerät geändert – die neue Fassung ist geladen.');
+      }),
+    [doc.id],
+  );
   const flush = useCallback(async () => {
     const v = latest.current;
     const ok = await updateDoc(doc.id, { text: v.text, sample: v.isSample, settings: v.settings, currentPage: v.currentPage, ...(v.titleLocked ? { title: v.title, titleLocked: true } : {}) });
@@ -158,6 +191,10 @@ export function Editor({ doc }: { doc: DocRecord }) {
   useEffect(() => {
     if (first.current) {
       first.current = false;
+      return;
+    }
+    if (skipSave.current) {
+      skipSave.current = false;
       return;
     }
     setSaved('saving');
@@ -497,6 +534,14 @@ export function Editor({ doc }: { doc: DocRecord }) {
           </div>
         )}
         <div className="topbar-spacer" />
+        {auth.status === 'signed-in' && mode !== 'narrow' && <SyncBadge />}
+        {auth.status === 'signed-in' && (
+          <button type="button" className="btn btn-ghost icon-only" onClick={() => setModal({ kind: 'versions' })} title="Versionsverlauf" aria-label="Versionsverlauf">
+            <svg width="19" height="19" viewBox="0 0 24 24" aria-hidden>
+              <path d="M3.5 12a8.5 8.5 0 1 0 2.6-6.1M3.5 4v4.5H8M12 7.5V12l3 2" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" />
+            </svg>
+          </button>
+        )}
         <span className={`save-state ${saved}`} aria-live="polite">
           {saved === 'error'
             ? 'Speichern fehlgeschlagen'
@@ -666,6 +711,23 @@ export function Editor({ doc }: { doc: DocRecord }) {
             setModal(null);
             await refreshFonts(id);
             setNotice(persisted ? 'Deine Handschrift ist gespeichert und ausgewählt.' : 'Deine Handschrift gilt nur bis zum Neuladen (diese Ansicht erlaubt kein dauerhaftes Speichern).');
+          }}
+        />
+      )}
+
+      {modal?.kind === 'versions' && (
+        <VersionsDialog
+          docId={doc.id}
+          onClose={() => setModal(null)}
+          onRestore={(v) => {
+            setText(v.body);
+            setSettings(migrateSettings(v.settings));
+            setIsSample(false);
+            if (v.title) {
+              setTitle(v.title);
+              setTitleLocked(true);
+            }
+            setNotice('Ältere Fassung wiederhergestellt. Der vorherige Stand bleibt im Verlauf erhalten.');
           }}
         />
       )}

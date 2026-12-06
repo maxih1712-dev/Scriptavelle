@@ -8,8 +8,13 @@ import { Editor } from './pages/Editor';
 import { navigate, routes, useRoute } from './router';
 import { useTheme } from './theme';
 import { migrateLegacyDraft } from './data/migrate';
+import { initBackend } from './backend/session';
+import { GuestClaimDialog, SystemBanners } from './components/Banners';
 
 const SettingsPage = lazy(() => import('./pages/SettingsPage').then((m) => ({ default: m.SettingsPage })));
+const AccountPage = lazy(() => import('./pages/AccountPage').then((m) => ({ default: m.AccountPage })));
+const AdminPage = lazy(() => import('./pages/AdminPage').then((m) => ({ default: m.AdminPage })));
+const AuthCallback = lazy(() => import('./pages/AuthCallback').then((m) => ({ default: m.AuthCallback })));
 
 function EditorRoute({ id }: { id: string }) {
   const lib = useLibrary();
@@ -40,6 +45,7 @@ export default function App() {
   useTheme();
   useEffect(() => {
     initDocs().then(migrateLegacyDraft);
+    initBackend();
   }, []);
 
   let page: React.ReactNode;
@@ -50,9 +56,26 @@ export default function App() {
     case 'settings':
       page = <SettingsPage />;
       break;
+    case 'account':
+      page = <AccountPage tab={route.tab} />;
+      break;
+    case 'admin':
+      page = <AdminPage />;
+      break;
+    case 'auth-callback':
+      page = <AuthCallback />;
+      break;
     case 'dashboard':
     default:
       page = <Dashboard view={route.name === 'dashboard' ? route.view : 'alle'} />;
   }
-  return <Suspense fallback={<div className="page-loading">Wird geladen …</div>}>{page}</Suspense>;
+  return (
+    <div className="app-shell">
+      <SystemBanners />
+      <div className="app-page">
+        <Suspense fallback={<div className="page-loading">Wird geladen …</div>}>{page}</Suspense>
+      </div>
+      <GuestClaimDialog />
+    </div>
+  );
 }

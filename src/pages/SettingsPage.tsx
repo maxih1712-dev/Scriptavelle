@@ -6,11 +6,21 @@ import { clearLocalLibrary, exportLibrary } from '../data/docs';
 import { DEFAULT_PREFS, getPrefs, setPrefs, usePrefs, type ThemePref } from '../data/prefs';
 import { downloadFile } from '../export/deliver';
 import { navigate, routes } from '../router';
+import { useAuth } from '../backend/auth';
+import { germanError } from '../backend/client';
+import { sendFeedback } from '../backend/errors';
+import { useRemoteConfig } from '../backend/remoteConfig';
+import { forgetCursor, syncNow } from '../backend/sync';
 
 export function SettingsPage() {
   const prefs = usePrefs();
   const [confirmClear, setConfirmClear] = useState(false);
   const [msg, setMsg] = useState<string | null>(null);
+  const auth = useAuth();
+  const cfg = useRemoteConfig();
+  const [feedback, setFeedback] = useState('');
+  const [fbState, setFbState] = useState<{ kind: 'ok' | 'error'; text: string } | null>(null);
+  const [fbBusy, setFbBusy] = useState(false);
 
   const exportAll = async () => {
     const data = { app: BRAND.product, exportedAt: new Date().toISOString(), ...exportLibrary(), prefs: getPrefs() };
@@ -58,6 +68,69 @@ export function SettingsPage() {
           </p>
         </section>
         <section className="card-section">
+          <h2>Konto</h2>
+          {auth.status === 'disabled' && <p>Diese Installation läuft ohne Konto-Server. Alles bleibt auf diesem Gerät.</p>}
+          {auth.status === 'signed-out' && (
+            <>
+              <p>Ohne Konto bleiben deine Dokumente auf diesem Gerät. Mit Konto synchronisierst du sie zwischen iPad, Laptop und Handy.</p>
+              <div className="button-row">
+                <button type="button" className="btn btn-primary" onClick={() => navigate(routes.account('anmelden'))}>
+                  Anmelden
+                </button>
+                <button type="button" className="btn btn-secondary" onClick={() => navigate(routes.account('registrieren'))}>
+                  Konto erstellen
+                </button>
+              </div>
+            </>
+          )}
+          {auth.status === 'signed-in' && (
+            <>
+              <p>
+                Angemeldet als <strong>{auth.user?.email}</strong>
+              </p>
+              <div className="button-row">
+                <button type="button" className="btn btn-secondary" onClick={() => navigate(routes.account())}>
+                  Konto verwalten
+                </button>
+                {auth.isAdmin && (
+                  <button type="button" className="btn btn-ghost" onClick={() => navigate(routes.admin())}>
+                    Administration
+                  </button>
+                )}
+              </div>
+            </>
+          )}
+        </section>
+        {auth.status === 'signed-in' && cfg.flags.feedback && (
+          <section className="card-section">
+            <h2>Rückmeldung</h2>
+            <p className="hint">Fehler gefunden oder eine Idee? Schreib uns – bitte keine persönlichen Daten oder Dokumentinhalte.</p>
+            <textarea className="text-field textarea" rows={4} maxLength={4000} value={feedback} onChange={(e) => setFeedback(e.target.value)} aria-label="Rückmeldung" />
+            <div className="button-row">
+              <button
+                type="button"
+                className="btn btn-secondary"
+                disabled={fbBusy || !feedback.trim()}
+                onClick={async () => {
+                  setFbBusy(true);
+                  try {
+                    await sendFeedback(feedback.trim());
+                    setFeedback('');
+                    setFbState({ kind: 'ok', text: 'Danke! Deine Rückmeldung ist angekommen.' });
+                  } catch (e) {
+                    setFbState({ kind: 'error', text: germanError(e) });
+                  } finally {
+                    setFbBusy(false);
+                  }
+                }}
+              >
+                Senden
+              </button>
+            </div>
+            {fbState && <p className={`form-msg ${fbState.kind}`}>{fbState.text}</p>}
+          </section>
+        )}
+        <section className="card-section">
           <h2>Daten auf diesem Gerät</h2>
           <div className="button-row">
             <button type="button" className="btn btn-secondary" onClick={exportAll}>
@@ -94,9 +167,14 @@ export function SettingsPage() {
                 className="btn btn-danger"
                 onClick={async () => {
                   await clearLocalLibrary();
-                  setPrefs({ ...DEFAULT_PREFS });
+                  // als „vom Server“ markieren, damit die leeren Einstellungen nicht das Konto überschreiben
+                  setPrefs({ ...DEFAULT_PREFS }, true);
                   setConfirmClear(false);
-                  setMsg('Alle Dokumente und Einstellungen auf diesem Gerät wurden gelöscht.');
+                  if (auth.user) {
+                    forgetCursor(auth.user.id);
+                    void syncNow();
+                    setMsg('Die Daten auf diesem Gerät wurden gelöscht. Dein Konto wird neu geladen.');
+                  } else setMsg('Alle Dokumente und Einstellungen auf diesem Gerät wurden gelöscht.');
                 }}
               >
                 Endgültig löschen

@@ -43,6 +43,9 @@ export function parseHash(hash: string): Route {
   }
 }
 
+/** Hash beim Laden (Auth-Rückleitung), bevor Supabase ihn entfernt. */
+export const initialAuthHash = typeof location !== 'undefined' && /(access_token|error_description|type=recovery)/.test(location.hash) ? location.hash.slice(1) : '';
+
 let current = parseHash(typeof location !== 'undefined' ? location.hash : '');
 const listeners = new Set<() => void>();
 if (typeof window !== 'undefined') {

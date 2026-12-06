@@ -52,6 +52,12 @@ export interface HandwritingSet {
   source?: 'drawn' | 'scan';
   createdAt: number;
   updatedAt: number;
+  /** Bestätigung „eigene Handschrift bzw. mit Einwilligung, keine Unterschrift“ (ms) */
+  consentAt?: number;
+  // Synchronisierung
+  ownerId?: string | null;
+  remoteVersion?: number | null;
+  dirty?: boolean;
 }
 
 export const DRAWN_METRICS = { upem: 1000, xHeight: 500, ascender: 720, capHeight: 720, descender: -280 };

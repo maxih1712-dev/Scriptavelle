@@ -19,13 +19,13 @@ export function BrandMark({ size = 28, mono = false }: { size?: number; mono?: b
   );
 }
 
-export function BrandLogo({ size = 28, sub = false }: { size?: number; sub?: boolean }) {
+export function BrandLogo({ size = 28, sub = false }: { size?: number; sub?: boolean | string }) {
   return (
     <span className="brand-logo">
       <BrandMark size={size} />
       <span className="brand-text">
         <span className="brand-name">{BRAND.product}</span>
-        {sub && <span className="brand-sub">by {BRAND.studio}</span>}
+        {sub && <span className="brand-sub">{typeof sub === 'string' ? sub : `by ${BRAND.studio}`}</span>}
       </span>
     </span>
   );

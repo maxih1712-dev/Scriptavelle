@@ -54,13 +54,16 @@ let docs = new Map<string, DocRecord>();
 let folders = new Map<string, FolderRecord>();
 let ready: Promise<void> | null = null;
 let persistent = true;
+/** Angemeldetes Konto: Dokumente anderer Konten auf diesem Gerät bleiben verborgen. */
+let activeUser: string | null = null;
+const visible = (o: { ownerId: string | null }) => o.ownerId === null || o.ownerId === activeUser;
 let snapshot = { docs: [] as DocRecord[], folders: [] as FolderRecord[], loaded: false, persistent: true };
 const listeners = new Set<() => void>();
 
 function emit() {
   snapshot = {
-    docs: [...docs.values()].sort((a, b) => b.updatedAt - a.updatedAt),
-    folders: [...folders.values()].sort((a, b) => a.name.localeCompare(b.name, 'de')),
+    docs: [...docs.values()].filter(visible).sort((a, b) => b.updatedAt - a.updatedAt),
+    folders: [...folders.values()].filter(visible).sort((a, b) => a.name.localeCompare(b.name, 'de')),
     loaded: true,
     persistent,
   };
@@ -134,9 +137,11 @@ export function initDocs(): Promise<void> {
   return ready;
 }
 
-export function subscribeDocs(l: () => void) {
+export function subscribeDocs(l: () => void): () => void {
   listeners.add(l);
-  return () => listeners.delete(l);
+  return () => {
+    listeners.delete(l);
+  };
 }
 
 export function useLibrary() {
@@ -144,14 +149,78 @@ export function useLibrary() {
 }
 
 export function getDoc(id: string): DocRecord | undefined {
+  const d = docs.get(id);
+  return d && visible(d) ? d : undefined;
+}
+/** Auch verborgene Einträge (für die Synchronisierung). */
+export function peekDoc(id: string): DocRecord | undefined {
   return docs.get(id);
+}
+export function peekFolder(id: string): FolderRecord | undefined {
+  return folders.get(id);
 }
 
 export function allDocs(): DocRecord[] {
-  return [...docs.values()];
+  return [...docs.values()].filter(visible);
 }
 export function allFolders(): FolderRecord[] {
-  return [...folders.values()];
+  return [...folders.values()].filter(visible);
+}
+
+export function getActiveUser() {
+  return activeUser;
+}
+export function setActiveUser(uid: string | null) {
+  if (uid === activeUser) return;
+  activeUser = uid;
+  emit();
+}
+
+/** Einträge eines Kontos (für die Synchronisierung). */
+export function ownedDocs(uid: string): DocRecord[] {
+  return [...docs.values()].filter((d) => d.ownerId === uid);
+}
+export function ownedFolders(uid: string): FolderRecord[] {
+  return [...folders.values()].filter((f) => f.ownerId === uid);
+}
+
+/** Anzahl der Gast-Dokumente (ohne Beispiele), die in ein Konto übernommen werden könnten. */
+export function guestDocCount(): number {
+  return [...docs.values()].filter((d) => d.ownerId === null && !d.sample).length;
+}
+
+/** Gast-Dokumente und -Ordner dem Konto zuordnen (nach Zustimmung). */
+export async function claimGuestData(uid: string): Promise<number> {
+  let n = 0;
+  for (const f of [...folders.values()]) {
+    if (f.ownerId !== null) continue;
+    const next = { ...f, ownerId: uid, dirty: true };
+    folders.set(f.id, next);
+    await writeFolder(next).catch(() => undefined);
+  }
+  for (const d of [...docs.values()]) {
+    if (d.ownerId !== null || d.sample) continue;
+    const next = { ...d, ownerId: uid, dirty: true };
+    docs.set(d.id, next);
+    await writeDoc(next).catch(() => undefined);
+    n++;
+  }
+  emit();
+  return n;
+}
+
+/** Nach dem Abmelden: lokale Kopien eines Kontos entfernen (sie liegen in der Cloud). */
+export async function removeOwnerData(uid: string) {
+  for (const d of ownedDocs(uid)) await purgeDoc(d.id, false, false);
+  for (const f of ownedFolders(uid)) await removeFolderLocal(f.id, false);
+  emit();
+}
+
+export function dirtyCount(uid: string): number {
+  let n = 0;
+  for (const d of docs.values()) if (d.ownerId === uid && d.dirty) n++;
+  for (const f of folders.values()) if (f.ownerId === uid && f.dirty) n++;
+  return n;
 }
 
 export function titleFromText(text: string): string {
@@ -169,6 +238,7 @@ export async function createDoc(init: Partial<DocRecord> = {}): Promise<DocRecor
   if (!init.settings?.seed) settings.seed = 1 + Math.floor(Math.random() * 99998);
   const d = sanitizeDoc({
     ...init,
+    ownerId: init.ownerId !== undefined ? init.ownerId : activeUser,
     id: newId(),
     title: init.title ?? (init.text ? titleFromText(init.text) : 'Ohne Titel'),
     settings,
@@ -230,10 +300,10 @@ export const trashDoc = (id: string) => updateDoc(id, { deletedAt: Date.now() })
 export const restoreDoc = (id: string) => updateDoc(id, { deletedAt: null });
 
 /** Endgültig löschen. Bereits hochgeladene Dokumente merkt sich die Sync zum Löschen auf dem Server. */
-export async function purgeDoc(id: string, notify = true) {
+export async function purgeDoc(id: string, notify = true, track = true) {
   const d = docs.get(id);
   docs.delete(id);
-  if (d && d.remoteVersion !== null) pendingDeletes.add(`doc:${id}`);
+  if (track && d && d.remoteVersion !== null && d.ownerId) pendingDeletes.add(`doc:${d.ownerId}:${id}`);
   savePendingDeletes();
   try {
     if (persistent) await tx(DOCS, 'readwrite', (s) => s.delete(id));
@@ -250,7 +320,7 @@ export async function purgeDoc(id: string, notify = true) {
 }
 
 export async function emptyTrash() {
-  for (const d of [...docs.values()]) if (d.deletedAt) await purgeDoc(d.id, false);
+  for (const d of allDocs()) if (d.deletedAt) await purgeDoc(d.id, false);
   emit();
 }
 
@@ -259,7 +329,7 @@ export async function emptyTrash() {
 export async function createFolder(name: string): Promise<FolderRecord> {
   await initDocs();
   const now = Date.now();
-  const f: FolderRecord = { id: newId(), name: name.trim().slice(0, 60) || 'Neuer Ordner', createdAt: now, updatedAt: now, deletedAt: null, remoteVersion: null, dirty: true, ownerId: null };
+  const f: FolderRecord = { id: newId(), name: name.trim().slice(0, 60) || 'Neuer Ordner', createdAt: now, updatedAt: now, deletedAt: null, remoteVersion: null, dirty: true, ownerId: activeUser };
   folders.set(f.id, f);
   await writeFolder(f).catch(() => undefined);
   emit();
@@ -281,12 +351,23 @@ export async function putRemoteFolder(f: FolderRecord) {
   emit();
 }
 
+/** Ordner nur lokal entfernen (von der Synchronisierung gemeldet). */
+export async function removeFolderLocal(id: string, notify = true) {
+  folders.delete(id);
+  try {
+    if (persistent) await tx(FOLDERS, 'readwrite', (s) => s.delete(id));
+  } catch {
+    /* ignorieren */
+  }
+  if (notify) emit();
+}
+
 /** Ordner löschen: Dokumente darin bleiben erhalten (ohne Ordner). */
 export async function deleteFolder(id: string) {
   const f = folders.get(id);
-  for (const d of docs.values()) if (d.folderId === id) await updateDoc(d.id, { folderId: null });
+  for (const d of [...docs.values()]) if (d.folderId === id) await updateDoc(d.id, { folderId: null });
   folders.delete(id);
-  if (f && f.remoteVersion !== null) pendingDeletes.add(`folder:${id}`);
+  if (f && f.remoteVersion !== null && f.ownerId) pendingDeletes.add(`folder:${f.ownerId}:${id}`);
   savePendingDeletes();
   try {
     if (persistent) await tx(FOLDERS, 'readwrite', (s) => s.delete(id));
@@ -316,7 +397,7 @@ export function savePendingDeletes() {
 
 /** Alle lokalen Daten als JSON (Datenexport). */
 export function exportLibrary(): { docs: DocRecord[]; folders: FolderRecord[] } {
-  return { docs: [...docs.values()].map((d) => ({ ...d, thumb: undefined })), folders: [...folders.values()] };
+  return { docs: allDocs().map((d) => ({ ...d, thumb: undefined })), folders: allFolders() };
 }
 
 /** Alle lokalen Dokumente und Ordner löschen (z. B. nach Abmeldung auf fremdem Gerät). */

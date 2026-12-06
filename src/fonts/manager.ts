@@ -1,3 +1,4 @@
+import { getActiveUser, pendingDeletes, savePendingDeletes } from '../data/docs';
 import { HandFont, loadHarfBuzz, type GlyphFont } from '../engine/hb';
 import { DEFAULT_PROFILE, type FontProfile } from '../engine/layout';
 import { fontStore, handStore, type StoredFont } from '../storage';
@@ -187,11 +188,20 @@ export async function listCustomFonts(): Promise<FontEntry[]> {
     /* IndexedDB nicht verfügbar */
   }
   const fonts = [...all, ...sessionFonts.values()].sort((a, b) => a.addedAt - b.addedAt).map(customEntry);
-  const drawn = [...hands, ...sessionHands.values()].sort((a, b) => a.updatedAt - b.updatedAt).map(drawnEntry);
+  const uid = getActiveUser();
+  const drawn = [...hands, ...sessionHands.values()].filter((h) => !h.ownerId || h.ownerId === uid).sort((a, b) => a.updatedAt - b.updatedAt).map(drawnEntry);
   return [...drawn, ...fonts];
 }
 
 export async function removeCustomFont(id: string) {
+  if (id.startsWith(DRAWN_PREFIX)) {
+    const h = sessionHands.get(id) ?? (await handStore.get(id).catch(() => undefined));
+    if (h && h.remoteVersion != null && h.ownerId) {
+      pendingDeletes.add(`hand:${h.ownerId}:${id}`);
+      savePendingDeletes();
+      window.dispatchEvent(new Event(HANDS_CHANGED));
+    }
+  }
   sessionFonts.delete(id);
   sessionHands.delete(id);
   for (const k of [...fontCache.keys()]) if (k.startsWith(`${id}@`)) fontCache.delete(k);
@@ -204,17 +214,47 @@ export async function removeCustomFont(id: string) {
   }
 }
 
-/** Speichert eine selbst geschriebene Handschrift. Gibt false zurück, wenn nur die Sitzung möglich ist. */
-export async function saveHandwriting(set: HandwritingSet): Promise<boolean> {
+/** Ereignis: eigene Handschrift lokal geändert (→ Synchronisierung) */
+export const HANDS_CHANGED = 'scriptavelle:hands-changed';
+/** Ereignis: Schriftliste von außen geändert (→ Editor lädt Liste neu) */
+export const FONTS_CHANGED = 'scriptavelle:fonts-changed';
+
+/**
+ * Speichert eine selbst geschriebene Handschrift. Gibt false zurück, wenn nur die Sitzung möglich ist.
+ * `fromSync`: Stand kommt aus der Cloud (nicht erneut hochladen).
+ */
+export async function saveHandwriting(input: HandwritingSet, fromSync = false): Promise<boolean> {
+  const set: HandwritingSet = fromSync
+    ? { ...input, dirty: false }
+    : { ...input, ownerId: input.ownerId !== undefined ? input.ownerId : getActiveUser(), consentAt: input.consentAt ?? Date.now(), dirty: true };
   for (const k of [...fontCache.keys()]) if (k.startsWith(`${set.id}@`)) fontCache.delete(k);
+  let ok = true;
   try {
     await handStore.put(set);
     sessionHands.delete(set.id);
-    return true;
   } catch {
     sessionHands.set(set.id, set);
-    return false;
+    ok = false;
   }
+  if (typeof window !== 'undefined') window.dispatchEvent(new Event(fromSync ? FONTS_CHANGED : HANDS_CHANGED));
+  return ok;
+}
+
+/** Alle gespeicherten eigenen Handschriften (auch anderer Konten) – für die Synchronisierung. */
+export async function allHandwritings(): Promise<HandwritingSet[]> {
+  const stored = await handStore.all().catch(() => [] as HandwritingSet[]);
+  const map = new Map(stored.map((h) => [h.id, h]));
+  for (const h of sessionHands.values()) map.set(h.id, h);
+  return [...map.values()];
+}
+
+/** Lokal entfernen, ohne Löschung an die Cloud zu melden. */
+export async function removeHandwritingLocal(id: string) {
+  sessionHands.delete(id);
+  for (const k of [...fontCache.keys()]) if (k.startsWith(`${id}@`)) fontCache.delete(k);
+  dataCache.delete(id);
+  await handStore.remove(id).catch(() => undefined);
+  if (typeof window !== 'undefined') window.dispatchEvent(new Event(FONTS_CHANGED));
 }
 
 export async function loadHandwriting(id: string): Promise<HandwritingSet | undefined> {

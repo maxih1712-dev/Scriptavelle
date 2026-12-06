@@ -130,9 +130,11 @@ export function setPrefs(patch: Partial<Prefs> | ((p: Prefs) => Partial<Prefs>),
   listeners.forEach((l) => l());
 }
 
-export function subscribePrefs(l: () => void) {
+export function subscribePrefs(l: () => void): () => void {
   listeners.add(l);
-  return () => listeners.delete(l);
+  return () => {
+    listeners.delete(l);
+  };
 }
 
 export function usePrefs(): Prefs {
