@@ -33,6 +33,10 @@ export interface Settings {
   inkColor: string;
   /** Zufallsvariante: gleiche Zahl → gleiches Schriftbild. */
   seed: number;
+  /** Textausrichtung für normale Absätze. */
+  align: 'left' | 'center' | 'right';
+  /** Gewählter Schreibstil (Clean Notes …) oder '' */
+  stylePreset: string;
 
   // Papier
   paperPreset: string;

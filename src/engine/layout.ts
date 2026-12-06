@@ -685,7 +685,13 @@ export function layoutDocument(rawText: string, settings: Settings, fonts: Layou
     const xJ = ln.kind === 'table' ? 0 : Math.max(-0.4 * MM, Math.min(0.9 * MM, r.gauss() * 0.45 * MM)) * nat;
     const words: PlacedWord[] = [];
     const strokes: Stroke[] = [];
-    const startX = ln.startX + xJ;
+    let startX = ln.startX + xJ;
+    if (settings.align !== 'left' && ln.kind === 'text' && !ln.marker && ln.pieces.length && ln.pieces.every((p) => p.x === undefined)) {
+      // zentriert / rechtsbündig: freie Breite der Zeile verteilen
+      const w = ln.pieces.reduce((acc, p) => acc + p.width + p.gap, 0);
+      const free = paper.textRight - safety - startX - w;
+      if (free > 0) startX += settings.align === 'center' ? free / 2 : free;
+    }
     const lm = hand.line(`${ln.blockKey}|${ln.lineNo}`, startX, para);
     const tan = lm.tan(startX);
     const lineDy = lm.dy(startX);

@@ -16,6 +16,8 @@ export const DEFAULT_SETTINGS: Settings = {
   pen: 'kuli',
   inkColor: '#1f3896',
   seed: 1,
+  align: 'left',
+  stylePreset: '',
 
   paperPreset: 'liniert8',
   format: 'A4',
@@ -81,6 +83,20 @@ export const HAND_PRESETS: { id: string; label: string; values: HandValues }[] =
     values: { naturalness: 92, irregularity: 88, slant: 3, sizeVariation: 85, letterSpacing: 5, wordSpacing: 110, baselineWobble: 88, inkIntensity: 80 },
   },
 ];
+
+/** Schreibstile: Handschrift-Charakter plus passender Stift. */
+export const STYLE_PRESETS: { id: string; label: string; hint: string; values: Partial<Settings> }[] = [
+  { id: 'clean', label: 'Clean Notes', hint: 'Ruhig und sauber', values: { naturalness: 22, irregularity: 15, slant: 0, sizeVariation: 15, letterSpacing: 0, wordSpacing: 100, baselineWobble: 15, inkIntensity: 96, strokeWeight: 0, pen: 'fineliner', inkColor: '#16161c' } },
+  { id: 'everyday', label: 'Everyday Writing', hint: 'Alltägliche Handschrift', values: { naturalness: 50, irregularity: 40, slant: 2, sizeVariation: 40, letterSpacing: 0, wordSpacing: 100, baselineWobble: 40, inkIntensity: 92, strokeWeight: 0, pen: 'kuli', inkColor: '#1f3896' } },
+  { id: 'quick', label: 'Quick Notes', hint: 'Schnell mitgeschrieben', values: { naturalness: 74, irregularity: 62, slant: 6, sizeVariation: 58, letterSpacing: -15, wordSpacing: 88, baselineWobble: 64, inkIntensity: 86, strokeWeight: 0, pen: 'kuli', inkColor: '#1f3896' } },
+  { id: 'ipad', label: 'Natural iPad', hint: 'Wie mit dem Apple Pencil', values: { naturalness: 55, irregularity: 42, slant: 1, sizeVariation: 38, letterSpacing: 0, wordSpacing: 100, baselineWobble: 45, inkIntensity: 98, strokeWeight: 0, pen: 'ipad', inkColor: '#1b2a6b' } },
+  { id: 'math', label: 'Mathematical Notes', hint: 'Klar, für Formeln', values: { naturalness: 30, irregularity: 22, slant: 0, sizeVariation: 18, letterSpacing: 5, wordSpacing: 105, baselineWobble: 20, inkIntensity: 95, strokeWeight: 0, pen: 'fineliner', inkColor: '#1d2b5c', mathAuto: true, resultDoubleUnderline: true } },
+  { id: 'fountain', label: 'Fountain Pen', hint: 'Füller mit Feder', values: { naturalness: 45, irregularity: 32, slant: 4, sizeVariation: 30, letterSpacing: 0, wordSpacing: 100, baselineWobble: 35, inkIntensity: 94, strokeWeight: 0, pen: 'fueller', inkColor: '#1c3fb8' } },
+  { id: 'pencil', label: 'Pencil', hint: 'Bleistift, weich', values: { naturalness: 55, irregularity: 45, slant: 2, sizeVariation: 40, letterSpacing: 0, wordSpacing: 100, baselineWobble: 45, inkIntensity: 80, strokeWeight: 0, pen: 'bleistift', inkColor: '#4d4f55' } },
+];
+
+/** Schlüssel, die ein eigenes Handschrift-Preset speichert. */
+export const PRESET_KEYS = ['fontId', 'sizePct', 'naturalness', 'irregularity', 'slant', 'sizeVariation', 'letterSpacing', 'wordSpacing', 'baselineWobble', 'inkIntensity', 'strokeWeight', 'pen', 'inkColor', 'align'] as const;
 
 export const PENS: { id: PenKind; label: string; color: string }[] = [
   { id: 'kuli', label: 'Kugelschreiber', color: '#1f3896' },
@@ -220,6 +236,7 @@ export function migrateSettings(raw: Record<string, unknown> | null | undefined)
   if (!['lined', 'grid', 'dots', 'blank'].includes(s.pattern)) s.pattern = 'lined';
   if (!['none', 'left', 'right', 'both'].includes(s.margin)) s.margin = 'right';
   if (!['kuli', 'fueller', 'bleistift', 'fineliner', 'ipad'].includes(s.pen)) s.pen = 'kuli';
+  if (!['left', 'center', 'right'].includes(s.align)) s.align = 'left';
   s.sizePct = clamp(s.sizePct, 50, 170, 100);
   s.lineSpacing = clamp(s.lineSpacing, 4, 16, 8);
   s.gridSize = clamp(s.gridSize, 3, 10, 5);

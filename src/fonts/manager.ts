@@ -14,6 +14,9 @@ export interface FontEntry {
   profile: FontProfile;
   tags: FontTag[];
   pen?: string;
+  author?: string;
+  licenseName?: string;
+  licenseFile?: string;
 }
 
 export const CUSTOM_PREFIX = 'eigene:';
@@ -29,6 +32,9 @@ export function builtinEntries(): FontEntry[] {
     profile: f.profile,
     tags: f.tags,
     pen: f.pen,
+    author: f.author,
+    licenseName: f.licenseName,
+    licenseFile: f.license,
   }));
 }
 

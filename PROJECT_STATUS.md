@@ -26,8 +26,8 @@ Git-Tag `schreibblatt-v1` = letzter Stand vor dem Scriptavelle-Update.
 
 ## Plan / Fortschritt
 
-- [ ] S1 Handschrift-Engine: hierarchisches Variationsmodell, Stiftmodelle
-- [ ] S2 Schriftbibliothek, Favoriten, Presets
+- [x] S1 Handschrift-Engine: hierarchisches Variationsmodell, Stiftmodelle
+- [x] S2 Schriftbibliothek, Favoriten, Presets
 - [ ] S3 Papier, Mathe-Grafiken, SVG-Export, Vorlagen-Assistent
 - [ ] S4 Dokumentenmodell, Dashboard, Router
 - [ ] S5 Supabase-Backend, Auth, Sync, Admin

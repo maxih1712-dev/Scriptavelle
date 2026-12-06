@@ -1,6 +1,8 @@
 import { useCallback, useDeferredValue, useEffect, useMemo, useRef, useState } from 'react';
 import { ExportDialog, GoodnotesSheet } from './components/ExportDialogs';
 import { HandwritingCreator } from './components/HandwritingCreator';
+import { FontPicker } from './components/FontPicker';
+import { Dialog } from './components/ui';
 import { DetectedList, FormulaDialog, insertAtCursor, mathAt, MathToolbar, SystemDialog } from './components/MathTools';
 import { Preview, type Selection } from './components/Preview';
 import { SettingsPanel } from './components/SettingsPanel';
@@ -17,6 +19,7 @@ import { builtinEntries, listCustomFonts, loadFont, type FontEntry } from './fon
 import { DEFAULT_FONT_ID, FALLBACK_FONT_ID } from './fonts/registry';
 import { drawPage } from './render/canvas';
 import { isHosted } from './platform';
+import { noteFontUsed, usePrefs } from './data/prefs';
 import { SAMPLE_TEXT } from './sample';
 import { loadState, saveState } from './storage';
 
@@ -28,6 +31,7 @@ type Modal =
   | { kind: 'formula'; tex: string; display: boolean; range: [number, number] | null }
   | { kind: 'system' }
   | { kind: 'creator'; editId?: string }
+  | { kind: 'library' }
   | null;
 
 function useMode(): Mode {
@@ -122,7 +126,17 @@ export default function App() {
     };
   }, [settings.fontId, settings.strokeWeight]);
 
-  const profile = useMemo(() => fonts.find((f) => f.id === main?.id)?.profile, [fonts, main]);
+  // Schriftprofil inkl. persönlicher Feinabstimmung (Größe/Wortabstand pro Schrift)
+  const prefs = usePrefs();
+  const tweak = main ? prefs.fontTweaks[main.id] : undefined;
+  const profile = useMemo(() => {
+    const p = fonts.find((f) => f.id === main?.id)?.profile;
+    if (!p || !tweak) return p;
+    return { ...p, sizeAdjust: (p.sizeAdjust * tweak.size) / 100, wordSpacing: (p.wordSpacing * tweak.wordSpacing) / 100 };
+  }, [fonts, main, tweak]);
+  useEffect(() => {
+    if (main?.id) noteFontUsed(main.id);
+  }, [main?.id]);
 
   // Layout: gemeinsame Grundlage für Vorschau und alle Exporte
   const deferredText = useDeferredValue(text);
@@ -330,6 +344,7 @@ export default function App() {
       onChange={patchSettings}
       onFontsChanged={refreshFonts}
       onCreateHandwriting={(editId) => setModal({ kind: 'creator', editId })}
+      onOpenLibrary={() => setModal({ kind: 'library' })}
       detectedCount={detected.length}
     />
   );
@@ -537,6 +552,18 @@ export default function App() {
       )}
       {modal?.kind === 'system' && (
         <SystemDialog settings={settings} fonts={previewFonts} onClose={() => setModal(null)} onInsert={(tex) => insertFormula(tex, true, null)} />
+      )}
+      {modal?.kind === 'library' && (
+        <Dialog title="Handschriftenbibliothek" wide className="library-dialog" onClose={() => setModal(null)}>
+          <FontPicker
+            large
+            fonts={fonts}
+            settings={settings}
+            onSelect={(id) => patchSettings({ fontId: id })}
+            onFontsChanged={refreshFonts}
+            onCreateHandwriting={(editId) => setModal({ kind: 'creator', editId })}
+          />
+        </Dialog>
       )}
       {modal?.kind === 'creator' && (
         <HandwritingCreator

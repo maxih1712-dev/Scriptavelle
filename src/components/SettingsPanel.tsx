@@ -1,5 +1,7 @@
 import { lineSpacingOptions, normalizeLineSpacing } from '../engine/paper';
-import { DEFAULT_SETTINGS, HAND_PRESETS, INK_COLORS, PAPER_PRESETS, PENS } from '../engine/settings';
+import { DEFAULT_SETTINGS, HAND_PRESETS, INK_COLORS, PAPER_PRESETS, PENS, PRESET_KEYS, STYLE_PRESETS } from '../engine/settings';
+import { newId, setPrefs, usePrefs } from '../data/prefs';
+import { useState } from 'react';
 import type { MarginKind, PatternKind, Settings } from '../engine/types';
 import type { FontEntry } from '../fonts/manager';
 import { BUILTIN_FONTS } from '../fonts/registry';
@@ -12,6 +14,7 @@ interface Props {
   onChange: (patch: Partial<Settings>) => void;
   onFontsChanged: (selectId?: string) => void;
   onCreateHandwriting: (editId?: string) => void;
+  onOpenLibrary?: () => void;
   detectedCount: number;
 }
 
@@ -38,9 +41,11 @@ function PaperThumb({ id }: { id: string }) {
   );
 }
 
-export function SettingsPanel({ settings: s, fonts, onChange, onFontsChanged, onCreateHandwriting, detectedCount }: Props) {
+export function SettingsPanel({ settings: s, fonts, onChange, onFontsChanged, onCreateHandwriting, onOpenLibrary, detectedCount }: Props) {
+  const prefs = usePrefs();
+  const [presetName, setPresetName] = useState('');
   const spacing = lineSpacingOptions(s.pattern, s.gridSize);
-  const setHand = (patch: Partial<Settings>) => onChange({ ...patch, handPreset: 'eigen' });
+  const setHand = (patch: Partial<Settings>) => onChange({ ...patch, handPreset: 'eigen', stylePreset: '' });
   const setPaper = (patch: Partial<Settings>) => onChange({ ...patch, paperPreset: 'eigen' });
   const fontPen = BUILTIN_FONTS.find((f) => f.id === s.fontId)?.pen;
 
@@ -58,10 +63,27 @@ export function SettingsPanel({ settings: s, fonts, onChange, onFontsChanged, on
           }}
           onFontsChanged={onFontsChanged}
           onCreateHandwriting={onCreateHandwriting}
+          onOpenLibrary={onOpenLibrary}
         />
       </Section>
 
       <Section title="Handschrift anpassen" open id="sec-hand">
+        <span className="group-label">Schreibstil</span>
+        <div className="style-grid" role="group" aria-label="Schreibstil">
+          {STYLE_PRESETS.map((p) => (
+            <button
+              key={p.id}
+              type="button"
+              className={`style-preset${s.stylePreset === p.id ? ' active' : ''}`}
+              aria-pressed={s.stylePreset === p.id}
+              onClick={() => onChange({ ...p.values, stylePreset: p.id, handPreset: 'eigen' })}
+            >
+              <strong>{p.label}</strong>
+              <span>{p.hint}</span>
+            </button>
+          ))}
+        </div>
+        <span className="group-label">Sauberkeit</span>
         <div className="preset-grid" role="group" aria-label="Voreinstellung">
           {HAND_PRESETS.map((p) => (
             <button
@@ -69,7 +91,7 @@ export function SettingsPanel({ settings: s, fonts, onChange, onFontsChanged, on
               type="button"
               className={`preset${s.handPreset === p.id ? ' active' : ''}`}
               aria-pressed={s.handPreset === p.id}
-              onClick={() => onChange({ ...p.values, handPreset: p.id })}
+              onClick={() => onChange({ ...p.values, handPreset: p.id, stylePreset: '' })}
             >
               {p.label}
             </button>
@@ -131,6 +153,47 @@ export function SettingsPanel({ settings: s, fonts, onChange, onFontsChanged, on
           </button>
         </div>
         <span className="hint">Variante {s.seed} · gleiche Einstellungen ergeben in Vorschau und Export dasselbe Schriftbild.</span>
+        <Segmented
+          label="Ausrichtung"
+          value={s.align}
+          onChange={(align) => onChange({ align })}
+          options={[
+            { value: 'left', label: 'Links' },
+            { value: 'center', label: 'Zentriert' },
+            { value: 'right', label: 'Rechts' },
+          ]}
+        />
+        <div className="my-presets">
+          <span className="group-label">Meine Presets</span>
+          {prefs.handPresets.length === 0 && <span className="hint">Speichere deine aktuelle Einstellung, um sie später mit einem Tipp wiederzuverwenden.</span>}
+          {prefs.handPresets.map((hp) => (
+            <div key={hp.id} className="my-preset">
+              <button type="button" className="btn btn-secondary btn-small my-preset-apply" onClick={() => onChange({ ...hp.values, handPreset: 'eigen', stylePreset: '' })} data-preset={hp.name}>
+                {hp.name}
+              </button>
+              <button type="button" className="font-action" aria-label={`Preset ${hp.name} löschen`} onClick={() => setPrefs((p) => ({ handPresets: p.handPresets.filter((x) => x.id !== hp.id) }))}>
+                ×
+              </button>
+            </div>
+          ))}
+          <form
+            className="field-row"
+            onSubmit={(e) => {
+              e.preventDefault();
+              const name = presetName.trim();
+              if (!name) return;
+              const values: Partial<Settings> = {};
+              for (const k of PRESET_KEYS) (values as Record<string, unknown>)[k] = s[k];
+              setPrefs((p) => ({ handPresets: [{ id: newId(), name, values, createdAt: Date.now() }, ...p.handPresets.filter((x) => x.name !== name)] }));
+              setPresetName('');
+            }}
+          >
+            <input className="text-field" value={presetName} maxLength={40} onChange={(e) => setPresetName(e.target.value)} placeholder="Name, z. B. Bio-Mitschrift" aria-label="Name des neuen Presets" />
+            <button type="submit" className="btn btn-secondary btn-small" disabled={!presetName.trim()}>
+              Speichern
+            </button>
+          </form>
+        </div>
       </Section>
 
       <Section title="Stift & Tinte" id="sec-pen">

@@ -1,0 +1,164 @@
+// Persönliche Einstellungen: Favoriten, zuletzt verwendete Schriften, eigene
+// Presets und Vorlagen, Darstellung. Lokal in localStorage; mit Konto zusätzlich
+// über die Cloud-Synchronisierung (siehe src/sync) abgeglichen.
+
+import { useSyncExternalStore } from 'react';
+import type { Settings } from '../engine/types';
+
+export type ThemePref = 'system' | 'light' | 'dark';
+
+export interface HandPreset {
+  id: string;
+  name: string;
+  /** Gespeicherte Handschrift-Einstellungen (Teilmenge von Settings). */
+  values: Partial<Settings>;
+  createdAt: number;
+}
+
+export interface PaperTemplate {
+  id: string;
+  name: string;
+  values: Partial<Settings>;
+  createdAt: number;
+}
+
+export interface FontTweak {
+  /** Größenkorrektur in Prozent (100 = unverändert). */
+  size: number;
+  /** Wortabstand in Prozent (100 = unverändert). */
+  wordSpacing: number;
+}
+
+export interface Prefs {
+  favoriteFonts: string[];
+  recentFonts: string[];
+  handPresets: HandPreset[];
+  paperTemplates: PaperTemplate[];
+  fontTweaks: Record<string, FontTweak>;
+  previewText: string;
+  theme: ThemePref;
+  intro: boolean;
+  introSound: boolean;
+  /** Technische Fehlerberichte (ohne Dokumentinhalte) senden. */
+  errorReports: boolean;
+  dashboardView: 'grid' | 'list';
+  /** Zeitpunkt der letzten Änderung (ms) – für die Synchronisierung. */
+  updatedAt: number;
+}
+
+export const DEFAULT_PREFS: Prefs = {
+  favoriteFonts: [],
+  recentFonts: [],
+  handPresets: [],
+  paperTemplates: [],
+  fontTweaks: {},
+  previewText: '',
+  theme: 'system',
+  intro: true,
+  introSound: false,
+  errorReports: true,
+  dashboardView: 'grid',
+  updatedAt: 0,
+};
+
+const KEY = 'scriptavelle.prefs.v1';
+const listeners = new Set<() => void>();
+let current: Prefs = load();
+
+function load(): Prefs {
+  try {
+    const raw = localStorage.getItem(KEY);
+    if (raw) return sanitizePrefs(JSON.parse(raw));
+  } catch {
+    /* ignorieren */
+  }
+  return { ...DEFAULT_PREFS };
+}
+
+/** Prüft und bereinigt Einstellungen (auch aus der Cloud). */
+export function sanitizePrefs(v: unknown): Prefs {
+  const o = (v && typeof v === 'object' ? v : {}) as Partial<Prefs>;
+  const strs = (a: unknown, max: number) => (Array.isArray(a) ? a.filter((x): x is string => typeof x === 'string' && x.length < 200).slice(0, max) : []);
+  const list = <T extends { id: string; name: string }>(a: unknown, max: number): T[] =>
+    Array.isArray(a)
+      ? (a.filter((x) => x && typeof x === 'object' && typeof x.id === 'string' && typeof x.name === 'string').slice(0, max) as T[]).map((x) => ({
+          ...x,
+          name: x.name.slice(0, 80),
+        }))
+      : [];
+  const tweaks: Record<string, FontTweak> = {};
+  if (o.fontTweaks && typeof o.fontTweaks === 'object') {
+    for (const [k, t] of Object.entries(o.fontTweaks).slice(0, 200)) {
+      if (t && typeof t.size === 'number' && typeof t.wordSpacing === 'number')
+        tweaks[k] = { size: clamp(t.size, 60, 160), wordSpacing: clamp(t.wordSpacing, 50, 200) };
+    }
+  }
+  return {
+    favoriteFonts: strs(o.favoriteFonts, 200),
+    recentFonts: strs(o.recentFonts, 8),
+    handPresets: list<HandPreset>(o.handPresets, 50),
+    paperTemplates: list<PaperTemplate>(o.paperTemplates, 50),
+    fontTweaks: tweaks,
+    previewText: typeof o.previewText === 'string' ? o.previewText.slice(0, 120) : '',
+    theme: o.theme === 'light' || o.theme === 'dark' ? o.theme : 'system',
+    intro: o.intro !== false,
+    introSound: o.introSound === true,
+    errorReports: o.errorReports !== false,
+    dashboardView: o.dashboardView === 'list' ? 'list' : 'grid',
+    updatedAt: typeof o.updatedAt === 'number' ? o.updatedAt : 0,
+  };
+}
+
+function clamp(v: number, a: number, b: number) {
+  return Math.max(a, Math.min(b, v));
+}
+
+export function getPrefs(): Prefs {
+  return current;
+}
+
+/** Ändert Einstellungen. `fromSync` = Änderung kommt aus der Cloud (kein neuer Zeitstempel). */
+export function setPrefs(patch: Partial<Prefs> | ((p: Prefs) => Partial<Prefs>), fromSync = false) {
+  const p = typeof patch === 'function' ? patch(current) : patch;
+  if (!Object.keys(p).length) return;
+  current = sanitizePrefs({ ...current, ...p, updatedAt: fromSync ? (p.updatedAt ?? current.updatedAt) : Date.now() });
+  try {
+    localStorage.setItem(KEY, JSON.stringify(current));
+  } catch {
+    /* Speicher voll oder gesperrt */
+  }
+  listeners.forEach((l) => l());
+}
+
+export function subscribePrefs(l: () => void) {
+  listeners.add(l);
+  return () => listeners.delete(l);
+}
+
+export function usePrefs(): Prefs {
+  return useSyncExternalStore(subscribePrefs, getPrefs, getPrefs);
+}
+
+export function toggleFavoriteFont(id: string) {
+  setPrefs((p) => ({ favoriteFonts: p.favoriteFonts.includes(id) ? p.favoriteFonts.filter((x) => x !== id) : [id, ...p.favoriteFonts] }));
+}
+
+export function noteFontUsed(id: string) {
+  setPrefs((p) => (p.recentFonts[0] === id ? {} : { recentFonts: [id, ...p.recentFonts.filter((x) => x !== id)].slice(0, 8) }));
+}
+
+export function newId(): string {
+  return typeof crypto !== 'undefined' && 'randomUUID' in crypto
+    ? crypto.randomUUID()
+    : `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 10)}`;
+}
+
+// Andere Tabs desselben Browsers
+if (typeof window !== 'undefined') {
+  window.addEventListener('storage', (e) => {
+    if (e.key === KEY) {
+      current = load();
+      listeners.forEach((l) => l());
+    }
+  });
+}
