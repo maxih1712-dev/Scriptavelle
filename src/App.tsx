@@ -10,10 +10,14 @@ import { useTheme } from './theme';
 import { migrateLegacyDraft } from './data/migrate';
 import { initBackend } from './backend/session';
 import { GuestClaimDialog, SystemBanners } from './components/Banners';
+import { UpdateToast } from './components/PwaUi';
+import { IntroGate } from './intro/IntroGate';
 
 const SettingsPage = lazy(() => import('./pages/SettingsPage').then((m) => ({ default: m.SettingsPage })));
 const AccountPage = lazy(() => import('./pages/AccountPage').then((m) => ({ default: m.AccountPage })));
 const AdminPage = lazy(() => import('./pages/AdminPage').then((m) => ({ default: m.AdminPage })));
+const LegalPage = lazy(() => import('./pages/LegalPage').then((m) => ({ default: m.LegalPage })));
+const Landing = lazy(() => import('./pages/Landing').then((m) => ({ default: m.Landing })));
 const AuthCallback = lazy(() => import('./pages/AuthCallback').then((m) => ({ default: m.AuthCallback })));
 
 function EditorRoute({ id }: { id: string }) {
@@ -65,6 +69,12 @@ export default function App() {
     case 'auth-callback':
       page = <AuthCallback />;
       break;
+    case 'legal':
+      page = <LegalPage page={route.page} />;
+      break;
+    case 'landing':
+      page = <Landing />;
+      break;
     case 'dashboard':
     default:
       page = <Dashboard view={route.name === 'dashboard' ? route.view : 'alle'} />;
@@ -76,6 +86,8 @@ export default function App() {
         <Suspense fallback={<div className="page-loading">Wird geladen …</div>}>{page}</Suspense>
       </div>
       <GuestClaimDialog />
+      <UpdateToast />
+      <IntroGate />
     </div>
   );
 }

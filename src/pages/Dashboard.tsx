@@ -18,40 +18,13 @@ import {
   type DocRecord,
 } from '../data/docs';
 import { setPrefs, usePrefs } from '../data/prefs';
-import { DEFAULT_SETTINGS, PAPER_PRESETS, STYLE_PRESETS } from '../engine/settings';
+import { DEFAULT_SETTINGS } from '../engine/settings';
 import type { Settings } from '../engine/types';
 import { BUILTIN_FONTS } from '../fonts/registry';
 import { navigate, routes } from '../router';
 import { AccountButton } from '../components/AccountButton';
+import { STARTERS } from '../data/starters';
 import { SyncBadge } from '../components/SyncBadge';
-
-const paper = (id: string): Partial<Settings> => ({ ...PAPER_PRESETS.find((p) => p.id === id)!.values, paperPreset: id });
-
-const STARTERS: { id: string; label: string; hint: string; text: string; settings: Partial<Settings> }[] = [
-  { id: 'blank', label: 'Leeres Blatt', hint: 'Liniert, 8 mm', text: '', settings: paper('liniert8') },
-  {
-    id: 'mathe',
-    label: 'Mathe-Hausaufgabe',
-    hint: 'Kariert, Formeln',
-    text: '# Mathe\n\n**Aufgabe 1** – \n\n',
-    settings: { ...paper('kariert5'), ...STYLE_PRESETS.find((p) => p.id === 'math')!.values, stylePreset: 'math', handPreset: 'eigen' },
-  },
-  { id: 'cornell', label: 'Cornell-Notizen', hint: 'Stichworte und Zusammenfassung', text: '# Thema\n\n', settings: paper('cornell') },
-  {
-    id: 'vokabeln',
-    label: 'Vokabeln',
-    hint: 'Tabelle mit zwei Spalten',
-    text: '# Vokabeln\n\n| Deutsch | Englisch |\n|---|---|\n| der Baum | the tree |\n| lernen | to learn |\n',
-    settings: paper('liniert8'),
-  },
-  {
-    id: 'graph',
-    label: 'Funktionsgraph',
-    hint: 'Koordinatensystem von Hand',
-    text: '# Funktionen\n\n```graph\nx: -4 bis 4\nf(x) = 0,5x^2 - 2\n```\n',
-    settings: paper('kariert5'),
-  },
-];
 
 function greeting(): string {
   const h = new Date().getHours();
@@ -115,6 +88,12 @@ export function Dashboard({ view }: { view: string }) {
   const [navOpen, setNavOpen] = useState(false);
   const importRef = useRef<HTMLInputElement>(null);
   const layoutMode = prefs.dashboardView;
+  useEffect(() => {
+    if (/[?&]neu=1/.test(location.hash)) {
+      history.replaceState(null, '', '#/start');
+      void openNewDoc({ settings: { ...DEFAULT_SETTINGS, ...STARTERS[0].settings } as Settings });
+    }
+  }, []);
 
   useEffect(() => {
     if (!toast) return;

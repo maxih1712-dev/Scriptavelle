@@ -66,7 +66,16 @@ function fontData(id: string): Promise<ArrayBuffer> {
       }
       const def = BUILTIN_FONTS.find((f) => f.id === id);
       if (!def) throw new Error(`Unbekannte Schrift: ${id}`);
-      const res = await fetch(`${import.meta.env.BASE_URL}fonts/${def.file}`);
+      let res: Response;
+      try {
+        res = await fetch(`${import.meta.env.BASE_URL}fonts/${def.file}`);
+      } catch {
+        throw new Error(
+          typeof navigator !== 'undefined' && navigator.onLine === false
+            ? `„${def.name}“ ist offline noch nicht verfügbar. Mit Internet einmal öffnen oder in den Einstellungen alle Schriften offline speichern.`
+            : `„${def.name}“ konnte nicht geladen werden. Bitte Verbindung prüfen.`,
+        );
+      }
       if (!res.ok) throw new Error(`Schrift konnte nicht geladen werden (${res.status}).`);
       return res.arrayBuffer();
     })();

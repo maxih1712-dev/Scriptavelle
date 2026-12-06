@@ -10,7 +10,7 @@ export function useTheme() {
     const apply = () => {
       const dark = theme === 'dark' || (theme === 'system' && !!mq?.matches);
       document.documentElement.dataset.theme = dark ? 'dark' : 'light';
-      document.querySelector('meta[name="theme-color"]')?.setAttribute('content', dark ? '#14161d' : '#f7f4ee');
+      document.querySelectorAll('meta[name="theme-color"]').forEach((m) => m.setAttribute('content', dark ? '#121318' : '#f3f0e8'));
     };
     apply();
     mq?.addEventListener?.('change', apply);

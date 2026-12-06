@@ -7,6 +7,7 @@ import { DEFAULT_PREFS, getPrefs, setPrefs, usePrefs, type ThemePref } from '../
 import { downloadFile } from '../export/deliver';
 import { navigate, routes } from '../router';
 import { useAuth } from '../backend/auth';
+import { InstallSection } from '../components/PwaUi';
 import { germanError } from '../backend/client';
 import { sendFeedback } from '../backend/errors';
 import { useRemoteConfig } from '../backend/remoteConfig';
@@ -130,6 +131,7 @@ export function SettingsPage() {
             {fbState && <p className={`form-msg ${fbState.kind}`}>{fbState.text}</p>}
           </section>
         )}
+        <InstallSection />
         <section className="card-section">
           <h2>Daten auf diesem Gerät</h2>
           <div className="button-row">

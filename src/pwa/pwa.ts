@@ -1,0 +1,123 @@
+// Installierbare App (PWA): Service Worker, Update-Hinweis, Installationshilfe,
+// Schriften für die Offline-Nutzung speichern.
+
+import { useSyncExternalStore } from 'react';
+import { isHosted } from '../platform';
+
+interface BeforeInstallPromptEvent extends Event {
+  prompt(): Promise<void>;
+  userChoice: Promise<{ outcome: 'accepted' | 'dismissed' }>;
+}
+
+interface PwaState {
+  supported: boolean;
+  updateReady: boolean;
+  canPrompt: boolean;
+  installed: boolean;
+  fonts: { cached: number; total: number } | null;
+}
+
+const standalone = () => typeof window !== 'undefined' && (window.matchMedia?.('(display-mode: standalone)').matches || (navigator as unknown as { standalone?: boolean }).standalone === true);
+
+let state: PwaState = { supported: false, updateReady: false, canPrompt: false, installed: standalone(), fonts: null };
+const listeners = new Set<() => void>();
+const set = (p: Partial<PwaState>) => {
+  state = { ...state, ...p };
+  listeners.forEach((l) => l());
+};
+export function usePwa(): PwaState {
+  return useSyncExternalStore(
+    (l) => {
+      listeners.add(l);
+      return () => {
+        listeners.delete(l);
+      };
+    },
+    () => state,
+    () => state,
+  );
+}
+
+let deferred: BeforeInstallPromptEvent | null = null;
+let waiting: ServiceWorker | null = null;
+
+export const isIos = () => /iPad|iPhone|iPod/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+
+export function registerPwa() {
+  if (typeof window === 'undefined') return;
+  window.addEventListener('beforeinstallprompt', (e) => {
+    e.preventDefault();
+    deferred = e as BeforeInstallPromptEvent;
+    set({ canPrompt: true });
+  });
+  window.addEventListener('appinstalled', () => set({ installed: true, canPrompt: false }));
+  // Nicht in eingebetteten Ansichten (z. B. Vorschau-Iframes) und nicht im Entwicklungsmodus
+  if (!import.meta.env.PROD || isHosted || !('serviceWorker' in navigator)) return;
+  set({ supported: true });
+  navigator.serviceWorker.addEventListener('message', (e) => {
+    const d = e.data || {};
+    if (d.type === 'font-status' || d.type === 'cache-fonts-progress') set({ fonts: { cached: d.cached ?? d.done, total: d.total } });
+  });
+  let reloading = false;
+  navigator.serviceWorker.addEventListener('controllerchange', () => {
+    if (reloading || !state.updateReady) return;
+    reloading = true;
+    location.reload();
+  });
+  window.addEventListener('load', async () => {
+    try {
+      const reg = await navigator.serviceWorker.register('./sw.js', { scope: './' });
+      const track = (w: ServiceWorker | null) => {
+        if (!w) return;
+        w.addEventListener('statechange', () => {
+          if (w.state === 'installed' && navigator.serviceWorker.controller) {
+            waiting = w;
+            set({ updateReady: true });
+          }
+        });
+      };
+      if (reg.waiting && navigator.serviceWorker.controller) {
+        waiting = reg.waiting;
+        set({ updateReady: true });
+      }
+      reg.addEventListener('updatefound', () => track(reg.installing));
+      // regelmäßig nach Updates sehen
+      setInterval(() => reg.update().catch(() => undefined), 60 * 60_000);
+    } catch {
+      set({ supported: false });
+    }
+  });
+}
+
+/** Neue Version aktivieren (lädt die Seite neu). */
+export function applyUpdate() {
+  if (waiting) waiting.postMessage({ type: 'skip-waiting' });
+  else location.reload();
+}
+
+export async function promptInstall(): Promise<boolean> {
+  if (!deferred) return false;
+  await deferred.prompt();
+  const r = await deferred.userChoice;
+  deferred = null;
+  set({ canPrompt: false });
+  return r.outcome === 'accepted';
+}
+
+async function controller(): Promise<ServiceWorker | null> {
+  if (!('serviceWorker' in navigator)) return null;
+  const reg = await navigator.serviceWorker.getRegistration();
+  return reg?.active ?? null;
+}
+
+export async function requestFontStatus() {
+  (await controller())?.postMessage({ type: 'font-status' });
+}
+
+/** Alle Handschriften für die Offline-Nutzung speichern. */
+export async function cacheAllFonts(): Promise<boolean> {
+  const c = await controller();
+  if (!c) return false;
+  c.postMessage({ type: 'cache-fonts' });
+  return true;
+}
