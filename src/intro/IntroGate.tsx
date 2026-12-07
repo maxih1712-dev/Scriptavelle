@@ -2,17 +2,23 @@
 // ersten Bild (Attribut data-intro am <html>, deckt die Seite schwarz ab). Die Animation
 // selbst wird erst bei Bedarf geladen; schlägt das fehl, wird die Seite sofort freigegeben.
 
-import { Component, lazy, Suspense, useEffect, useRef, useState, type ReactNode } from 'react';
+import { Component, useEffect, useRef, useState, type ReactNode } from 'react';
 import { getPrefs } from '../data/prefs';
 import { INTRO_REPLAY_EVENT } from './introControl';
 import type { IntroPlayMode } from './CineIntro';
 
-const CineIntro = lazy(() => import('./CineIntro'));
+type CineComponent = (typeof import('./CineIntro'))['default'];
+// Ohne Suspense geladen: React hält das Einblenden nachgeladener Suspense-Inhalte
+// sonst bis zu 300 ms zurück – bei einer Kurzfassung unter 2 s viel zu lang.
+let cinePromise: Promise<CineComponent> | null = null;
+const loadCine = () => (cinePromise ??= import('./CineIntro').then((m) => m.default));
 
 function initialMode(): IntroPlayMode | null {
   const v = typeof document !== 'undefined' ? document.documentElement.getAttribute('data-intro') : null;
   return v === 'full' || v === 'short' ? v : null;
 }
+// Läuft die Eröffnung, sofort mit dem Laden beginnen (parallel zur Seite)
+if (initialMode()) void loadCine().catch(() => undefined);
 
 class IntroBoundary extends Component<{ onError: () => void; children: ReactNode }, { failed: boolean }> {
   state = { failed: false };
@@ -31,6 +37,7 @@ export function IntroGate() {
   const [mode, setMode] = useState<IntroPlayMode | null>(initialMode);
   const [run, setRun] = useState(0);
   const started = useRef(false);
+  const [Cine, setCine] = useState<CineComponent | null>(null);
 
   useEffect(() => {
     const onReplay = (e: Event) => {
@@ -49,6 +56,18 @@ export function IntroGate() {
     setMode(null);
   };
 
+  useEffect(() => {
+    if (!mode || Cine) return;
+    let alive = true;
+    loadCine().then(
+      (c) => alive && setCine(() => c),
+      () => alive && done(),
+    );
+    return () => {
+      alive = false;
+    };
+  }, [mode, Cine]);
+
   // Lädt die Animation zu lange (z. B. sehr langsames Netz), gibt es sie diesmal nicht.
   useEffect(() => {
     if (!mode) return;
@@ -59,18 +78,17 @@ export function IntroGate() {
   }, [mode, run]);
 
   if (!mode) return null;
+  if (!Cine) return <div className="cine-intro" aria-busy="true" />;
   return (
     <IntroBoundary key={run} onError={done}>
-      <Suspense fallback={<div className="cine-intro" aria-busy="true" />}>
-        <CineIntro
-          mode={mode}
-          sound={getPrefs().introSound}
-          onStart={() => {
-            started.current = true;
-          }}
-          onDone={done}
-        />
-      </Suspense>
+      <Cine
+        mode={mode}
+        sound={getPrefs().introSound}
+        onStart={() => {
+          started.current = true;
+        }}
+        onDone={done}
+      />
     </IntroBoundary>
   );
 }

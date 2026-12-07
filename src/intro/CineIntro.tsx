@@ -73,6 +73,33 @@ const SHORT: typeof FULL = {
 
 const timing = (mode: IntroPlayMode) => (mode === 'short' ? SHORT : FULL);
 
+/**
+ * Tatsächliche Ausdehnung eines Textes (nicht seiner Box, die z. B. in einer Flex-Spalte
+ * breiter gezogen sein kann) samt Grundlinie aus den Schriftmetriken.
+ */
+let metricCtx: CanvasRenderingContext2D | null = null;
+function textBox(n: HTMLElement): { left: number; top: number; width: number; height: number; baseline: number } | null {
+  const range = document.createRange();
+  range.selectNodeContents(n);
+  const b = range.getBoundingClientRect();
+  if (!b.width || !b.height) return null;
+  let baseline = b.top + b.height * 0.8;
+  try {
+    const cs = getComputedStyle(n);
+    metricCtx ??= document.createElement('canvas').getContext('2d');
+    if (metricCtx) {
+      metricCtx.font = `${cs.fontStyle} ${cs.fontWeight} ${cs.fontSize} ${cs.fontFamily}`;
+      const m = metricCtx.measureText(n.textContent ?? '');
+      const asc = m.fontBoundingBoxAscent;
+      const desc = m.fontBoundingBoxDescent;
+      if (asc > 0 && desc >= 0) baseline = b.top + (asc * b.height) / (asc + desc);
+    }
+  } catch {
+    /* Schätzung reicht */
+  }
+  return { left: b.left, top: b.top, width: b.width, height: b.height, baseline };
+}
+
 /** Bildausschnitt: Logo zentriert, passt auf Hoch- und Querformat. */
 function viewBoxFor(w: number, h: number): [number, number, number, number] {
   const s = w < h ? Math.min(w / 1250, h / 800) : Math.min(w / 1420, h / 800);
@@ -144,11 +171,17 @@ export default function CineIntro({ mode, sound, onDone, onStart }: { mode: Intr
     const onResize = () => svg.setAttribute('viewBox', viewBoxFor(window.innerWidth, window.innerHeight).join(' '));
     window.addEventListener('resize', onResize);
 
+    // Ziel des Schlussflugs (Schriftzug der Navigation); während des Flugs ausgeblendet
+    let flyTarget: HTMLElement | null = null;
+    const restoreTarget = () => {
+      if (flyTarget) gsap.set(flyTarget, { clearProps: 'opacity' });
+    };
     let finished = false;
     const finish = () => {
       if (finished) return;
       finished = true;
       removeCover();
+      restoreTarget();
       doneRef.current();
     };
     const tl = gsap.timeline({ paused: true, onComplete: finish });
@@ -597,32 +630,44 @@ export default function CineIntro({ mode, sound, onDone, onStart }: { mode: Intr
       if (T.claim !== null) tl.fromTo(claim, { opacity: 0, y: 10 }, { opacity: 1, y: 0, duration: 0.6, ease: 'power2.out' }, T.claim);
 
       // Übergang: Wortmarke schrumpft in das Logo der Navigation, die Seite erscheint
-      let flyCache: { x: number; y: number; k: number; color: string; found: boolean } | null = null;
-      const flyTo = () => {
-        if (flyCache) return flyCache;
-        const word = wordG.getBoundingClientRect();
+      // Wortmarke einmal ohne Flug-Transformation vermessen; das Ziel dagegen in jedem Bild,
+      // denn die Navigation kann sich noch ändern (z. B. wenn ihre Webschrift nachlädt).
+      let wordBox: DOMRect | null = null;
+      let picked = false;
+      let flyColor = '#1f2d78';
+      const pickTarget = (): HTMLElement | null => {
         // bevorzugt der Schriftzug in der Navigation, sonst das Logo-Symbol
         const cands = [...document.querySelectorAll<HTMLElement>('.brand-name'), ...document.querySelectorAll<HTMLElement>('.brand-mark')].filter((n) => !el.contains(n));
-        let target: DOMRect | null = null;
-        let color = '#1f2d78';
         for (const c of cands) {
           const r = c.getBoundingClientRect();
           const shown = (c as HTMLElement & { checkVisibility?: (o?: object) => boolean }).checkVisibility?.({ opacityProperty: true }) ?? true;
           if (shown && r.width > 4 && r.height > 4 && r.top > -4 && r.bottom < 160 && r.left >= -2 && r.right <= window.innerWidth + 2) {
-            target = r;
-            color = getComputedStyle(c).color || color;
-            break;
+            flyColor = getComputedStyle(c).color || flyColor;
+            return c;
           }
         }
-        if (!target || !word.width) return (flyCache = { x: 0, y: -24, k: 0.96, color: '#ffffff', found: false });
-        // an Grundlinie und linker Kante ausrichten (Wortmarke: Grundlinie bei 78 % der Höhe)
-        const isText = target.width > target.height * 2;
+        return null;
+      };
+      const flyTo = () => {
+        if (!wordBox) wordBox = wordG.getBoundingClientRect();
+        if (!picked) {
+          picked = true;
+          flyTarget = pickTarget();
+          // gemeinsames Element: das Original erscheint erst, wenn die Wortmarke angekommen ist
+          if (flyTarget) gsap.set(flyTarget, { opacity: 0 });
+        }
+        const word = wordBox;
+        if (!flyTarget || !word.width) return { x: 0, y: -24, k: 0.96, color: '#ffffff', found: false };
+        const box = flyTarget.getBoundingClientRect();
+        const isText = box.width > box.height * 2;
+        const target = isText ? textBox(flyTarget) ?? { ...box.toJSON(), baseline: box.top + box.height * 0.8 } : box;
+        // an Grundlinie und linker Kante des Textes ausrichten (Wortmarke: Grundlinie bei 78 % der Höhe)
         const kk = isText ? target.width / word.width : (target.height * 1.6) / word.height;
         const base = word.top + word.height * 0.784;
-        if (isText) return (flyCache = { x: target.left - kk * word.left, y: target.top + target.height * 0.8 - kk * base, k: kk, color, found: true });
+        if (isText) return { x: target.left - kk * word.left, y: (target as { baseline: number }).baseline - kk * base, k: kk, color: flyColor, found: true };
         const cx = target.left + target.width / 2;
         const cy = target.top + target.height / 2;
-        return (flyCache = { x: cx - kk * (word.left + word.width / 2), y: cy - kk * (word.top + word.height / 2), k: kk, color, found: true });
+        return { x: cx - kk * (word.left + word.width / 2), y: cy - kk * (word.top + word.height / 2), k: kk, color: flyColor, found: true };
       };
       const O = T.out;
       const flyP = { p: 0 };
@@ -642,7 +687,7 @@ export default function CineIntro({ mode, sound, onDone, onStart }: { mode: Intr
             ease: 'power3.inOut',
             onUpdate: () => {
               // Ziel erst beim Start vermessen (Seite liegt fertig darunter)
-              if (!flyCache) gsap.set(fly, { x: 0, y: 0, scale: 1, transformOrigin: '0 0' });
+              if (!wordBox) gsap.set(fly, { x: 0, y: 0, scale: 1, transformOrigin: '0 0' });
               const g = flyTo();
               const p = flyP.p;
               gsap.set(fly, { x: g.x * p, y: g.y * p, scale: 1 + (g.k - 1) * p, transformOrigin: '0 0' });
@@ -653,7 +698,8 @@ export default function CineIntro({ mode, sound, onDone, onStart }: { mode: Intr
           },
           O,
         )
-        .to(wordG, { opacity: 0, duration: 0.2, ease: 'power1.in' }, T.end - 0.2);
+        .to(wordG, { opacity: 0, duration: 0.2, ease: 'power1.in' }, T.end - 0.2)
+        .call(() => flyTarget && gsap.to(flyTarget, { opacity: 1, duration: 0.2, ease: 'power1.out', onComplete: restoreTarget }), [], T.end - 0.2);
     }
 
     // -------------------------------------------------------------- Steuerung
@@ -696,6 +742,8 @@ export default function CineIntro({ mode, sound, onDone, onStart }: { mode: Intr
       cancelled = true;
       tl.kill();
       gsap.killTweensOf(el);
+      if (flyTarget) gsap.killTweensOf(flyTarget);
+      restoreTarget();
       document.removeEventListener('visibilitychange', onVis);
       window.removeEventListener('keydown', onKey);
       window.removeEventListener('resize', onResize);
