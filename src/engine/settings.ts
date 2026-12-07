@@ -13,6 +13,8 @@ export const DEFAULT_SETTINGS: Settings = {
   baselineWobble: 40,
   inkIntensity: 92,
   strokeWeight: 0,
+  speed: 50,
+  pressure: 50,
   pen: 'kuli',
   inkColor: '#1f3896',
   seed: 1,
@@ -49,41 +51,70 @@ export const DEFAULT_SETTINGS: Settings = {
 
 type HandValues = Pick<
   Settings,
-  'naturalness' | 'irregularity' | 'slant' | 'sizeVariation' | 'letterSpacing' | 'wordSpacing' | 'baselineWobble' | 'inkIntensity'
->;
+  'naturalness' | 'irregularity' | 'slant' | 'sizeVariation' | 'letterSpacing' | 'wordSpacing' | 'baselineWobble' | 'inkIntensity' | 'speed' | 'pressure'
+> &
+  Partial<Pick<Settings, 'sizePct' | 'strokeWeight'>>;
 
-export const HAND_PRESETS: { id: string; label: string; values: HandValues }[] = [
+/** Benannte Voreinstellungen für „Handschrift anpassen“ (Stift und Farbe bleiben). */
+export const HAND_PRESETS: { id: string; label: string; hint: string; values: HandValues }[] = [
   {
-    id: 'sehr-ordentlich',
-    label: 'Sehr ordentlich',
-    values: { naturalness: 15, irregularity: 8, slant: 0, sizeVariation: 10, letterSpacing: 0, wordSpacing: 100, baselineWobble: 10, inkIntensity: 96 },
-  },
-  {
-    id: 'ordentlich',
-    label: 'Ordentlich',
-    values: { naturalness: 32, irregularity: 22, slant: 0, sizeVariation: 25, letterSpacing: 0, wordSpacing: 100, baselineWobble: 25, inkIntensity: 94 },
+    id: 'ipad-sauber',
+    label: 'Saubere iPad-Mitschrift',
+    hint: 'Ruhig, gleichmäßig, gut lesbar',
+    values: { naturalness: 28, irregularity: 18, slant: 0, sizeVariation: 18, letterSpacing: 0, wordSpacing: 100, baselineWobble: 18, inkIntensity: 96, speed: 38, pressure: 55, sizePct: 100, strokeWeight: 0 },
   },
   {
     id: 'normal',
-    label: 'Normal',
-    values: { naturalness: 50, irregularity: 40, slant: 0, sizeVariation: 40, letterSpacing: 0, wordSpacing: 100, baselineWobble: 40, inkIntensity: 92 },
+    label: 'Normaler Schultag',
+    hint: 'Alltägliche Handschrift',
+    values: { naturalness: 50, irregularity: 40, slant: 0, sizeVariation: 40, letterSpacing: 0, wordSpacing: 100, baselineWobble: 40, inkIntensity: 92, speed: 50, pressure: 50, sizePct: 100, strokeWeight: 0 },
   },
   {
-    id: 'schnell',
-    label: 'Schnell geschrieben',
-    values: { naturalness: 68, irregularity: 58, slant: 5, sizeVariation: 55, letterSpacing: -12, wordSpacing: 92, baselineWobble: 60, inkIntensity: 86 },
+    id: 'unterricht-schnell',
+    label: 'Schnelle Unterrichtsnotizen',
+    hint: 'Zügig, leicht geneigt',
+    values: { naturalness: 66, irregularity: 55, slant: 4, sizeVariation: 52, letterSpacing: -10, wordSpacing: 95, baselineWobble: 58, inkIntensity: 88, speed: 70, pressure: 45, sizePct: 100, strokeWeight: 0 },
   },
   {
-    id: 'mitschrift',
-    label: 'Unterrichtsmitschrift',
-    values: { naturalness: 76, irregularity: 64, slant: 4, sizeVariation: 60, letterSpacing: -20, wordSpacing: 85, baselineWobble: 66, inkIntensity: 84 },
+    id: 'hektisch',
+    label: 'Hektische Mitschrift',
+    hint: 'Unter Zeitdruck geschrieben',
+    values: { naturalness: 84, irregularity: 76, slant: 6, sizeVariation: 70, letterSpacing: -10, wordSpacing: 96, baselineWobble: 80, inkIntensity: 84, speed: 92, pressure: 38, sizePct: 100, strokeWeight: 0 },
   },
   {
-    id: 'unordentlich',
-    label: 'Unordentlich',
-    values: { naturalness: 92, irregularity: 88, slant: 3, sizeVariation: 85, letterSpacing: 5, wordSpacing: 110, baselineWobble: 88, inkIntensity: 80 },
+    id: 'kompakt',
+    label: 'Kleine kompakte Handschrift',
+    hint: 'Klein, eng, viel pro Zeile',
+    values: { naturalness: 40, irregularity: 30, slant: 1, sizeVariation: 25, letterSpacing: -15, wordSpacing: 86, baselineWobble: 28, inkIntensity: 94, speed: 55, pressure: 55, sizePct: 82, strokeWeight: 0 },
+  },
+  {
+    id: 'locker',
+    label: 'Lockere Schülerhandschrift',
+    hint: 'Rund, entspannt, etwas größer',
+    values: { naturalness: 62, irregularity: 52, slant: -2, sizeVariation: 55, letterSpacing: 10, wordSpacing: 112, baselineWobble: 55, inkIntensity: 90, speed: 50, pressure: 48, sizePct: 108, strokeWeight: 0 },
+  },
+  {
+    id: 'mathe-ordentlich',
+    label: 'Ordentliche Mathematik',
+    hint: 'Klare Ziffern und Formeln',
+    values: { naturalness: 26, irregularity: 18, slant: 0, sizeVariation: 15, letterSpacing: 6, wordSpacing: 106, baselineWobble: 15, inkIntensity: 96, speed: 35, pressure: 58, sizePct: 100, strokeWeight: 0 },
+  },
+  {
+    id: 'persoenlich',
+    label: 'Persönliche Notizen',
+    hint: 'Natürlich mit eigenem Charakter',
+    values: { naturalness: 70, irregularity: 60, slant: 3, sizeVariation: 58, letterSpacing: 0, wordSpacing: 100, baselineWobble: 60, inkIntensity: 90, speed: 60, pressure: 52, sizePct: 100, strokeWeight: 0 },
   },
 ];
+
+/** Alte Kennungen der Sauberkeits-Presets (Version 1.x) → neue Voreinstellung. */
+const LEGACY_HAND_PRESETS: Record<string, string> = {
+  'sehr-ordentlich': 'eigen',
+  ordentlich: 'eigen',
+  schnell: 'eigen',
+  mitschrift: 'eigen',
+  unordentlich: 'eigen',
+};
 
 /** Schreibstile: Handschrift-Charakter plus passender Stift. */
 export const STYLE_PRESETS: { id: string; label: string; hint: string; values: Partial<Settings> }[] = [
@@ -97,7 +128,7 @@ export const STYLE_PRESETS: { id: string; label: string; hint: string; values: P
 ];
 
 /** Schlüssel, die ein eigenes Handschrift-Preset speichert. */
-export const PRESET_KEYS = ['fontId', 'sizePct', 'naturalness', 'irregularity', 'slant', 'sizeVariation', 'letterSpacing', 'wordSpacing', 'baselineWobble', 'inkIntensity', 'strokeWeight', 'pen', 'inkColor', 'align'] as const;
+export const PRESET_KEYS = ['fontId', 'sizePct', 'naturalness', 'irregularity', 'slant', 'sizeVariation', 'letterSpacing', 'wordSpacing', 'baselineWobble', 'inkIntensity', 'strokeWeight', 'speed', 'pressure', 'pen', 'inkColor', 'align'] as const;
 
 /** Schlüssel, die eine eigene Papiervorlage speichert. */
 export const PAPER_KEYS = ['format', 'orientation', 'pattern', 'lineSpacing', 'gridSize', 'margin', 'marginWidth', 'paperColor', 'lineColor', 'lineWidth', 'marginColor', 'pageMargins', 'holes', 'header', 'pageNumbers'] as const;
@@ -260,6 +291,14 @@ export function migrateSettings(raw: Record<string, unknown> | null | undefined)
   s.wordSpacing = clamp(s.wordSpacing, 50, 220, 100);
   s.inkIntensity = clamp(s.inkIntensity, 30, 100, 92);
   s.strokeWeight = clamp(s.strokeWeight, -100, 100, 0);
+  s.speed = clamp(s.speed, 0, 100, 50);
+  s.pressure = clamp(s.pressure, 0, 100, 50);
+  s.naturalness = clamp(s.naturalness, 0, 100, 50);
+  s.irregularity = clamp(s.irregularity, 0, 100, 40);
+  s.sizeVariation = clamp(s.sizeVariation, 0, 100, 40);
+  s.baselineWobble = clamp(s.baselineWobble, 0, 100, 40);
+  s.seed = Math.max(1, Math.min(999999, Math.round(clamp(s.seed, 1, 999999, 1))));
+  if (s.handPreset in LEGACY_HAND_PRESETS) s.handPreset = LEGACY_HAND_PRESETS[s.handPreset];
   s.lineWidth = clamp(s.lineWidth, 0.1, 2, 0.45);
   s.marginWidth = clamp(s.marginWidth, 8, 70, 25);
   return s;

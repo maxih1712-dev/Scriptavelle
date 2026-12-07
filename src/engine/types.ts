@@ -29,6 +29,10 @@ export interface Settings {
   inkIntensity: number;
   /** Strichstärke -100 … +100 (0 = Original). */
   strokeWeight: number;
+  /** Schreibtempo 0–100 (50 = normal): schneller = flüchtiger, geneigter, heller. */
+  speed: number;
+  /** Stiftdruck 0–100 (50 = normal): mehr Druck = dunklere, kräftigere Striche. */
+  pressure: number;
   pen: PenKind;
   /** Tintenfarbe als #rrggbb. */
   inkColor: string;

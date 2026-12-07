@@ -173,7 +173,12 @@ export function layoutDocument(rawText: string, settings: Settings, fonts: Layou
   // Wurzelkurve: mittlere Einstellungen erzeugen sichtbare, ruhige Unterschiede
   const irr = Math.sqrt(irrLin);
   const sizeVar = clamp01(settings.sizeVariation / 100);
-  const wob = clamp01(settings.baselineWobble / 100);
+  // Schreibtempo und Stiftdruck: −1 (langsam/leicht) … 0 (normal) … +1 (schnell/fest)
+  const speedF = Math.max(-1, Math.min(1, ((settings.speed ?? 50) - 50) / 50));
+  const pressF = Math.max(-1, Math.min(1, ((settings.pressure ?? 50) - 50) / 50));
+  // Tempo verstärkt (schnell) bzw. beruhigt (langsam) die Schwankungen von Wortlage und Abständen
+  const tempo = 1 + speedF * 0.45;
+  const wob = clamp01((settings.baselineWobble / 100) * (1 + Math.max(0, speedF) * 0.3));
   const pitchFactor = pitch / (8 * MM);
   const seed = mix((settings.seed >>> 0) ^ 0x51ed270b);
   const connected = profile.connected;
@@ -188,12 +193,15 @@ export function layoutDocument(rawText: string, settings: Settings, fonts: Layou
   const weightByAxis = !!main.weightAxis;
   const swUser = settings.strokeWeight > 0 && !weightByAxis ? (settings.strokeWeight / 100) * xh * 0.09 : 0;
   const swPen = pen === 'fineliner' ? xh * 0.035 : pen === 'fueller' ? xh * 0.018 : 0;
-  const baseStroke = swUser + swPen;
+  // Druck: fester aufgedrückt = etwas kräftiger (leichter Druck macht Striche nicht dünner als die Schrift)
+  const swPress = Math.max(0, pressF) * xh * 0.022;
+  const baseStroke = swUser + swPen + swPress;
   const boldStroke = xh * 0.075;
   const rule = Math.max(0.42, xh * 0.085) + baseStroke * 0.8;
   const spaceBase = main.metrics.space * s * profile.wordSpacing * (settings.wordSpacing / 100);
   const letterSp = connected ? 0 : (settings.letterSpacing / 1000) * main.metrics.upem;
-  const slantT = Math.tan(settings.slant * DEG);
+  // schneller geschrieben → etwas stärker nach rechts geneigt
+  const slantT = Math.tan(settings.slant * DEG + Math.max(0, speedF) * 2.2 * DEG);
   const indentStep = 6 * MM;
   const safety = 1 * MM;
   const textWidth = paper.textRight - paper.textLeft;
@@ -209,7 +217,9 @@ export function layoutDocument(rawText: string, settings: Settings, fonts: Layou
   };
   // Stiftmodell
   const nibAngle = 38 * DEG;
-  const pressureWidth = pen === 'ipad' ? xh * 0.022 : pen === 'fueller' ? xh * 0.016 : pen === 'kuli' ? xh * 0.01 : 0;
+  const pressureWidth = (pen === 'ipad' ? xh * 0.022 : pen === 'fueller' ? xh * 0.016 : pen === 'kuli' ? xh * 0.01 : 0) * (1 + pressF * 0.6);
+  // Tinte: mehr Druck → dunkler, schneller → heller
+  const pressLight = -pressF * 0.07 + Math.max(0, speedF) * 0.04;
   const nibWidth = pen === 'fueller' ? xh * 0.032 : 0;
 
   const fontsByKey = new Map<string, GlyphFont>([[main.key, main]]);
@@ -329,7 +339,7 @@ export function layoutDocument(rawText: string, settings: Settings, fonts: Layou
       width: shape.width,
       a: ascentOf(f),
       d: descentOf(f),
-      gap: gapAllowed && space ? Math.max(spaceBase * 0.55, spaceBase * gapJ * f) : gapAllowed ? 0 : 0,
+      gap: gapAllowed && space ? Math.max(spaceBase * 0.7, spaceBase * gapJ * f) : gapAllowed ? 0 : 0,
       style,
       seed: pSeed,
       f,
@@ -858,11 +868,11 @@ export function layoutDocument(rawText: string, settings: Settings, fonts: Layou
     const xMid = x + width / 2;
     const sp = lm.speed(xMid);
     // Wort folgt der Grundlinienkurve; nur ein kleiner eigener Anteil
-    const k = 1 + r.gauss() * 0.025 * sizeVar + para.size * (0.5 + sizeVar) - sp * 0.01 * nat;
+    const k = (1 + r.gauss() * 0.025 * sizeVar + para.size * (0.5 + sizeVar) - sp * 0.01 * nat * tempo) * (1 - Math.max(0, speedF) * 0.02);
     const dy = r.gauss() * 0.1 * MM * wob * pitchFactor;
-    const rot = Math.atan(lm.tan(xMid)) + r.gauss() * 0.5 * DEG * nat;
-    const localSlant = slantT + para.slant + sp * 0.03 * nat + (p.style.italic ? Math.tan(9 * DEG) : 0);
-    const wordLight = Math.abs(r.gauss()) * inkVar * 0.4 + Math.max(0, sp) * 0.035 * nat;
+    const rot = Math.atan(lm.tan(xMid)) + r.gauss() * 0.5 * DEG * nat * tempo;
+    const localSlant = slantT + para.slant + sp * 0.03 * nat * tempo + (p.style.italic ? Math.tan(9 * DEG) : 0);
+    const wordLight = Math.abs(r.gauss()) * inkVar * 0.4 + Math.max(0, sp) * 0.035 * nat * tempo + pressLight;
     const base = mul(mul(mul(translate(x, y + dy), rotate(rot)), shear(localSlant)), scale(k, k));
     const glyphs: PlacedGlyph[] = [];
     const gr = new Rng(p.seed ^ 0xa5a5a5a5);
@@ -873,7 +883,7 @@ export function layoutDocument(rawText: string, settings: Settings, fonts: Layou
     const gaps: number[] = [];
     if (!connected && n > 1) {
       // glatte Verschiebung, an Wortanfang und -ende null: Wortbreite bleibt gleich
-      for (let i = 0; i < n; i++) gaps.push(wn.gap(i * 0.9) * 0.035 * xh * (0.3 + nat));
+      for (let i = 0; i < n; i++) gaps.push(wn.gap(i * 0.9) * 0.035 * xh * (0.3 + nat) * tempo);
       const g0 = gaps[0];
       const g1 = gaps[n - 1];
       for (let i = 0; i < n; i++) gaps[i] -= g0 + ((g1 - g0) * i) / (n - 1);
@@ -938,7 +948,7 @@ export function layoutDocument(rawText: string, settings: Settings, fonts: Layou
     const sl = slantT * 0.6;
     const X = (bx: number, by: number) => x + bx - by * sl;
     const Y = (bx: number, by: number) => y + by + bx * tan;
-    const wordLight = Math.abs(r.gauss()) * inkVar * 0.4;
+    const wordLight = Math.abs(r.gauss()) * inkVar * 0.4 + pressLight;
     const wn = wordNoise(p.seed);
     let prevId = -1;
     let prevV: number | null = null;

@@ -17,7 +17,10 @@ interface Props {
   detectedCount: number;
 }
 
-const HAND_KEYS = ['naturalness', 'irregularity', 'slant', 'sizeVariation', 'letterSpacing', 'wordSpacing', 'baselineWobble', 'inkIntensity'] as const;
+const HAND_KEYS = ['naturalness', 'irregularity', 'slant', 'sizeVariation', 'letterSpacing', 'wordSpacing', 'baselineWobble', 'inkIntensity', 'speed', 'pressure'] as const;
+
+const tempoLabel = (v: number) => (v < 25 ? 'sehr ruhig' : v < 42 ? 'ruhig' : v <= 58 ? 'normal' : v <= 78 ? 'zügig' : 'hastig');
+const pressLabel = (v: number) => (v < 25 ? 'sehr leicht' : v < 42 ? 'leicht' : v <= 58 ? 'normal' : v <= 78 ? 'fest' : 'sehr fest');
 
 function PaperThumb({ id }: { id: string }) {
   const p = PAPER_PRESETS.find((x) => x.id === id)!.values;
@@ -51,6 +54,38 @@ export function fontSelectPatch(s: Settings, fontId: string): Partial<Settings> 
   return { fontId };
 }
 
+/** Variante (Seed): gleiche Zahl → gleiches Schriftbild in Vorschau und Export. */
+function SeedField({ seed, onChange }: { seed: number; onChange: (seed: number) => void }) {
+  const [draft, setDraft] = useState<string | null>(null);
+  const commit = () => {
+    if (draft === null) return;
+    const n = Math.round(Number(draft));
+    if (Number.isFinite(n) && n >= 1 && n <= 999999) onChange(n);
+    setDraft(null);
+  };
+  return (
+    <label className="seed-field">
+      <span>Variante</span>
+      <input
+        className="text-field"
+        inputMode="numeric"
+        pattern="[0-9]*"
+        aria-label="Variante (Seed)"
+        value={draft ?? String(seed)}
+        onChange={(e) => setDraft(e.target.value.replace(/\D/g, '').slice(0, 6))}
+        onBlur={commit}
+        onKeyDown={(e) => {
+          if (e.key === 'Enter') {
+            e.preventDefault();
+            commit();
+          }
+        }}
+      />
+      <span className="hint">Gleiche Zahl und Einstellungen ergeben in Vorschau und Export dasselbe Schriftbild.</span>
+    </label>
+  );
+}
+
 export function SettingsPanel({ settings: s, fonts, onChange, onOpenFonts, detectedCount }: Props) {
   const prefs = usePrefs();
   const [presetName, setPresetName] = useState('');
@@ -82,27 +117,38 @@ export function SettingsPanel({ settings: s, fonts, onChange, onOpenFonts, detec
             </button>
           ))}
         </div>
-        <span className="group-label">Sauberkeit</span>
-        <div className="preset-grid" role="group" aria-label="Voreinstellung">
+        <span className="group-label">Voreinstellung</span>
+        <div className="style-grid hand-presets" role="group" aria-label="Voreinstellung">
           {HAND_PRESETS.map((p) => (
             <button
               key={p.id}
               type="button"
-              className={`preset${s.handPreset === p.id ? ' active' : ''}`}
+              className={`style-preset${s.handPreset === p.id ? ' active' : ''}`}
               aria-pressed={s.handPreset === p.id}
               onClick={() => onChange({ ...p.values, handPreset: p.id, stylePreset: '' })}
             >
-              {p.label}
+              <strong>{p.label}</strong>
+              <span>{p.hint}</span>
             </button>
           ))}
         </div>
         <Slider label="Schriftgröße" value={s.sizePct} min={60} max={150} step={5} unit=" %" onChange={(sizePct) => onChange({ sizePct })} />
-        <Slider label="Natürlichkeit" value={s.naturalness} min={0} max={100} unit=" %" onChange={(naturalness) => setHand({ naturalness })} hint="Tempo, Wortlage, Tintenfluss" />
-        <Slider label="Unregelmäßigkeit" value={s.irregularity} min={0} max={100} unit=" %" onChange={(irregularity) => setHand({ irregularity })} hint="Abweichende Buchstabenformen" />
-        <Slider label="Schriftneigung" value={s.slant} min={-15} max={20} format={(v) => `${v > 0 ? '+' : ''}${v}°`} onChange={(slant) => setHand({ slant })} />
-        <Slider label="Größenvariation" value={s.sizeVariation} min={0} max={100} unit=" %" onChange={(sizeVariation) => setHand({ sizeVariation })} />
-        <Slider label="Buchstabenabstand" value={s.letterSpacing} min={-60} max={120} step={5} format={(v) => `${v > 0 ? '+' : ''}${(v / 10).toFixed(1)} %`} onChange={(letterSpacing) => setHand({ letterSpacing })} />
+        <Slider label="Natürlichkeit" value={s.naturalness} min={0} max={100} unit=" %" onChange={(naturalness) => setHand({ naturalness })} hint="Wortlage, Tempo- und Tintenschwankungen" />
+        <Slider label="Schreibtempo" value={s.speed} min={0} max={100} step={5} format={tempoLabel} onChange={(speed) => setHand({ speed })} hint="Schneller wirkt flüchtiger, geneigter und heller" />
+        <Slider label="Neigung" value={s.slant} min={-15} max={20} format={(v) => `${v > 0 ? '+' : ''}${v}°`} onChange={(slant) => setHand({ slant })} />
+        <Slider label="Druck" value={s.pressure} min={0} max={100} step={5} format={pressLabel} onChange={(pressure) => setHand({ pressure })} hint="Fester Druck: dunklere, kräftigere Striche" />
+        <Slider
+          label="Strichstärke"
+          value={s.strokeWeight}
+          min={-100}
+          max={100}
+          step={10}
+          format={(v) => (v === 0 ? 'Original' : v > 0 ? `+${v}` : `${v}`)}
+          onChange={(strokeWeight) => setHand({ strokeWeight })}
+        />
         <Slider label="Wortabstand" value={s.wordSpacing} min={50} max={220} step={5} unit=" %" onChange={(wordSpacing) => setHand({ wordSpacing })} />
+        <Slider label="Buchstabenabstand" value={s.letterSpacing} min={-60} max={120} step={5} format={(v) => `${v > 0 ? '+' : ''}${(v / 10).toFixed(1)} %`} onChange={(letterSpacing) => setHand({ letterSpacing })} />
+        <Slider label="Grundlinienschwankung" value={s.baselineWobble} min={0} max={100} unit=" %" onChange={(baselineWobble) => setHand({ baselineWobble })} />
         <label className="slider">
           <span className="slider-label">
             <span>Zeilenabstand</span>
@@ -119,17 +165,12 @@ export function SettingsPanel({ settings: s, fonts, onChange, onOpenFonts, detec
             ))}
           </select>
         </label>
-        <Slider label="Grundlinienschwankung" value={s.baselineWobble} min={0} max={100} unit=" %" onChange={(baselineWobble) => setHand({ baselineWobble })} />
-        <Slider label="Tintenintensität" value={s.inkIntensity} min={30} max={100} unit=" %" onChange={(inkIntensity) => setHand({ inkIntensity })} />
-        <Slider
-          label="Strichstärke"
-          value={s.strokeWeight}
-          min={-100}
-          max={100}
-          step={10}
-          format={(v) => (v === 0 ? 'Original' : v > 0 ? `+${v}` : `${v}`)}
-          onChange={(strokeWeight) => onChange({ strokeWeight })}
-        />
+        <details className="more-sliders">
+          <summary>Weitere Feinheiten</summary>
+          <Slider label="Unregelmäßigkeit" value={s.irregularity} min={0} max={100} unit=" %" onChange={(irregularity) => setHand({ irregularity })} hint="Abweichende Buchstabenformen" />
+          <Slider label="Größenvariation" value={s.sizeVariation} min={0} max={100} unit=" %" onChange={(sizeVariation) => setHand({ sizeVariation })} />
+          <Slider label="Tintenintensität" value={s.inkIntensity} min={30} max={100} unit=" %" onChange={(inkIntensity) => setHand({ inkIntensity })} />
+        </details>
         <div className="field-row">
           <button
             type="button"
@@ -151,7 +192,7 @@ export function SettingsPanel({ settings: s, fonts, onChange, onOpenFonts, detec
             Zurücksetzen
           </button>
         </div>
-        <span className="hint">Variante {s.seed} · gleiche Einstellungen ergeben in Vorschau und Export dasselbe Schriftbild.</span>
+        <SeedField seed={s.seed} onChange={(seed) => onChange({ seed })} />
         <Segmented
           label="Ausrichtung"
           value={s.align}

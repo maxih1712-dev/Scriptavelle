@@ -102,7 +102,9 @@ Unit 50/50 (inkl. Postgres-Sync) · DB 64/64 · E2E 30/30 (3× in Folge) · Kont
 - [ ] 08 **Intro neu:** Schullogo, MVCG, Schulname, Schulparodie („Hausaufgaben.exe“) **vollständig entfernen**. Erster Besuch 5–6 s: eleganter Einstieg → MHL Interactive → Stift schreibt „Scriptavelle“ (Stiftspitze exakt auf dem Pfad, vorhandene `introPen.ts` weiterverwenden) → Pause → Claim „Your words. / Your style.“ → weicher Übergang (vorhandener Flug in die Navi). Kurz 2,4–2,7 s (ruhiger, Schriftzug vollständig wahrnehmbar, kurzer Halt). Einstellungen: Vollständig/Kurz/Aus/Erneut abspielen; reduced motion; nicht bei Dokument-/Tabwechsel neu starten. Danach `introArt.ts`, Physik-Code und Logo-Hinweise in Doku entfernen bzw. aufräumen; Unit-Tests anpassen.
 
 **P3**
-- [ ] 09 Handschrift: Regler Natürlichkeit, Schreibtempo, Neigung, Druck, Strichstärke, Wort-/Buchstabenabstand, Grundlinienschwankung; Presets (Saubere iPad-Mitschrift, Normaler Schultag, Schnelle Unterrichtsnotizen, Hektische Mitschrift, Klein kompakt, Lockere Schülerhandschrift, Ordentliche Mathematik, Persönliche Notizen); reproduzierbarer Seed je Dokument (vorhanden – prüfen); Glyphenprüfung äöüÄÖÜß, Zahlen, Satzzeichen, Mathe.
+- [x] 09 Handschrift: Regler Natürlichkeit, Schreibtempo, Neigung, Druck, Strichstärke, Wort-/Buchstabenabstand, Grundlinienschwankung; Presets (Saubere iPad-Mitschrift, Normaler Schultag, Schnelle Unterrichtsnotizen, Hektische Mitschrift, Klein kompakt, Lockere Schülerhandschrift, Ordentliche Mathematik, Persönliche Notizen); reproduzierbarer Seed je Dokument (vorhanden – prüfen); Glyphenprüfung äöüÄÖÜß, Zahlen, Satzzeichen, Mathe.
+  - Umgesetzt: neue Einstellungen `speed`/`pressure` (0–100, 50 = bisheriges Schriftbild unverändert, Unit-Test), Engine: Tempo → Neigung, Helligkeit, Schwankungen; Druck → Strichstärke, Tintendichte. 8 benannte Presets als Karten, „Weitere Feinheiten“ (Unregelmäßigkeit, Größenvariation, Tinte), Variante als Zahlenfeld (1–999 999). Alte Sauberkeits-Presets → „eigen“. Wort-Lückenuntergrenze 0,7 × Leerzeichen.
+  - Tests: `tests/unit/handwriting.test.ts` (12: Tempo/Druck-Wirkung, Migration, 8 Presets vollständig/reproduzierbar/innerhalb des Blatts, keine Wortberührung, Glyphenprüfung aller 42 Schriften für a–z, A–Z, 0–9, Satzzeichen und äöüÄÖÜß ohne Ersatzglyphe); E2E „Handschrift: Voreinstellung, Schreibtempo, Variante bleibt gespeichert“ auf Desktop, Smartphone, iPad (WebKit) grün.
 - [ ] 10 Mathe: `\pm \cdot \times \leq \geq \pi \alpha \Delta`, `x_{1,2}`, Mitternachtsformel als Testfall, Markdown/Unicode-Mathe, Gleichungssysteme, Log, Vektoren, Integrale, Summen; keine Zeilenüberschneidung (kariert/liniert); Erkennung abschaltbar; fehlerhafte Eingaben zerstören Text nicht.
 - [ ] 11 Export/Goodnotes iPad: Formate prüfen inkl. „Bearbeitbares Scriptavelle-Projekt“ (Import/Export-Datei), Ablauf Goodnotes über Web Share, Fallback-Download, Speicher bei langen Dokumenten.
 - [ ] 15 Performance/PWA: Ladezeit (Hauptbundle ~800 kB aufteilen), Schriften, Splashscreen, sichere Updates ohne Datenverlust.
@@ -143,10 +145,11 @@ Unit 50/50 (inkl. Postgres-Sync) · DB 64/64 · E2E 30/30 (3× in Folge) · Kont
 | 12 Scriptavelle AI: `#/ai` „Think it. Write it. – Demnächst verfügbar“, gekennzeichnete Demo mit vorbereiteten Texten (keine KI-Aufrufe), „Beispiel in Handschrift öffnen“, Schalter `ai_teaser` (Migration 3), `docs/AI_ARCHITECTURE.md` | erledigt |
 | 14 Über Scriptavelle: `#/ueber` (Version aus package.json = 2.0.0, © 2026 MHL Interactive, Schriften-/Lizenzübersicht, Open-Source-Liste), Links in Bibliothek, Einstellungen, Startseite; Dunkelmodus | erledigt |
 | 06 Bibliothek: Navigation Übersicht / Zuletzt verwendet (gruppiert Heute, Gestern, 7 Tage, 30 Tage) / Alle Dokumente / Favoriten / Ordner / Vorlagen (Starter + eigene Papiervorlagen, löschbar) / Papierkorb; Sortierung Datum/Name/Erstellt/Eigene; Raster/Liste; Meta-Zeile „Heute, 14:32 · 3 Seiten“ (Seitenzahl lokal wie Vorschaubild); langes Drücken (Finger/Pencil) und Rechtsklick öffnen das Aktionsmenü, Menü bleibt im Bild | erledigt, E2E-Prüfung auf Desktop/Smartphone/iPad, langes Drücken per Touch (Chromium) geprüft |
-| 09 Handschrift, 10 Mathe, 11 Export | als Nächstes |
+| 09 Handschrift (Tempo, Druck, 8 Presets, Seed-Feld, Glyphenprüfung) | fertig, getestet |
+| 10 Mathe, 11 Export | als Nächstes |
 | 05 Sync-Ergänzungen, 15 Performance, 16 Tests, 18 Abschluss | offen |
 
 Bekannt: Favoriten werden beim Zusammenführen vereinigt – ein auf zwei Geräten gleichzeitig entfernter Favorit kann zurückkehren (wird mit 05 Sync behoben). Intro-E2E auf WebKit unter Last einmal zeitabhängig fehlgeschlagen, einzeln grün (Intro wird ohnehin neu gebaut).
 
-Nächster Schritt: Bibliothek (06), Handschrift (09), Mathe (10), Export (11), dann 05/15/16/18.
+Nächster Schritt: Mathe (10), Export (11), dann 05/15/16/18.
 Diese Datei nach jedem größeren Schritt aktualisieren und committen/pushen (nur auf den V2-Branch).

@@ -157,6 +157,42 @@ async function suite(label, browserType, ctxOpts) {
     });
   }
 
+  if (editorText) {
+    await check('Handschrift: Voreinstellung, Schreibtempo, Variante bleibt gespeichert', async () => {
+      const openStyle = async () => {
+        const btn = page.getByRole('button', { name: /^Hektische Mitschrift/ });
+        if (await btn.isVisible()) return btn;
+        const styleTab = page.locator('.side-tabs [role="tab"]').nth(1);
+        if (await styleTab.isVisible()) await styleTab.click();
+        else await page.getByRole('button', { name: /^Aa/ }).click();
+        await btn.waitFor({ timeout: 5000 });
+        return btn;
+      };
+      const preset = await openStyle();
+      await preset.scrollIntoViewIfNeeded();
+      await preset.click();
+      assert((await preset.getAttribute('aria-pressed')) === 'true', 'Preset nicht aktiv');
+      // Karte passt in ihre Spalte (kein überlaufender Text)
+      const fits = await page.evaluate(() => [...document.querySelectorAll('.hand-presets .style-preset')].every((b) => b.scrollWidth <= b.clientWidth + 1));
+      assert(fits, 'Preset-Karte läuft über');
+      const tempo = page.getByRole('slider', { name: /^Schreibtempo/ });
+      await tempo.fill('20');
+      assert((await preset.getAttribute('aria-pressed')) === 'false', 'Preset bleibt nach Regleränderung aktiv');
+      const seed = page.getByRole('textbox', { name: 'Variante (Seed)' });
+      await seed.scrollIntoViewIfNeeded();
+      await seed.fill('4711');
+      await seed.press('Enter');
+      await page.locator('.sync-badge[data-save="saved"]').first().waitFor({ timeout: 8000 });
+      await page.waitForTimeout(600);
+      await page.reload();
+      await page.locator('#text').waitFor({ state: 'attached' });
+      await openStyle();
+      const seed2 = page.getByRole('textbox', { name: 'Variante (Seed)' });
+      assert((await seed2.inputValue()) === '4711', `Variante nicht gespeichert (${await seed2.inputValue()})`);
+      assert((await page.getByRole('slider', { name: /^Schreibtempo/ }).inputValue()) === '20', 'Schreibtempo nicht gespeichert');
+    });
+  }
+
   await check('Bibliothek listet das Dokument und findet es per Suche', async () => {
     await page.goto(BASE + '#/start');
     await page.locator('.doc-card, .doc-row').first().waitFor({ timeout: 8000 });
