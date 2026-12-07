@@ -69,7 +69,7 @@ export function SettingsPage() {
           <p className="hint">
             {
               {
-                auto: 'Beim ersten Besuch die vollständige Startanimation (rund 15 Sekunden), danach einmal pro Sitzung die Kurzfassung (unter 2 Sekunden). Jederzeit mit „Überspringen“ oder Esc abbrechbar.',
+                auto: 'Beim ersten Besuch die vollständige Startanimation (rund 14 Sekunden), danach einmal pro Sitzung die Kurzfassung (unter 2 Sekunden). Jederzeit mit „Überspringen“ oder Esc abbrechbar.',
                 full: 'Vollständige Startanimation, einmal pro Sitzung. Jederzeit mit „Überspringen“ oder Esc abbrechbar.',
                 short: 'Kurze Startanimation (unter 2 Sekunden), einmal pro Sitzung.',
                 first: 'Die Startanimation läuft nur beim allerersten Besuch auf diesem Gerät.',
