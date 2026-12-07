@@ -1,16 +1,43 @@
-// Anmeldestatus und Konto-Aktionen (Supabase Auth).
+// Anmeldestatus und Konto-Aktionen.
+//
+// Ein Konto (public.accounts) ist von der Anmeldeidentität getrennt:
+//  * Konten mit E-Mail melden sich per E-Mail über Supabase Auth an (inkl. 2FA).
+//  * Konten ohne E-Mail (und auf Wunsch alle Konten per Benutzername): das Gerät
+//    erhält eine anonyme Supabase-Sitzung, die nach serverseitiger Passwortprüfung
+//    mit dem Konto verknüpft wird (RPC login_username / register_username).
+// Die App arbeitet ausschließlich mit der Konto-ID (AuthState.user.id).
 
 import { useSyncExternalStore } from 'react';
-import type { Session, User } from '@supabase/supabase-js';
+import type { Session, SupabaseClient } from '@supabase/supabase-js';
 import { backendConfigured, siteUrl } from './config';
 import { initialAuthHash, navigate, routes } from '../router';
 import { getSupabase, setRememberMe } from './client';
 
-export type AuthStatus = 'disabled' | 'loading' | 'signed-out' | 'signed-in';
+export type AuthStatus = 'disabled' | 'loading' | 'signed-out' | 'signed-in' | 'mfa';
+export type Role = 'owner' | 'admin' | 'support' | 'user';
+
+export interface Account {
+  /** Konto-ID: Besitzer aller Daten */
+  id: string;
+  username: string | null;
+  email: string | null;
+  emailConfirmed: boolean;
+  hasEmail: boolean;
+  /** 'email' = Supabase-Auth-Sitzung der E-Mail-Identität, 'device' = Gerätesitzung (Benutzername) */
+  sessionKind: 'email' | 'device';
+  role: Role;
+  /** Verwaltungsrolle, nur wenn E-Mail-Sitzung + bestätigte Adresse + 2FA */
+  staff: Role | null;
+  aal: 'aal1' | 'aal2';
+  hasRecoveryCode: boolean;
+  createdAt: string;
+  /** noch unbestätigte neue E-Mail-Adresse (Supabase Auth) */
+  pendingEmail: string | null;
+}
 
 export interface AuthState {
   status: AuthStatus;
-  user: User | null;
+  user: Account | null;
   displayName: string;
   /** Rückkehr über „Passwort vergessen“-Link: neues Passwort setzen */
   recovery: boolean;
@@ -18,11 +45,25 @@ export interface AuthState {
   /** Profilbild als lokale Bild-URL (oder leer) */
   avatarUrl: string;
   avatarPath: string | null;
+  /** Gerade erzeugter Wiederherstellungscode – wird genau einmal angezeigt, nie gespeichert */
+  recoveryCode: string | null;
+  /** Hinweis nach erzwungener Abmeldung (Sperre, widerrufene Sitzung) */
+  notice: string | null;
 }
 
-let state: AuthState = { status: backendConfigured ? 'loading' : 'disabled', user: null, displayName: '', recovery: false, isAdmin: false, avatarUrl: '', avatarPath: null };
+let state: AuthState = {
+  status: backendConfigured ? 'loading' : 'disabled',
+  user: null,
+  displayName: '',
+  recovery: false,
+  isAdmin: false,
+  avatarUrl: '',
+  avatarPath: null,
+  recoveryCode: null,
+  notice: null,
+};
 const listeners = new Set<() => void>();
-const userListeners = new Set<(user: User | null) => void>();
+const userListeners = new Set<(user: Account | null) => void>();
 
 function set(patch: Partial<AuthState>) {
   const prevUser = state.user?.id ?? null;
@@ -47,8 +88,8 @@ export function useAuth(): AuthState {
   );
 }
 
-/** Wird bei jedem Wechsel des angemeldeten Nutzers aufgerufen (auch null). */
-export function onUserChange(fn: (user: User | null) => void) {
+/** Wird bei jedem Wechsel des angemeldeten Kontos aufgerufen (auch null). */
+export function onUserChange(fn: (user: Account | null) => void) {
   userListeners.add(fn);
   return () => userListeners.delete(fn);
 }
@@ -79,29 +120,21 @@ const blobToDataUrl = (b: Blob) =>
     r.readAsDataURL(b);
   });
 
-async function loadProfile(user: User) {
+async function loadAvatar(acc: Account, path: string | null) {
+  const cached = cachedAvatar(acc.id);
+  if (!path) {
+    cacheAvatar(acc.id, null, '');
+    set({ avatarUrl: '' });
+    return;
+  }
+  if (cached?.path === path) return set({ avatarUrl: cached.url });
   const sb = await getSupabase();
   if (!sb) return;
-  const [{ data: profile }, { data: admin }] = await Promise.all([
-    sb.from('profiles').select('display_name, avatar_path').eq('id', user.id).maybeSingle(),
-    sb.rpc('is_admin'),
-  ]);
-  if (state.user?.id !== user.id) return;
-  const path = (profile?.avatar_path as string | null) ?? null;
-  set({ displayName: profile?.display_name ?? '', isAdmin: admin === true, avatarPath: path });
-  const cached = cachedAvatar(user.id);
-  if (!path) {
-    cacheAvatar(user.id, null, '');
-    set({ avatarUrl: '' });
-  } else if (cached?.path === path) {
-    set({ avatarUrl: cached.url });
-  } else {
-    const { data } = await sb.storage.from('avatars').download(path);
-    if (data && state.user?.id === user.id) {
-      const url = await blobToDataUrl(data);
-      cacheAvatar(user.id, path, url);
-      set({ avatarUrl: url });
-    }
+  const { data } = await sb.storage.from('avatars').download(path);
+  if (data && state.user?.id === acc.id) {
+    const url = await blobToDataUrl(data);
+    cacheAvatar(acc.id, path, url);
+    set({ avatarUrl: url });
   }
 }
 
@@ -154,18 +187,138 @@ export async function removeAvatar() {
   set({ avatarPath: null, avatarUrl: '' });
 }
 
-function applySession(session: Session | null) {
-  const user = session?.user ?? null;
-  if (user) {
-    const same = state.user?.id === user.id;
-    set({
-      status: 'signed-in',
-      user,
-      displayName: same ? state.displayName : String(user.user_metadata?.display_name ?? ''),
-      avatarUrl: same ? state.avatarUrl : (cachedAvatar(user.id)?.url ?? ''),
-    });
-    loadProfile(user).catch(() => undefined);
-  } else set({ status: 'signed-out', user: null, displayName: '', isAdmin: false, avatarUrl: '', avatarPath: null });
+// Letzter bekannter Kontostand je Auth-Identität: App startet auch offline angemeldet
+const ACCOUNT_CACHE = 'scriptavelle.account.v2';
+type CachedAccount = { authUser: string; account: Account; displayName: string; avatarPath: string | null };
+function readAccountCache(authUser: string): CachedAccount | null {
+  try {
+    const c = JSON.parse(localStorage.getItem(ACCOUNT_CACHE) || 'null') as CachedAccount | null;
+    return c && c.authUser === authUser && c.account?.id ? c : null;
+  } catch {
+    return null;
+  }
+}
+function writeAccountCache(c: CachedAccount | null) {
+  try {
+    if (c) localStorage.setItem(ACCOUNT_CACHE, JSON.stringify(c));
+    else localStorage.removeItem(ACCOUNT_CACHE);
+  } catch {
+    /* egal */
+  }
+}
+
+interface MeResult {
+  linked?: boolean;
+  revoked?: boolean;
+  banned?: boolean;
+  banned_until?: string;
+  ban_reason?: string;
+  mfa_required?: boolean;
+  id?: string;
+  username?: string | null;
+  display_name?: string;
+  avatar_path?: string | null;
+  role?: Role;
+  email?: string | null;
+  email_confirmed?: boolean;
+  has_email?: boolean;
+  session_kind?: 'email' | 'device';
+  aal?: 'aal1' | 'aal2';
+  staff?: Role | null;
+  has_recovery_code?: boolean;
+  created_at?: string;
+}
+
+const isNetworkError = (e: unknown) => /failed to fetch|network|load failed|fetch failed|timeout/i.test(String((e as Error)?.message ?? e));
+
+function signedOut(notice: string | null = null) {
+  set({ status: 'signed-out', user: null, displayName: '', isAdmin: false, avatarUrl: '', avatarPath: null, notice });
+}
+
+let resolveSeq = 0;
+/** Ermittelt zur aktuellen Supabase-Sitzung das Konto (RPC me). */
+async function resolveSession(session: Session | null) {
+  const seq = ++resolveSeq;
+  if (!session) {
+    writeAccountCache(null);
+    return signedOut(state.notice);
+  }
+  const sb = await getSupabase();
+  if (!sb) return;
+  let me: MeResult | null = null;
+  try {
+    const { data, error } = await sb.rpc('me');
+    if (error) throw error;
+    me = (data ?? null) as MeResult | null;
+  } catch (e) {
+    if (seq !== resolveSeq) return;
+    const cached = readAccountCache(session.user.id);
+    // offline: zuletzt bekannten Stand verwenden, Daten bleiben lokal nutzbar
+    if (cached && isNetworkError(e)) {
+      set({ status: 'signed-in', user: cached.account, displayName: cached.displayName, avatarPath: cached.avatarPath, avatarUrl: cachedAvatar(cached.account.id)?.url ?? '', isAdmin: false });
+      return;
+    }
+    if (!cached) return signedOut();
+    return;
+  }
+  if (seq !== resolveSeq) return;
+  if (!me || !me.linked) {
+    const wasSignedIn = !!readAccountCache(session.user.id) || state.status === 'signed-in';
+    writeAccountCache(null);
+    // nicht verknüpft: anonyme Gerätesitzung bleibt für einen Anmeldeversuch bestehen;
+    // widerrufene oder fremde Sitzungen werden lokal beendet
+    if (me?.revoked || !session.user.is_anonymous) {
+      await sb.auth.signOut({ scope: 'local' }).catch(() => undefined);
+      return signedOut(me?.revoked && wasSignedIn ? 'Diese Sitzung wurde beendet. Bitte melde dich erneut an.' : null);
+    }
+    return signedOut(state.notice);
+  }
+  if (me.banned) {
+    writeAccountCache(null);
+    await sb.auth.signOut({ scope: 'local' }).catch(() => undefined);
+    const until = me.banned_until ? new Date(me.banned_until).toLocaleString('de-DE', { dateStyle: 'medium', timeStyle: 'short' }) : '';
+    return signedOut(`Dieses Konto ist gesperrt${until ? ` bis ${until}` : ''}.${me.ban_reason ? ` Grund: ${me.ban_reason}` : ''}`);
+  }
+  if (me.mfa_required) {
+    set({ status: 'mfa', user: null, displayName: '', isAdmin: false });
+    return;
+  }
+  const account: Account = {
+    id: String(me.id),
+    username: me.username ?? null,
+    email: me.email ?? null,
+    emailConfirmed: me.email_confirmed === true,
+    hasEmail: me.has_email === true,
+    sessionKind: me.session_kind === 'email' ? 'email' : 'device',
+    role: (me.role ?? 'user') as Role,
+    staff: (me.staff ?? null) as Role | null,
+    aal: me.aal === 'aal2' ? 'aal2' : 'aal1',
+    hasRecoveryCode: me.has_recovery_code === true,
+    createdAt: String(me.created_at ?? ''),
+    pendingEmail: (session.user.new_email as string | undefined) ?? null,
+  };
+  const displayName = String(me.display_name ?? '');
+  const avatarPath = me.avatar_path ?? null;
+  writeAccountCache({ authUser: session.user.id, account, displayName, avatarPath });
+  const same = state.user?.id === account.id;
+  set({
+    status: 'signed-in',
+    user: account,
+    displayName,
+    avatarPath,
+    isAdmin: account.staff === 'owner' || account.staff === 'admin',
+    avatarUrl: same ? state.avatarUrl : (cachedAvatar(account.id)?.url ?? ''),
+    notice: null,
+  });
+  loadAvatar(account, avatarPath).catch(() => undefined);
+}
+
+/** Konto neu laden (z. B. nach Anmeldung oder Profiländerung). */
+export async function refreshAccount() {
+  const sb = await getSupabase();
+  if (!sb) return;
+  const { data } = await sb.auth.getSession();
+  await resolveSession(data.session);
 }
 
 // „Passwort zurücksetzen“ muss ein Neuladen überstehen (z. B. App-Update direkt nach dem Link)
@@ -200,13 +353,14 @@ export function initAuth(): Promise<void> {
         markRecovery(true);
         set({ recovery: true });
       }
+      if (event === 'INITIAL_SESSION') return;
       // Supabase erlaubt in diesem Callback keine weiteren Auth-Aufrufe → entkoppeln
-      setTimeout(() => applySession(session), 0);
+      setTimeout(() => void resolveSession(session), 0);
     });
     const { data } = await sb.auth.getSession();
     if (data.session && recoveryPending()) set({ recovery: true });
     else if (!data.session) markRecovery(false);
-    applySession(data.session);
+    await resolveSession(data.session);
     // Rückkehr aus einem E-Mail-Link: Supabase entfernt die Tokens sofort aus der
     // Adresse, deshalb hier (nicht erst in der Callback-Seite) weiterleiten.
     if (initialAuthHash) {
@@ -216,7 +370,7 @@ export function initAuth(): Promise<void> {
           markRecovery(true);
           set({ recovery: true });
           navigate(routes.account('profil'), true);
-        } else if (data.session) navigate(routes.dashboard(), true);
+        } else if (getAuth().status === 'signed-in') navigate(routes.dashboard(), true);
       }
     }
   })();
@@ -229,16 +383,80 @@ async function client() {
   return sb;
 }
 
-export async function signUp(email: string, password: string, displayName: string) {
-  const sb = await client();
-  const { data, error } = await sb.auth.signUp({
-    email: email.trim(),
-    password,
-    options: { emailRedirectTo: siteUrl(), data: { display_name: displayName.trim().slice(0, 60) } },
-  });
+/** Anonyme Gerätesitzung sicherstellen (Voraussetzung für Benutzername-Anmeldung). */
+/** Sorgt für eine freie anonyme Gerätesitzung; true = neu angelegt. */
+async function deviceSession(sb: SupabaseClient, captchaToken?: string): Promise<boolean> {
+  const { data } = await sb.auth.getSession();
+  if (data.session?.user.is_anonymous && state.status !== 'signed-in') return false;
+  if (data.session) await sb.auth.signOut({ scope: 'local' }).catch(() => undefined);
+  const { error } = await sb.auth.signInAnonymously({ options: captchaToken ? { captchaToken } : undefined });
   if (error) throw error;
-  // Supabase meldet bei bereits registrierter Adresse aus Datenschutzgründen keinen Fehler
-  return { needsConfirmation: !data.session };
+  return true;
+}
+
+/** RPC über die Gerätesitzung; eine abgelaufene/widerrufene Sitzung wird einmal erneuert. */
+async function deviceRpc<T>(sb: SupabaseClient, fn: string, args: Record<string, unknown>, captchaToken?: string): Promise<T> {
+  const fresh = await deviceSession(sb, captchaToken);
+  let r = await sb.rpc(fn, args);
+  if (r.error && !fresh && r.error.code === '42501' && /Gerätesitzung/.test(r.error.message)) {
+    await sb.auth.signOut({ scope: 'local' }).catch(() => undefined);
+    await deviceSession(sb, captchaToken);
+    r = await sb.rpc(fn, args);
+  }
+  if (r.error) throw r.error;
+  return r.data as T;
+}
+
+export const USERNAME_RULES = '3–24 Zeichen: a–z, 0–9, Punkt, Unterstrich, Bindestrich';
+
+/** Gleiche Regeln wie in der Datenbank (private.username_problem) – nur zur Vorabprüfung. */
+export function usernameProblem(raw: string): string | null {
+  const u = raw.trim().toLowerCase();
+  if (u.length < 3) return 'Mindestens 3 Zeichen.';
+  if (u.length > 24) return 'Höchstens 24 Zeichen.';
+  if (!/^[a-z0-9._-]+$/.test(u)) return 'Nur a–z, 0–9 sowie . _ - (keine Umlaute oder Leerzeichen).';
+  if (!/^[a-z0-9]/.test(u) || !/[a-z0-9]$/.test(u)) return 'Am Anfang und Ende muss ein Buchstabe oder eine Ziffer stehen.';
+  if (/[._-]{2}/.test(u)) return 'Keine zwei Sonderzeichen hintereinander.';
+  return null;
+}
+
+export async function usernameAvailable(name: string): Promise<{ available: boolean; problem?: string }> {
+  const sb = await client();
+  const { data, error } = await sb.rpc('username_available', { p_username: name });
+  if (error) throw error;
+  return data as { available: boolean; problem?: string };
+}
+
+export interface RegisterInput {
+  username: string;
+  password: string;
+  email?: string;
+  displayName?: string;
+  captchaToken?: string;
+  rememberMe?: boolean;
+}
+
+/** Registrieren: ohne E-Mail sofort angemeldet (mit Wiederherstellungscode), mit E-Mail nach Bestätigung. */
+export async function register(input: RegisterInput): Promise<{ needsConfirmation: boolean; recoveryCode?: string }> {
+  const sb = await client();
+  setRememberMe(input.rememberMe ?? true);
+  const username = input.username.trim().toLowerCase();
+  const displayName = (input.displayName ?? '').trim().slice(0, 60);
+  const email = (input.email ?? '').trim();
+  if (email) {
+    const { data, error } = await sb.auth.signUp({
+      email,
+      password: input.password,
+      options: { emailRedirectTo: siteUrl(), data: { username, display_name: displayName }, captchaToken: input.captchaToken },
+    });
+    if (error) throw error;
+    return { needsConfirmation: !data.session };
+  }
+  const data = await deviceRpc(sb, 'register_username', { p_username: username, p_password: input.password, p_display_name: displayName }, input.captchaToken);
+  const code = String((data as { recovery_code?: string })?.recovery_code ?? '');
+  set({ recoveryCode: code || null });
+  await refreshAccount();
+  return { needsConfirmation: false, recoveryCode: code };
 }
 
 export async function resendConfirmation(email: string) {
@@ -247,11 +465,30 @@ export async function resendConfirmation(email: string) {
   if (error) throw error;
 }
 
-export async function signIn(email: string, password: string, rememberMe = true) {
+export type SignInResult = 'ok' | 'mfa';
+
+/** Anmelden mit Benutzername oder E-Mail-Adresse. */
+export async function signIn(identifier: string, password: string, rememberMe = true, captchaToken?: string): Promise<SignInResult> {
   const sb = await client();
   setRememberMe(rememberMe);
-  const { error } = await sb.auth.signInWithPassword({ email: email.trim(), password });
-  if (error) throw error;
+  const id = identifier.trim();
+  if (id.includes('@')) {
+    if (state.status !== 'signed-in') await sb.auth.signOut({ scope: 'local' }).catch(() => undefined);
+    const { error } = await sb.auth.signInWithPassword({ email: id, password, options: captchaToken ? { captchaToken } : undefined });
+    if (error) throw error;
+    const { data: aal } = await sb.auth.mfa.getAuthenticatorAssuranceLevel();
+    await refreshAccount();
+    return aal?.nextLevel === 'aal2' && aal.currentLevel !== 'aal2' ? 'mfa' : 'ok';
+  }
+  const r = (await deviceRpc(sb, 'login_username', { p_username: id, p_password: password }, captchaToken)) as { status: string; until?: string; reason?: string };
+  if (r.status === 'invalid') throw new Error('Benutzername oder Passwort stimmt nicht.');
+  if (r.status === 'email_unconfirmed') throw new Error('Bitte bestätige zuerst deine E-Mail-Adresse über den Link in der Bestätigungsmail.');
+  if (r.status === 'banned') {
+    const until = r.until ? new Date(r.until).toLocaleString('de-DE', { dateStyle: 'medium', timeStyle: 'short' }) : '';
+    throw new Error(`Dieses Konto ist gesperrt${until ? ` bis ${until}` : ''}.${r.reason ? ` Grund: ${r.reason}` : ''}`);
+  }
+  await refreshAccount();
+  return 'ok';
 }
 
 export async function signInWithProvider(provider: 'google' | 'apple') {
@@ -262,17 +499,31 @@ export async function signInWithProvider(provider: 'google' | 'apple') {
 
 export async function signOut() {
   const sb = await client();
-  const { error } = await sb.auth.signOut({ scope: 'local' });
-  if (error) throw error;
-  applySession(null);
+  // Gerätesitzungen werden serverseitig gelöscht, E-Mail-Sitzungen über Supabase Auth beendet
+  if (state.user?.sessionKind === 'device') await sb.rpc('logout_device').then(undefined, () => undefined);
+  await sb.auth.signOut({ scope: 'local' }).catch(() => undefined);
+  writeAccountCache(null);
+  signedOut();
 }
 
-export async function requestPasswordReset(email: string) {
+export async function requestPasswordReset(email: string, captchaToken?: string) {
   const sb = await client();
-  const { error } = await sb.auth.resetPasswordForEmail(email.trim(), { redirectTo: siteUrl() });
+  const { error } = await sb.auth.resetPasswordForEmail(email.trim(), { redirectTo: siteUrl(), captchaToken });
   if (error) throw error;
 }
 
+/** Passwort mit Benutzername + Wiederherstellungscode zurücksetzen. Liefert den neuen Code. */
+export async function recoverWithCode(username: string, code: string, newPassword: string, captchaToken?: string): Promise<string> {
+  const sb = await client();
+  const r = (await deviceRpc(sb, 'recover_with_code', { p_username: username.trim(), p_code: code, p_new_password: newPassword }, captchaToken)) as { status: string; recovery_code?: string; until?: string };
+  if (r.status === 'invalid') throw new Error('Benutzername oder Wiederherstellungscode stimmt nicht.');
+  if (r.status === 'banned') throw new Error('Dieses Konto ist gesperrt.');
+  set({ recoveryCode: r.recovery_code ?? null });
+  await refreshAccount();
+  return r.recovery_code ?? '';
+}
+
+/** Neues Passwort nach dem E-Mail-Link (Supabase-Wiederherstellungssitzung). */
 export async function updatePassword(password: string) {
   const sb = await client();
   const { error } = await sb.auth.updateUser({ password });
@@ -281,10 +532,53 @@ export async function updatePassword(password: string) {
   set({ recovery: false });
 }
 
-export async function updateEmail(email: string) {
+/** Passwort ändern (prüft das aktuelle Passwort serverseitig, beendet andere Sitzungen). */
+export async function changePassword(current: string, next: string) {
   const sb = await client();
+  const { data, error } = await sb.rpc('change_password', { p_current: current, p_new: next });
+  if (error) throw error;
+  if ((data as { status: string }).status !== 'ok') throw new Error('Das aktuelle Passwort stimmt nicht.');
+}
+
+export async function regenerateRecoveryCode(password: string): Promise<string> {
+  const sb = await client();
+  const { data, error } = await sb.rpc('regenerate_recovery_code', { p_password: password });
+  if (error) throw error;
+  const r = data as { status: string; recovery_code?: string };
+  if (r.status !== 'ok' || !r.recovery_code) throw new Error('Das Passwort stimmt nicht.');
+  set({ recoveryCode: r.recovery_code });
+  await refreshAccount();
+  return r.recovery_code;
+}
+
+export function dismissRecoveryCode() {
+  set({ recoveryCode: null });
+}
+export function dismissNotice() {
+  set({ notice: null });
+}
+
+/** E-Mail-Adresse ändern (nur in der E-Mail-Sitzung) bzw. erstmals hinzufügen (Konto ohne E-Mail). */
+export async function updateEmail(email: string, password?: string) {
+  const sb = await client();
+  const acc = state.user;
+  if (!acc) throw new Error('Nicht angemeldet');
+  if (acc.hasEmail && acc.sessionKind !== 'email') throw new Error('Um die E-Mail-Adresse zu ändern, melde dich bitte mit deiner bisherigen E-Mail-Adresse an.');
+  if (!acc.hasEmail) {
+    const { data, error } = await sb.rpc('begin_add_email', { p_password: password ?? '' });
+    if (error) throw error;
+    if ((data as { status: string }).status !== 'ok') throw new Error('Das Passwort stimmt nicht.');
+  }
   const { error } = await sb.auth.updateUser({ email: email.trim() }, { emailRedirectTo: siteUrl() });
   if (error) throw error;
+  await refreshAccount();
+}
+
+export async function setUsername(name: string) {
+  const sb = await client();
+  const { error } = await sb.rpc('set_username', { p_username: name });
+  if (error) throw error;
+  await refreshAccount();
 }
 
 export async function updateDisplayName(name: string) {
@@ -297,6 +591,102 @@ export async function updateDisplayName(name: string) {
   set({ displayName: display_name });
 }
 
+// ------------------------------------------------------------ Sitzungen
+export interface SessionInfo {
+  id: string;
+  kind: 'email' | 'device';
+  label: string | null;
+  created_at: string;
+  last_seen_at: string;
+  current: boolean;
+}
+export async function listSessions(): Promise<SessionInfo[]> {
+  const sb = await client();
+  const { data, error } = await sb.rpc('list_my_sessions');
+  if (error) throw error;
+  return (data ?? []) as SessionInfo[];
+}
+export async function revokeSession(id: string) {
+  const sb = await client();
+  const { error } = await sb.rpc('revoke_my_session', { p_id: id });
+  if (error) throw error;
+}
+export async function revokeOtherSessions(): Promise<number> {
+  const sb = await client();
+  const { data, error } = await sb.rpc('revoke_other_sessions');
+  if (error) throw error;
+  return Number(data ?? 0);
+}
+
+// ------------------------------------------------------------ Zwei-Faktor (TOTP)
+export async function mfaFactors() {
+  const sb = await client();
+  const { data, error } = await sb.auth.mfa.listFactors();
+  if (error) throw error;
+  return data.totp;
+}
+export async function mfaEnroll() {
+  const sb = await client();
+  // nicht bestätigte Reste früherer Versuche entfernen
+  const { data: list } = await sb.auth.mfa.listFactors();
+  for (const f of list?.all ?? []) if (f.status !== 'verified') await sb.auth.mfa.unenroll({ factorId: f.id }).catch(() => undefined);
+  const { data, error } = await sb.auth.mfa.enroll({ factorType: 'totp', friendlyName: `Scriptavelle ${new Date().toLocaleDateString('de-DE')}`, issuer: 'Scriptavelle' });
+  if (error) throw error;
+  return { factorId: data.id, qr: data.totp.qr_code, secret: data.totp.secret, uri: data.totp.uri };
+}
+/** Code prüfen: bestätigt einen neuen Faktor bzw. hebt die Sitzung auf aal2. */
+export async function mfaVerify(code: string, factorId?: string) {
+  const sb = await client();
+  let id = factorId;
+  if (!id) {
+    const { data } = await sb.auth.mfa.listFactors();
+    id = data?.totp[0]?.id;
+  }
+  if (!id) throw new Error('Kein zweiter Faktor eingerichtet.');
+  const { error } = await sb.auth.mfa.challengeAndVerify({ factorId: id, code: code.replace(/\s/g, '') });
+  if (error) throw error;
+  await refreshAccount();
+}
+export async function mfaUnenroll(factorId: string) {
+  const sb = await client();
+  const { error } = await sb.auth.mfa.unenroll({ factorId });
+  if (error) throw error;
+  await refreshAccount();
+}
+
+// ------------------------------------------------------------ Support-Freigaben
+export interface SupportShare {
+  id: string;
+  document_id: string;
+  note: string;
+  created_at: string;
+  expires_at: string;
+  revoked_at: string | null;
+}
+export async function shareWithSupport(documentId: string, hours: number, note: string) {
+  const sb = await client();
+  const { data, error } = await sb.rpc('share_with_support', { p_document: documentId, p_hours: hours, p_note: note });
+  if (error) throw error;
+  return String(data);
+}
+export async function mySupportShares(): Promise<SupportShare[]> {
+  const sb = await client();
+  const { data, error } = await sb.from('support_shares').select('*').order('created_at', { ascending: false });
+  if (error) throw error;
+  return (data ?? []) as SupportShare[];
+}
+export async function revokeSupportShare(id: string) {
+  const sb = await client();
+  const { error } = await sb.rpc('revoke_support_share', { p_id: id });
+  if (error) throw error;
+}
+export async function myAccessLog(): Promise<{ at: string; action: string; by_role: string }[]> {
+  const sb = await client();
+  const { data, error } = await sb.rpc('my_access_log', { p_limit: 50 });
+  if (error) throw error;
+  return data ?? [];
+}
+
 export async function deleteAccount() {
   const sb = await client();
   // Dateien im Speicher zuerst entfernen (Supabase löscht sie nicht über die Datenbank)
@@ -305,7 +695,8 @@ export async function deleteAccount() {
   const { error } = await sb.rpc('delete_my_account');
   if (error) throw error;
   await sb.auth.signOut({ scope: 'local' }).catch(() => undefined);
-  applySession(null);
+  writeAccountCache(null);
+  signedOut();
 }
 
 export async function exportAccountData(): Promise<unknown> {

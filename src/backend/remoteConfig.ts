@@ -14,6 +14,10 @@ export interface RemoteConfig {
   maintenance: { enabled: boolean; message: string };
   announcement: string;
   hiddenFonts: string[];
+  /** Weihnachtsmodus zentral: auto (1.12.–6.1.), on, off */
+  seasonal: 'auto' | 'on' | 'off';
+  /** Standard-Intro, solange der Nutzer nichts gewählt hat */
+  introDefault: 'auto' | 'full' | 'short' | 'off';
 }
 
 const DEFAULTS: RemoteConfig = {
@@ -23,6 +27,8 @@ const DEFAULTS: RemoteConfig = {
   maintenance: { enabled: false, message: '' },
   announcement: '',
   hiddenFonts: [],
+  seasonal: 'auto',
+  introDefault: 'auto',
 };
 
 const CACHE_KEY = 'scriptavelle.remoteConfig.v1';
@@ -52,6 +58,10 @@ export function useRemoteConfig(): RemoteConfig {
   );
 }
 
+function pick<T extends string>(v: unknown, allowed: readonly T[], fallback: T): T {
+  return typeof v === 'string' && (allowed as readonly string[]).includes(v) ? (v as T) : fallback;
+}
+
 export async function refreshRemoteConfig() {
   const sb = await getSupabase().catch(() => null);
   if (!sb) {
@@ -74,6 +84,8 @@ export async function refreshRemoteConfig() {
     maintenance: { enabled: m.enabled === true, message: typeof m.message === 'string' ? m.message.slice(0, 500) : '' },
     announcement: typeof a.text === 'string' ? a.text.slice(0, 300) : '',
     hiddenFonts: Array.isArray(hidden) ? hidden.filter((x): x is string => typeof x === 'string').slice(0, 200) : [],
+    seasonal: pick((cfg.get('seasonal') as { mode?: unknown } | undefined)?.mode, ['auto', 'on', 'off'] as const, 'auto'),
+    introDefault: pick((cfg.get('intro') as { mode?: unknown } | undefined)?.mode, ['auto', 'full', 'short', 'off'] as const, 'auto'),
   };
   try {
     localStorage.setItem(CACHE_KEY, JSON.stringify(state));

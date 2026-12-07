@@ -7,6 +7,7 @@
 // auf Port 4331 und spielt zwei Geräte durch: ein „iPad“ (WebKit) und einen
 // „Mac“ (Chromium) mit getrennten Speichern.
 import { execSync, spawn } from 'node:child_process';
+import crypto from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 
@@ -64,7 +65,8 @@ async function check(name, fn, critical = false) {
   } catch (e) {
     failed++;
     if (critical) aborted = true;
-    results.push(`  ✗ ${name}\n      ${String(e.message ?? e).split('\n')[0]}`);
+    const at = String(e.stack ?? '').match(/account\.mjs:(\d+)/);
+    results.push(`  ✗ ${name}\n      ${String(e.message ?? e).split('\n')[0]}${at ? ` (Zeile ${at[1]})` : ''}`);
     if (process.env.E2E_SHOTS) {
       for (const [i, d] of devicesOpen.entries()) await d.page.screenshot({ path: `${process.env.E2E_SHOTS}/fail-${failed}-${i}.png` }).catch(() => undefined);
     }
@@ -94,6 +96,7 @@ async function skipIntro(page) {
 }
 
 const devicesOpen = [];
+
 async function device(type, opts) {
   const browser = await type.launch();
   const ctx = await browser.newContext({ ...opts, acceptDownloads: true });
@@ -141,8 +144,50 @@ async function writeDoc(page, text) {
 }
 
 const stamp = Date.now().toString(36);
-const userA = { name: 'Testnutzer', email: `e2e-a-${stamp}@example.test`, pw: 'Geheim123' };
-const userB = { email: `e2e-b-${stamp}@example.test`, pw: 'Anders456', pw2: 'Neues789x' };
+const userA = { name: 'Testnutzer', user: `anna.${stamp}`, email: `e2e-a-${stamp}@example.test`, pw: 'Geheim123' };
+const userB = { user: `bert.${stamp}`, email: `e2e-b-${stamp}@example.test`, pw: 'Anders456', pw2: 'Neues789x' };
+const userC = { user: `lena.${stamp}`, pw: 'Ohne-Mail-2026', pw2: 'Neu-ohne-Mail-7', email: `e2e-c-${stamp}@example.test` };
+
+// TOTP (RFC 6238) für die Zwei-Faktor-Prüfung im Test
+function totp(secret) {
+  const A = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ234567';
+  let bits = '';
+  for (const ch of secret.toUpperCase()) bits += A.indexOf(ch).toString(2).padStart(5, '0');
+  const key = Buffer.from(bits.match(/.{8}/g).map((b) => parseInt(b, 2)));
+  const c = Buffer.alloc(8);
+  c.writeBigUInt64BE(BigInt(Math.floor(Date.now() / 30000)));
+  const h = crypto.createHmac('sha1', key).update(c).digest();
+  const o = h[h.length - 1] & 15;
+  return String((h.readUInt32BE(o) & 0x7fffffff) % 1000000).padStart(6, '0');
+}
+const sql = (q) => execSync(`psql -q -At -d ${process.env.EMU_DB ?? 'scriptavelle_dev'} -c ${JSON.stringify(q)}`, { encoding: 'utf8' }).trim();
+
+async function fillRegister(p, u) {
+  await p.goto(BASE + '?nointro#/konto/registrieren');
+  await p.getByLabel('Benutzername').fill(u.user);
+  await p.getByText('ist frei').waitFor({ timeout: 8000 });
+  await p.getByLabel('Passwort', { exact: true }).fill(u.pw);
+  await p.getByLabel('Passwort wiederholen').fill(u.pw);
+  if (u.email) await p.getByLabel('E-Mail-Adresse').fill(u.email);
+  if (u.name) await p.getByLabel('Anzeigename').fill(u.name);
+  await p.getByLabel(/Datenschutzerklärung/).check();
+  await p.getByLabel(/16 Jahre/).check();
+  await p.getByRole('button', { name: 'Kostenlos registrieren' }).click();
+}
+async function login(p, ident, pw) {
+  await p.goto(BASE + '?nointro#/konto/anmelden');
+  await p.getByLabel('Benutzername oder E-Mail-Adresse').fill(ident);
+  await p.getByLabel('Passwort', { exact: true }).fill(pw);
+  await p.locator('form.auth-card').getByRole('button', { name: 'Anmelden', exact: true }).click();
+}
+async function logout(p) {
+  await p.goto(BASE + '?nointro#/start');
+  await p.getByRole('button', { name: /Kontomenü/ }).click();
+  await p.getByRole('menuitem', { name: 'Abmelden' }).click();
+  await p.waitForURL(/#\/start/);
+  await p.getByRole('button', { name: 'Anmelden' }).first().waitFor();
+  await sleep(1200);
+}
 
 const ipad = await device(webkit, { ...devices['iPad Pro 11 landscape'] });
 const mac = await device(chromium, { viewport: { width: 1440, height: 900 } });
@@ -160,19 +205,13 @@ await check('Gast legt auf dem iPad ein Dokument an', async () => {
 
 await check('Registrierung schickt Bestätigungsmail, Login vorher gesperrt', async () => {
   const p = ipad.page;
-  await p.goto(BASE + '?nointro#/konto/registrieren');
-  await p.getByLabel('Anzeigename').fill(userA.name);
-  await p.getByLabel('E-Mail-Adresse').fill(userA.email);
-  await p.getByLabel('Passwort', { exact: true }).fill(userA.pw);
-  await p.getByLabel(/Datenschutzerklärung/).check();
-  await p.getByLabel(/16 Jahre/).check();
-  await p.getByRole('button', { name: 'Kostenlos registrieren' }).click();
+  await fillRegister(p, userA);
   await p.getByText('Fast geschafft').waitFor({ timeout: 8000 });
   await lastMail(userA.email, 'signup');
-  await p.goto(BASE + '?nointro#/konto/anmelden');
-  await p.getByLabel('E-Mail-Adresse').fill(userA.email);
-  await p.getByLabel('Passwort', { exact: true }).fill(userA.pw);
-  await p.getByRole('button', { name: 'Anmelden', exact: true }).click();
+  await login(p, userA.email, userA.pw);
+  await p.getByText('Bitte bestätige zuerst').waitFor({ timeout: 8000 });
+  // auch per Benutzername erst nach Bestätigung
+  await login(p, userA.user, userA.pw);
   await p.getByText('Bitte bestätige zuerst').waitFor({ timeout: 8000 });
 }, true);
 
@@ -198,10 +237,7 @@ await check('Begrüßung mit Namen und Avatar-Menü', async () => {
 
 await check('Mac: Anmeldung zeigt das Dokument vom iPad', async () => {
   const p = mac.page;
-  await p.goto(BASE + '?nointro#/konto/anmelden');
-  await p.getByLabel('E-Mail-Adresse').fill(userA.email);
-  await p.getByLabel('Passwort', { exact: true }).fill(userA.pw);
-  await p.getByRole('button', { name: 'Anmelden', exact: true }).click();
+  await login(p, userA.email, userA.pw);
   await p.waitForURL(/#\/start/);
   const d = await docTitle(p, 'Gastnotiz');
   // Beispiel-Dokument darf nicht doppelt auftauchen
@@ -284,10 +320,7 @@ await check('Zweites Konto sieht keine fremden Dokumente', async () => {
   const m = await lastMail(userB.email, 'signup');
   await fetch(m.link, { redirect: 'manual' });
   const p = other.page;
-  await p.goto(BASE + '?nointro#/konto/anmelden');
-  await p.getByLabel('E-Mail-Adresse').fill(userB.email);
-  await p.getByLabel('Passwort', { exact: true }).fill(userB.pw);
-  await p.getByRole('button', { name: 'Anmelden', exact: true }).click();
+  await login(p, userB.email, userB.pw);
   await p.waitForURL(/#\/start/);
   await cloud(p, 15000);
   assert((await p.locator('.doc-name', { hasText: 'Gastnotiz' }).count()) === 0, 'Fremdes Dokument sichtbar');
@@ -301,6 +334,7 @@ await check('Abmelden, Passwort vergessen, mit neuem Passwort anmelden', async (
   await p.getByRole('button', { name: 'Anmelden' }).first().waitFor();
   await sleep(1500); // lokale Kontodaten werden noch entfernt
   await p.goto(BASE + '?nointro#/konto/passwort-vergessen');
+  await p.getByRole('tab', { name: 'Per E-Mail' }).click();
   await p.getByLabel('E-Mail-Adresse').fill(userB.email);
   await p.getByRole('button', { name: 'Link senden' }).click();
   await p.getByText('Falls ein Konto').waitFor();
@@ -308,21 +342,12 @@ await check('Abmelden, Passwort vergessen, mit neuem Passwort anmelden', async (
   await p.goto(m.link);
   await skipIntro(p);
   await p.getByRole('heading', { name: 'Neues Passwort festlegen' }).waitFor({ timeout: 15000 });
-  await p.getByLabel('Neues Passwort').fill(userB.pw2);
-  await p.getByLabel('Wiederholen').fill(userB.pw2);
+  await p.getByLabel('Neues Passwort', { exact: true }).fill(userB.pw2);
+  await p.getByLabel('Neues Passwort wiederholen').fill(userB.pw2);
   await p.getByRole('button', { name: 'Passwort speichern' }).first().click();
-  await p.getByText('Dein Passwort wurde geändert').waitFor();
-  await p.getByRole('button', { name: 'Zur Bibliothek' }).click();
-  await p.waitForURL(/#\/start/);
-  await p.getByRole('button', { name: /Kontomenü/ }).click();
-  await p.getByRole('menuitem', { name: 'Abmelden' }).click();
-  await p.waitForURL(/#\/start/);
-  await p.getByRole('button', { name: 'Anmelden' }).first().waitFor();
-  await sleep(1500); // lokale Kontodaten werden noch entfernt
-  await p.goto(BASE + '?nointro#/konto/anmelden');
-  await p.getByLabel('E-Mail-Adresse').fill(userB.email);
-  await p.getByLabel('Passwort', { exact: true }).fill(userB.pw);
-  await p.getByRole('button', { name: 'Anmelden', exact: true }).click();
+  await p.getByText('Neues Passwort gespeichert').waitFor();
+  await logout(p);
+  await login(p, userB.email, userB.pw);
   await p.getByText('stimmt nicht').waitFor();
   await p.getByLabel('Passwort', { exact: true }).fill(userB.pw2);
   await p.getByRole('button', { name: 'Anmelden', exact: true }).click();
@@ -354,7 +379,7 @@ await check('Kontodaten exportieren und Konto löschen', async () => {
   const [dl] = await Promise.all([p.waitForEvent('download', { timeout: 15000 }), p.getByRole('button', { name: 'Daten exportieren (JSON)' }).click()]);
   const { readFileSync } = await import('node:fs');
   const data = JSON.parse(readFileSync(await dl.path(), 'utf8'));
-  for (const k of ['profile', 'settings', 'folders', 'documents', 'document_versions', 'handwritings']) assert(k in data, `Export ohne „${k}“`);
+  for (const k of ['account', 'profile', 'settings', 'folders', 'documents', 'document_versions', 'handwritings']) assert(k in data, `Export ohne „${k}“`);
   assert(data.profile?.avatar_path, 'Export ohne Profilbild-Verweis');
   await p.getByRole('button', { name: 'Konto löschen …' }).click();
   const dlg = p.getByRole('dialog');
@@ -369,6 +394,209 @@ await check('Kontodaten exportieren und Konto löschen', async () => {
   assert(!r.ok, `Gelöschtes Konto kann sich noch anmelden (${r.status})`);
 });
 
+// ---------- Konto ohne E-Mail-Adresse ----------
+const third = await device(webkit, { ...devices['iPad Pro 11'] });
+results.push('\nKonto ohne E-Mail-Adresse (iPad hochkant = WebKit)');
+
+async function confirmCode(p) {
+  const dlg = p.getByRole('dialog', { name: 'Dein Wiederherstellungscode' });
+  await dlg.waitFor({ timeout: 15000 });
+  const code = (await dlg.locator('.recovery-code').innerText()).trim();
+  assert(/^[0-9A-Z]{5}(-[0-9A-Z]{5}){3}$/.test(code), `Codeformat: ${code}`);
+  const weiter = dlg.getByRole('button', { name: 'Weiter' });
+  assert(await weiter.isDisabled(), '„Weiter“ ohne Bestätigung möglich');
+  await dlg.getByLabel('Ich habe den Code sicher aufbewahrt.').check();
+  await weiter.click();
+  await dlg.waitFor({ state: 'detached' });
+  return code;
+}
+async function closeClaim(p) {
+  const keep = p.getByRole('button', { name: 'Nur auf diesem Gerät lassen' });
+  if (await keep.isVisible().catch(() => false)) await keep.click();
+}
+
+await check('Registrierung nur mit Benutzername, Wiederherstellungscode wird gezeigt', async () => {
+  const p = third.page;
+  await fillRegister(p, { user: userC.user, pw: userC.pw });
+  userC.code = await confirmCode(p);
+  await p.getByRole('heading', { name: 'Anmeldung und Sicherheit' }).waitFor();
+  // keine Ersatz-E-Mail-Adresse, kein E-Mail-Konto, Passwort nur als bcrypt-Hash
+  const row = sql(`select coalesce(a.auth_user_id::text,'-') || '|' || left(c.password_hash, 4) || '|' || (select count(*) from auth.users u where u.email is not null and u.id in (select auth_user_id from private.auth_links l where l.account_id = a.id)) from public.accounts a join private.credentials c on c.account_id = a.id where a.username = '${userC.user}'`);
+  assert(row === '-|$2a$|0', `Kontodaten unerwartet: ${row}`);
+}, true);
+
+await check('Benutzername bereits vergeben wird sofort angezeigt', async () => {
+  const p = other.page;
+  await p.goto(BASE + '?nointro#/konto/registrieren');
+  await p.getByLabel('Benutzername').fill(userC.user.toUpperCase());
+  await p.getByText('bereits vergeben').waitFor({ timeout: 8000 });
+});
+
+await check('Dokument ohne E-Mail-Konto wird in die Cloud synchronisiert', async () => {
+  const p = third.page;
+  await p.goto(BASE + '?nointro#/start');
+  await closeClaim(p);
+  await p.locator('[data-starter="blank"]').click();
+  await p.waitForURL(/#\/doc\//);
+  await writeDoc(p, '# Ohne-Mail-Notiz\n\nKonto nur mit Benutzername.');
+  await cloud(p, 20000);
+}, true);
+
+await check('Anmeldung per Benutzername auf einem anderen Gerät', async () => {
+  const p = other.page;
+  await login(p, userC.user.toUpperCase(), userC.pw);
+  await p.waitForURL(/#\/start/);
+  await closeClaim(p);
+  await docTitle(p, 'Ohne-Mail-Notiz', 20000);
+}, true);
+
+await check('Kein Zugang zur Verwaltung für normale Konten', async () => {
+  const p = other.page;
+  await p.goto(BASE + '?nointro#/admin');
+  await p.getByRole('heading', { name: 'Kein Zugang' }).waitFor();
+});
+
+await check('Angemeldete Geräte: andere Geräte abmelden', async () => {
+  const p = other.page;
+  await p.goto(BASE + '?nointro#/konto/profil');
+  await p.getByRole('heading', { name: 'Angemeldete Geräte' }).waitFor();
+  await p.locator('.session-list li').nth(1).waitFor({ timeout: 8000 });
+  await p.getByRole('button', { name: 'Alle anderen Geräte abmelden' }).click();
+  await p.getByText('Alle anderen Geräte wurden abgemeldet').waitFor();
+  const t = third.page;
+  await t.goto(BASE + '?nointro#/start');
+  await t.reload();
+  await t.getByRole('button', { name: 'Anmelden' }).first().waitFor({ timeout: 15000 });
+});
+
+await check('Passwort vergessen: neues Passwort mit Wiederherstellungscode', async () => {
+  const p = third.page;
+  await p.goto(BASE + '?nointro#/konto/passwort-vergessen');
+  await p.getByLabel('Benutzername').fill(userC.user);
+  await p.getByLabel('Wiederherstellungscode').fill('AAAAA-BBBBB-CCCCC-DDDDD');
+  await p.getByLabel('Neues Passwort', { exact: true }).fill(userC.pw2);
+  await p.getByLabel('Neues Passwort wiederholen').fill(userC.pw2);
+  await p.getByRole('button', { name: 'Neues Passwort festlegen' }).click();
+  await p.getByText('Wiederherstellungscode stimmt nicht').waitFor();
+  await p.getByLabel('Wiederherstellungscode').fill(userC.code.toLowerCase().replace(/-/g, ' '));
+  await p.getByRole('button', { name: 'Neues Passwort festlegen' }).click();
+  const next = await confirmCode(p);
+  assert(next !== userC.code, 'Neuer Code erwartet');
+  userC.code = next;
+  // anderes Gerät wurde abgemeldet, altes Passwort gilt nicht mehr
+  await other.page.reload();
+  await other.page.getByRole('button', { name: 'Anmelden' }).first().waitFor({ timeout: 15000 });
+  await login(other.page, userC.user, userC.pw);
+  await other.page.getByText('Benutzername oder Passwort stimmt nicht').waitFor();
+}, true);
+
+await check('E-Mail-Adresse nachträglich hinzufügen und damit anmelden', async () => {
+  const p = third.page;
+  await p.goto(BASE + '?nointro#/konto/profil');
+  await p.getByRole('heading', { name: 'E-Mail-Adresse hinzufügen (optional)' }).waitFor();
+  await p.getByLabel('E-Mail-Adresse', { exact: true }).fill(userC.email);
+  await p.getByLabel('Dein Passwort zur Bestätigung').fill(userC.pw2);
+  await p.getByRole('button', { name: 'Bestätigungslink senden' }).click();
+  await p.getByText('Fast geschafft').waitFor();
+  const m = await lastMail(userC.email, 'email_change');
+  await p.goto(m.link);
+  await skipIntro(p);
+  await p.goto(BASE + '?nointro#/konto/profil');
+  await p.reload();
+  await p.getByRole('heading', { name: 'E-Mail-Adresse ändern' }).waitFor({ timeout: 15000 });
+  const row = sql(`select left(c.password_hash, 1) is null and a.auth_user_id is not null from public.accounts a join private.credentials c on c.account_id = a.id where a.username = '${userC.user}'`);
+  assert(row === 't', 'Passwort nicht auf die E-Mail-Identität übertragen');
+  await login(other.page, userC.email, userC.pw2);
+  await other.page.waitForURL(/#\/start/);
+  await logout(third.page);
+  await login(third.page, userC.user, userC.pw2); // Benutzername funktioniert weiterhin
+  await third.page.waitForURL(/#\/start/);
+}, true);
+
+// ---------- Verwaltung ----------
+results.push('\nVerwaltung (Owner mit Zwei-Faktor, Mac = Chromium)');
+
+await check('Owner ohne Zwei-Faktor sieht nur die Checkliste', async () => {
+  sql(`update public.accounts set role = 'owner' where username = '${userA.user}'`);
+  const p = mac.page;
+  await p.goto(BASE + '?nointro#/admin');
+  await p.reload();
+  await p.getByRole('heading', { name: 'Zusätzliche Bestätigung nötig' }).waitFor({ timeout: 15000 });
+  // Server lehnt Verwaltungsfunktionen ohne aal2 ab
+  const denied = await p.evaluate(async () => {
+    const raw = localStorage.getItem('scriptavelle.auth') ?? sessionStorage.getItem('scriptavelle.auth');
+    return raw ? JSON.parse(raw).access_token : null;
+  });
+  const r = await fetch(`${API}/rest/v1/rpc/admin_stats`, { method: 'POST', headers: { apikey: ANON, authorization: `Bearer ${denied}`, 'content-type': 'application/json' }, body: '{}' });
+  assert(!r.ok, `admin_stats ohne 2FA erlaubt (${r.status})`);
+}, true);
+
+await check('Zwei-Faktor einrichten öffnet die Verwaltung', async () => {
+  const p = mac.page;
+  await p.goto(BASE + '?nointro#/konto/profil');
+  await p.getByRole('heading', { name: 'Zwei-Faktor-Bestätigung' }).waitFor();
+  await p.getByRole('button', { name: 'Einrichten' }).click();
+  const secret = (await p.locator('.mfa-secret').innerText()).trim();
+  await p.getByLabel('Sechsstelliger Code').fill('000000');
+  await p.getByRole('button', { name: 'Bestätigen' }).click();
+  await p.getByText('Der Code stimmt nicht').waitFor();
+  await p.getByLabel('Sechsstelliger Code').fill(totp(secret));
+  await p.getByRole('button', { name: 'Bestätigen' }).click();
+  await p.getByText('Zwei-Faktor-Bestätigung ist eingerichtet').waitFor();
+  mac.secret = secret;
+  await p.goto(BASE + '?nointro#/admin');
+  await p.getByRole('heading', { name: 'Verwaltung' }).waitFor({ timeout: 15000 });
+  await p.getByRole('heading', { name: 'Kennzahlen' }).waitFor();
+  await p.getByRole('heading', { name: 'Systemstatus' }).waitFor();
+}, true);
+
+await check('Benutzer sperren meldet alle Geräte ab, Entsperren gibt frei', async () => {
+  const p = mac.page;
+  await p.getByRole('tab', { name: 'Benutzer' }).click();
+  await p.getByLabel(/Suchen/).fill(userC.user);
+  const row = p.locator('.user-list li', { hasText: userC.user });
+  await row.waitFor({ timeout: 8000 });
+  await row.getByRole('button', { name: 'Sperren …' }).click();
+  const dlg = p.getByRole('dialog', { name: `${userC.user} sperren` });
+  await dlg.getByLabel(/Grund/).fill('E2E-Test');
+  await dlg.getByRole('button', { name: 'Sperren', exact: true }).click();
+  await p.getByText(`${userC.user} gesperrt.`).waitFor();
+  const t = third.page;
+  await t.reload();
+  await t.getByText('Diese Sitzung wurde beendet').waitFor({ timeout: 15000 });
+  assert((await t.getByRole('button', { name: /Kontomenü/ }).count()) === 0, 'Gesperrtes Konto noch angemeldet');
+  await login(t, userC.user, userC.pw2);
+  await t.getByText(/gesperrt bis .*Grund: E2E-Test/).waitFor();
+  await row.getByRole('button', { name: 'Entsperren' }).click();
+  await p.getByText('Sperre aufgehoben.').waitFor();
+  await login(t, userC.user, userC.pw2);
+  await t.waitForURL(/#\/start/);
+}, true);
+
+await check('Audit-Protokoll enthält die Aktionen', async () => {
+  const p = mac.page;
+  await p.getByRole('tab', { name: 'Protokoll' }).click();
+  await p.getByRole('heading', { name: 'Audit-Protokoll' }).waitFor();
+  await p.locator('.audit-table').getByText('Konto gesperrt').first().waitFor({ timeout: 8000 });
+  await p.locator('.audit-table').getByText('Sperre aufgehoben').first().waitFor();
+});
+
+await check('Neue Anmeldung des Owners fragt den zweiten Faktor ab', async () => {
+  const p = mac.page;
+  await logout(p);
+  await login(p, userA.user, userA.pw); // Benutzername → nur normale Rechte
+  await p.waitForURL(/#\/start/);
+  await p.goto(BASE + '?nointro#/admin');
+  await p.getByRole('heading', { name: 'Zusätzliche Bestätigung nötig' }).waitFor({ timeout: 15000 });
+  await logout(p);
+  await login(p, userA.email, userA.pw);
+  await p.getByLabel('Bestätigungscode').fill(totp(mac.secret));
+  await p.getByRole('button', { name: 'Bestätigen' }).click();
+  await p.waitForURL(/#\/start/);
+  await p.goto(BASE + '?nointro#/admin');
+  await p.getByRole('heading', { name: 'Kennzahlen' }).waitFor({ timeout: 15000 });
+}, true);
+
 await check('Abmelden entfernt Kontodaten vom geteilten Gerät', async () => {
   const p = mac.page;
   await p.goto(BASE + '?nointro#/start');
@@ -380,11 +608,11 @@ await check('Abmelden entfernt Kontodaten vom geteilten Gerät', async () => {
 });
 
 await check('keine unbehandelten Fehler', async () => {
-  const all = [...ipad.errors, ...mac.errors, ...other.errors];
+  const all = [...ipad.errors, ...mac.errors, ...other.errors, ...third.errors];
   assert(all.length === 0, all.join(' | '));
 });
 
-for (const d of [ipad, mac, other]) await d.browser.close();
+for (const d of [ipad, mac, other, third]) await d.browser.close();
 console.log(results.join('\n'));
 console.log(failed ? `\n${failed} Prüfung(en) fehlgeschlagen.` : '\nAlle Konto-Prüfungen bestanden.');
 stop();

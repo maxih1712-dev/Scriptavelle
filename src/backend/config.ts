@@ -13,6 +13,9 @@ export const oauthProviders = {
   apple: env.VITE_ENABLE_OAUTH_APPLE === 'true',
 };
 
+/** Öffentlicher Turnstile-Schlüssel (Bot-Schutz). Leer = keine CAPTCHA-Abfrage. */
+export const TURNSTILE_SITE_KEY = (env.VITE_TURNSTILE_SITE_KEY ?? '').trim();
+
 /** Adresse, auf die Bestätigungs- und Passwort-Mails zurückführen (ohne #-Route). */
 export function siteUrl(): string {
   const fromEnv = (env.VITE_SITE_URL ?? '').trim();

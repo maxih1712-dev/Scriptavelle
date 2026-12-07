@@ -116,7 +116,7 @@ export function SettingsPage() {
           {auth.status === 'signed-in' && (
             <>
               <p>
-                Angemeldet als <strong>{auth.user?.email}</strong>
+                Angemeldet als <strong>{auth.user?.username ?? auth.user?.email}</strong>
               </p>
               <div className="button-row">
                 <button type="button" className="btn btn-secondary" onClick={() => navigate(routes.account())}>

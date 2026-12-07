@@ -268,4 +268,13 @@ reset role;
 select pg_temp.check(not has_schema_privilege('authenticated', 'private', 'usage') and not has_schema_privilege('anon', 'private', 'usage'), 'Schema private ist für Clients gesperrt');
 select pg_temp.check(not has_table_privilege('authenticated', 'public.accounts', 'select'), 'Kontotabelle nicht direkt lesbar');
 
+-- Zweiter Faktor ist Pflicht, sobald eingerichtet
+insert into auth.mfa_factors (id, user_id, status) values ('00000000-0000-0000-0000-00000000aaa2', '00000000-0000-0000-0000-0000000000a2', 'verified');
+set role authenticated;
+select pg_temp.as_email('00000000-0000-0000-0000-0000000000a2', 'aal1');
+select pg_temp.check(public.uid() is null and (public.me() ->> 'mfa_required')::boolean, 'Eingerichteter zweiter Faktor wird erzwungen');
+select pg_temp.as_email('00000000-0000-0000-0000-0000000000a2', 'aal2');
+select pg_temp.check(public.uid() = '00000000-0000-0000-0000-0000000000a2', 'Mit zweitem Faktor Zugriff');
+reset role;
+
 select 'Kontotests bestanden' as ergebnis;

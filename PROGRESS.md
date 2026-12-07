@@ -22,7 +22,7 @@
 - Handschrift-Engine mit HarfBuzz (WASM): `src/engine/layout.ts` (`layoutDocument`, `drawPage`), Mathe in `src/math`, Grafiken `src/figures`, Export `src/export`.
 - Intro: GSAP-Zeitleiste `src/intro/CineIntro.tsx`, Physik/Geometrie `src/intro/introGeo.ts`, Logo-Daten `src/intro/introArt.ts`, Stiftpfade `src/intro/introPen.ts` (generiert durch `scripts/intro-pen-paths.mjs`), Steuerung `src/intro/IntroGate.tsx` + `public/boot.js`.
 - Konto/Sync: `src/backend/{config,client,auth,sync,remoteConfig,errors,session}.ts`, Seiten `src/pages/{AccountPage,AuthCallback,AdminPage,Dashboard,Editor,SettingsPage,Landing,LegalPage}.tsx`.
-- Datenbank: `supabase/migrations/20261206000001_init.sql`, `20261207000002_platform.sql`; Tests `supabase/tests/*.sql`.
+- Datenbank: `supabase/migrations/20261206000001_init.sql`, `20261207000002_platform.sql`, `20261208000003_accounts.sql`; Tests `supabase/tests/*.sql` (10_rls, 20_platform, 30_accounts).
 - Lokaler Supabase-Ersatz (ohne Docker): `dev/local-supabase/server.mjs` + `scripts/local-backend.sh`.
 - Doku: `README.md`, `DEPLOYMENT.md` (Abschnitt 0 = Schritt-für-Schritt Supabase Free + Netlify), `PROJECT_STATUS.md` (Funktionsübersicht, Testergebnisse, Verlauf).
 
@@ -39,7 +39,7 @@ PGHOST=/tmp PGPORT=54329 PGUSER=postgres SCRIPTAVELLE_TEST_PG=1 npm test   # Zwe
 PGHOST=/tmp PGPORT=54329 PGUSER=postgres ./scripts/local-backend.sh   # Port 54321, Mails: /__dev/mail?to=
 set -a; . ./.env.local.example; set +a; npx vite build --outDir dist-local
 npx vite preview --outDir dist-local --port 4331 --strictPort --bypass-lock &
-npm run test:e2e:account                                              # 15 Prüfungen
+npm run test:e2e:account                                              # 34 Prüfungen (baut dist-local selbst, startet Preview auf 4331)
 ```
 
 In der Cloud-Sitzung: Playwright über `NODE_PATH=/opt/node-tools/node_modules`; lokales Postgres lief auf Socket `/tmp`, Port 54329 (muss in einer neuen Sitzung ggf. neu gestartet werden). Debug: `?introdebug` macht `window.__introTl` erreichbar; `?nointro` überspringt die Intro.
@@ -79,10 +79,13 @@ Unit 50/50 (inkl. Postgres-Sync) · DB 64/64 · E2E 30/30 (3× in Folge) · Kont
 - Serverseitige Authentifizierung, sichere Speicherung (Passwörter und Codes nur als Argon2id- oder bcrypt-Hash, nie im Klartext).
 - Owner/Admin: bestätigte E-Mail **und** 2FA (TOTP) Pflicht → `is_admin()` zusätzlich an `aal2` und bestätigte E-Mail binden.
 
-**Technische Entscheidung (noch zu verifizieren, bevor gebaut wird):** Supabase-Auth-Passwortanmeldung verlangt E-Mail oder Telefon. Erfundene E-Mails sind verboten. Optionen:
-1. *Bevorzugt prüfen:* Supabase Edge Function `account` (serverseitig, `service_role` nur dort): legt Nutzer ohne E-Mail an (prüfen, ob `auth.admin.createUser` ohne E-Mail/Telefon erlaubt ist; alternativ anonymer Nutzer, `is_anonymous` → dauerhaft), speichert Benutzername + Passwort-Hash + Code-Hash in eigener, per RLS gesperrter Tabelle (`private.credentials`), und stellt beim Login eine Supabase-Sitzung aus. Knackpunkt: Sitzungsausgabe für einen bestehenden Nutzer ohne E-Mail (Admin-API bietet das nicht direkt; eigenes JWT mit Projekt-Signaturschlüssel prüfen – bei neuen asymmetrischen Schlüsseln evtl. nicht möglich).
-2. *Fallback:* Eigener Auth-Dienst (Netlify Function oder Edge Function) mit eigenem JWT (Supabase „Third-party Auth“ bzw. JWT-Secret), RLS weiter über `auth.uid()`; Tabellen referenzieren dann statt `auth.users` eine eigene `accounts`-Tabelle → Migration der Fremdschlüssel nötig.
-Entscheidung dokumentieren, im lokalen Ersatz (`dev/local-supabase/server.mjs`) nachbilden, E2E erweitern (Registrierung ohne E-Mail, Login per Name/E-Mail, Code-Reset, E-Mail nachtragen).
+**Status: umgesetzt und getestet (lokaler Ersatz, nicht echtes Supabase).** Entscheidung und Details: `docs/ACCOUNTS.md`, Migration `supabase/migrations/20261208000003_accounts.sql`.
+
+- Kein eigener Auth-Dienst, keine Edge Function, kein `service_role`: Geräte ohne E-Mail erhalten eine **anonyme Supabase-Sitzung** (`signInAnonymously`, CAPTCHA-fähig); die RPCs `register_username` / `login_username` / `recover_with_code` (security definer) verknüpfen sie mit dem Konto. Passwörter/Codes nur als bcrypt (pgcrypto) in `private.credentials`.
+- Eigene Kontotabelle `public.accounts` (Benutzername, Rolle, Sperre); alle Fremdschlüssel und RLS laufen über `public.uid()` (Konto-ID aus der Sitzung, prüft Sperre, aktive Sitzung in `auth.sessions` und aal2 bei aktivem 2FA).
+- E-Mail-Konten: normales `signUp` mit Benutzername in den Metadaten; Login per Benutzername oder E-Mail. E-Mail später hinzufügen: `begin_add_email` (Passwort) + `updateUser({email})`, Trigger macht die Gerätesitzung zur E-Mail-Identität.
+- Verwaltungsrechte (`staff_role()`) nur mit E-Mail-Sitzung + bestätigter E-Mail + aal2 (TOTP). Ratenbegrenzung in `private.limits`, Audit-Log, Support-Freigaben (1–168 h, widerrufbar, protokolliert).
+- Manuelle Einrichtung (Auftraggeber): anonyme Anmeldungen aktivieren, Turnstile-Schlüssel (optional, kostenlos), Migration 3 einspielen, ersten Owner per SQL setzen, pg_cron `select private.purge_stale()` → `DEPLOYMENT.md`.
 
 ### 4.2 Version 2.0 – Auftrag (Prioritäten laut Auftraggeber)
 
@@ -127,8 +130,15 @@ Entscheidung dokumentieren, im lokalen Ersatz (`dev/local-supabase/server.mjs`) 
 - Intro: Modus wird in `public/boot.js` vor dem ersten Bild entschieden (`data-intro` am `<html>`), Intro ohne Suspense geladen (React-Suspense-Drosselung ~300 ms), Schlussflug richtet sich an Textbreite/Grundlinie des Navi-Schriftzugs aus.
 - Netlify: `netlify.toml` mit CSP (`connect-src` erlaubt `*.supabase.co`), `no-cache` für `sw.js`/`index.html`/Manifest.
 
-## 6. Aktuelle Aufgabe / nächster Schritt
+## 6. Fortschritt V2 / nächster Schritt
 
-1. Branch `claude/scriptavelle-v2` auschecken, `npm install`, Tests einmal laufen lassen.
-2. Abschnitt 01 (Analyse + Vorher-Screenshots), dann 4.1 Registrierung ohne E-Mail (Entscheidung verifizieren) und 03 Schriftauswahl-Bottom-Sheet.
-3. Diese Datei nach jedem größeren Schritt aktualisieren und committen/pushen (nur auf den V2-Branch).
+| Schritt | Stand |
+| --- | --- |
+| 01 Analyse + Vorher-Screenshots | erledigt (`docs/screenshots/v1/`) |
+| 04 + 4.1 Kontosystem (Benutzername ohne E-Mail, Login Name/E-Mail, Wiederherstellungscode, E-Mail nachtragen, Geräte/Sitzungen, 2FA, Turnstile-Anbindung, Honigtopf) | erledigt, Konto-E2E 34/34, DB-Tests (3 Suiten) grün |
+| 07 Verwaltung `/admin` (Überblick/Benutzer/Support/Betrieb/Fehler/Protokoll, Rollen, Sperren, Sitzungen, Weihnachts- und Intro-Vorgabe, Audit) | erledigt, im Konto-E2E geprüft (Owner + TOTP, Sperren/Entsperren, Audit) |
+| 03 Schriftauswahl (Bottom Sheet / Seitenleiste) | als Nächstes |
+| 08 Intro neu, 09–15, 16 Tests, 18 Abschluss | offen |
+
+Nächster Schritt: Schriftauswahl (03) inkl. iPad-Größen, danach Intro (08).
+Diese Datei nach jedem größeren Schritt aktualisieren und committen/pushen (nur auf den V2-Branch).

@@ -12,7 +12,7 @@ const HUES = [214, 168, 28, 340, 262, 196, 12, 140];
 
 export function Avatar({ size = 36, className = '' }: { size?: number; className?: string }) {
   const auth = useAuth();
-  const name = (auth.displayName || auth.user?.email || '?').trim();
+  const name = (auth.displayName || auth.user?.username || auth.user?.email || '?').trim();
   if (auth.avatarUrl)
     return <img className={`avatar ${className}`} src={auth.avatarUrl} alt="" width={size} height={size} style={{ width: size, height: size }} draggable={false} />;
   let h = 0;
@@ -68,7 +68,7 @@ export function AccountButton({ guestCta = 'both' }: { guestCta?: 'both' | 'logi
       </div>
     );
 
-  const name = auth.displayName || auth.user?.email?.split('@')[0] || 'Konto';
+  const name = auth.displayName || auth.user?.username || auth.user?.email?.split('@')[0] || 'Konto';
   const kind = saveKind(sync, true);
   const go = (to: string) => {
     setOpen(false);
@@ -101,7 +101,7 @@ export function AccountButton({ guestCta = 'both' }: { guestCta?: 'both' | 'logi
             <Avatar size={44} />
             <div>
               <strong>{name}</strong>
-              <span className="muted">{auth.user?.email}</span>
+              <span className="muted">{auth.user?.username ? `@${auth.user.username}` : auth.user?.email}</span>
               <span className={`account-pop-sync ${kind}`}>
                 <span className="sync-dot" aria-hidden /> {SAVE_LABELS[kind]}
               </span>
@@ -116,7 +116,7 @@ export function AccountButton({ guestCta = 'both' }: { guestCta?: 'both' | 'logi
           <button type="button" role="menuitem" onClick={() => go(routes.settings())}>
             Einstellungen
           </button>
-          {auth.isAdmin && (
+          {auth.user && auth.user.role !== 'user' && (
             <button type="button" role="menuitem" onClick={() => go(routes.admin())}>
               Verwaltung
             </button>

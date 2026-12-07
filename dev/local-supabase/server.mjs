@@ -3,7 +3,8 @@
 // Bildet die Teile von Supabase nach, die Scriptavelle verwendet – mit denselben
 // HTTP-Schnittstellen, die auch supabase-js anspricht:
 //   /auth/v1      Registrierung, Bestätigungsmail, Anmeldung, Token-Erneuerung,
-//                 Passwort vergessen/ändern, E-Mail ändern, Abmelden
+//                 Passwort vergessen/ändern, E-Mail ändern, Abmelden,
+//                 anonyme Gerätesitzungen, Zwei-Faktor (TOTP)
 //   /rest/v1      Tabellen und RPCs (Teilmenge von PostgREST)
 //   /storage/v1   Hochladen, Herunterladen, Löschen (Profilbilder)
 //   /__dev/mail   Postfach: hier landen alle „gesendeten“ E-Mails
@@ -16,7 +17,10 @@
 
 import http from 'node:http';
 import crypto from 'node:crypto';
+import { AsyncLocalStorage } from 'node:async_hooks';
 import pg from 'pg';
+
+const reqStore = new AsyncLocalStorage();
 
 pg.types.setTypeParser(1184, (v) => new Date(v.replace(' ', 'T').replace(/([+-]\d\d)$/, '$1:00')).toISOString());
 pg.types.setTypeParser(1700, (v) => Number(v));
@@ -48,7 +52,7 @@ export const ANON_KEY = sign({ iss: 'supabase-local', role: 'anon', iat: 1765000
 
 // ----------------------------------------------------------------- Hilfen
 const mails = [];
-const refreshTokens = new Map(); // token -> { uid, session }
+const refreshTokens = new Map(); // token -> { uid, session_id }
 const files = new Map(); // bucket/name -> { type, data }
 
 const json = (res, status, body, headers = {}) => {
@@ -71,14 +75,34 @@ const readJson = async (req) => {
   const raw = (await readBody(req)).toString();
   return raw ? JSON.parse(raw) : {};
 };
-const hashPw = (pw, salt = crypto.randomBytes(16).toString('hex')) => `${salt}:${crypto.scryptSync(pw, salt, 32).toString('hex')}`;
-const checkPw = (pw, stored) => {
-  if (!stored) return false;
-  const [salt] = stored.split(':');
-  const a = Buffer.from(hashPw(pw, salt));
-  const b = Buffer.from(stored);
-  return a.length === b.length && crypto.timingSafeEqual(a, b);
+// bcrypt wie bei Supabase Auth (pgcrypto in der Datenbank)
+const hashPw = async (pw) => (await pool.query('select private.hash_secret($1) as h', [pw])).rows[0].h;
+const checkPw = async (pw, stored) => !!stored && (await pool.query('select private.check_secret($1, $2) as ok', [pw, stored])).rows[0].ok;
+
+// TOTP (RFC 6238, SHA-1, 6 Stellen, 30 s)
+const B32 = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ234567';
+const b32encode = (buf) => {
+  let bits = '';
+  for (const b of buf) bits += b.toString(2).padStart(8, '0');
+  let out = '';
+  for (let i = 0; i + 5 <= bits.length; i += 5) out += B32[parseInt(bits.slice(i, i + 5), 2)];
+  return out;
 };
+const b32decode = (str) => {
+  let bits = '';
+  for (const ch of str.replace(/=+$/, '').toUpperCase()) bits += B32.indexOf(ch).toString(2).padStart(5, '0');
+  const out = [];
+  for (let i = 0; i + 8 <= bits.length; i += 8) out.push(parseInt(bits.slice(i, i + 8), 2));
+  return Buffer.from(out);
+};
+export function totp(secret, t = Date.now()) {
+  const counter = Buffer.alloc(8);
+  counter.writeBigUInt64BE(BigInt(Math.floor(t / 30000)));
+  const h = crypto.createHmac('sha1', b32decode(secret)).update(counter).digest();
+  const o = h[h.length - 1] & 15;
+  return String((h.readUInt32BE(o) & 0x7fffffff) % 1000000).padStart(6, '0');
+}
+const challenges = new Map(); // challenge id -> { factor, expires }
 const token = () => crypto.randomBytes(24).toString('hex');
 const ident = (s) => {
   if (!/^[a-z_][a-z0-9_]*$/.test(s)) throw Object.assign(new Error(`Ungültiger Bezeichner: ${s}`), { status: 400, code: 'PGRST100' });
@@ -92,6 +116,8 @@ async function asRole(claims, fn) {
     await c.query('begin');
     await c.query(`set local role ${claims?.role === 'authenticated' ? 'authenticated' : 'anon'}`);
     await c.query(`select set_config('request.jwt.claims', $1, true)`, [JSON.stringify(claims ?? { role: 'anon' })]);
+    // wie PostgREST: Anfragekopfzeilen als JSON (für Ratenbegrenzung und Gerätebezeichnung)
+    await c.query(`select set_config('request.headers', $1, true)`, [JSON.stringify(reqStore.getStore()?.headers ?? {})]);
     const out = await fn(c);
     await c.query('commit');
     return out;
@@ -126,8 +152,9 @@ async function userRow(where, params) {
   const { rows } = await pool.query(`select * from auth.users where ${where} limit 1`, params);
   return rows[0];
 }
-function userJson(u) {
+function userJson(u, factors = []) {
   const meta = u.raw_user_meta_data ?? {};
+  const anon = !!u.is_anonymous;
   return {
     id: u.id,
     aud: 'authenticated',
@@ -139,37 +166,49 @@ function userJson(u) {
     new_email: u.email_change || undefined,
     phone: '',
     last_sign_in_at: u.last_sign_in_at,
-    app_metadata: { provider: 'email', providers: ['email'] },
+    app_metadata: anon ? { provider: 'anonymous', providers: ['anonymous'] } : { provider: 'email', providers: ['email'] },
     user_metadata: meta,
-    identities: [{ id: u.id, user_id: u.id, provider: 'email', identity_data: { email: u.email, sub: u.id }, identity_id: u.id }],
+    identities: anon ? [] : [{ id: u.id, user_id: u.id, provider: 'email', identity_data: { email: u.email, sub: u.id }, identity_id: u.id }],
+    factors: factors.map((f) => ({ id: f.id, friendly_name: f.friendly_name ?? undefined, factor_type: f.factor_type, status: f.status, created_at: f.created_at, updated_at: f.updated_at })),
     created_at: u.created_at,
     updated_at: u.updated_at ?? u.created_at,
-    is_anonymous: false,
+    is_anonymous: anon,
   };
 }
-async function session(u) {
-  await pool.query('update auth.users set last_sign_in_at = now() where id = $1', [u.id]);
+const factorsOf = async (uid) => (await pool.query('select * from auth.mfa_factors where user_id = $1 order by created_at', [uid])).rows;
+const fullUser = async (u) => userJson(u, await factorsOf(u.id));
+// Sitzung ausstellen (neu oder bestehende session_id erneuern, wie GoTrue)
+async function session(u, existing = null, aal = null) {
+  if (!existing) await pool.query('update auth.users set last_sign_in_at = now() where id = $1', [u.id]);
   const fresh = await userRow('id = $1', [u.id]);
   const now = Math.floor(Date.now() / 1000);
   const expires_in = Number(process.env.EMU_TOKEN_TTL ?? 3600);
-  const session_id = crypto.randomUUID();
+  const session_id = existing ?? crypto.randomUUID();
+  const ua = String(reqStore.getStore()?.headers?.['user-agent'] ?? '').slice(0, 200);
+  if (!existing) await pool.query('insert into auth.sessions (id, user_id, aal, user_agent) values ($1, $2, $3, $4)', [session_id, u.id, aal ?? 'aal1', ua]);
+  else if (aal) await pool.query('update auth.sessions set aal = $2, updated_at = now() where id = $1', [session_id, aal]);
+  else await pool.query('update auth.sessions set updated_at = now() where id = $1', [session_id]);
+  const cur = (await pool.query('select aal from auth.sessions where id = $1', [session_id])).rows[0]?.aal ?? 'aal1';
+  const anon = !!fresh.is_anonymous;
   const access_token = sign({
     aud: 'authenticated',
     iss: `${PUBLIC_URL}/auth/v1`,
     sub: u.id,
-    email: u.email,
+    email: fresh.email ?? '',
+    phone: '',
     role: 'authenticated',
     session_id,
     iat: now,
     exp: now + expires_in,
-    app_metadata: { provider: 'email', providers: ['email'] },
+    app_metadata: anon ? { provider: 'anonymous', providers: ['anonymous'] } : { provider: 'email', providers: ['email'] },
     user_metadata: fresh.raw_user_meta_data ?? {},
-    aal: 'aal1',
-    is_anonymous: false,
+    aal: cur,
+    amr: cur === 'aal2' ? [{ method: 'totp', timestamp: now }, { method: 'password', timestamp: now }] : [{ method: anon ? 'anonymous' : 'password', timestamp: now }],
+    is_anonymous: anon,
   });
   const refresh_token = token();
   refreshTokens.set(refresh_token, { uid: u.id, session_id });
-  return { access_token, token_type: 'bearer', expires_in, expires_at: now + expires_in, refresh_token, user: userJson(fresh) };
+  return { access_token, token_type: 'bearer', expires_in, expires_at: now + expires_in, refresh_token, user: await fullUser(fresh) };
 }
 function sendMail(to, subject, link, kind) {
   mails.push({ to, subject, link, kind, at: new Date().toISOString() });
@@ -187,6 +226,16 @@ async function authRoute(req, res, url) {
 
   if (path === '/signup' && req.method === 'POST') {
     const b = await readJson(req);
+    if (!b.email && !b.phone && !b.password) {
+      // anonyme Anmeldung (supabase.auth.signInAnonymously)
+      if (process.env.EMU_NO_ANON === '1') return gerr(res, 422, 'anonymous_provider_disabled', 'Anonymous sign-ins are disabled');
+      const id = crypto.randomUUID();
+      await pool.query(
+        `insert into auth.users (id, is_anonymous, raw_user_meta_data, created_at, updated_at) values ($1, true, $2, now(), now())`,
+        [id, JSON.stringify(b.data ?? {})],
+      );
+      return json(res, 200, await session(await userRow('id = $1', [id])));
+    }
     const email = String(b.email ?? '').trim().toLowerCase();
     if (!validEmail(email)) return gerr(res, 400, 'validation_failed', 'Unable to validate email address: invalid format');
     if (typeof b.password !== 'string' || b.password.length < 8) return gerr(res, 422, 'weak_password', 'Password should be at least 8 characters.');
@@ -205,8 +254,10 @@ async function authRoute(req, res, url) {
     await pool.query(
       `insert into auth.users (id, email, encrypted_password, raw_user_meta_data, confirmation_token, confirmation_sent_at, created_at, updated_at)
        values ($1, $2, $3, $4, $5, now(), now(), now())`,
-      [id, email, hashPw(b.password), JSON.stringify(b.data ?? {}), tok],
-    );
+      [id, email, await hashPw(b.password), JSON.stringify(b.data ?? {}), tok],
+    ).catch((e) => {
+      throw Object.assign(new Error('Database error saving new user'), { status: 500, gotrue: true, detail: e.message });
+    });
     sendMail(email, 'Bestätige deine Registrierung', verifyLink(tok, 'signup', redirect), 'signup');
     return json(res, 200, userJson(await userRow('id = $1', [id])));
   }
@@ -232,7 +283,12 @@ async function authRoute(req, res, url) {
       res.writeHead(303, { location: `${back}#error=access_denied&error_code=otp_expired&error_description=Email+link+is+invalid+or+has+expired` });
       return res.end();
     }
-    if (type === 'email_change') await pool.query('update auth.users set email = email_change, email_change = null, email_change_token = null, updated_at = now() where id = $1', [u.id]);
+    if (type === 'email_change')
+      await pool.query(
+        `update auth.users set email = email_change, email_change = null, email_change_token = null, email_confirmed_at = coalesce(email_confirmed_at, now()),
+                is_anonymous = false, updated_at = now() where id = $1`,
+        [u.id],
+      );
     else if (type === 'recovery') await pool.query('update auth.users set recovery_token = null, email_confirmed_at = coalesce(email_confirmed_at, now()) where id = $1', [u.id]);
     else await pool.query('update auth.users set confirmation_token = null, email_confirmed_at = now(), updated_at = now() where id = $1', [u.id]);
     const s = await session(await userRow('id = $1', [u.id]));
@@ -253,7 +309,7 @@ async function authRoute(req, res, url) {
     const b = await readJson(req);
     if (grant === 'password') {
       const u = await userRow('lower(email) = $1', [String(b.email ?? '').trim().toLowerCase()]);
-      if (!u || !checkPw(String(b.password ?? ''), u.encrypted_password)) return gerr(res, 400, 'invalid_credentials', 'Invalid login credentials');
+      if (!u || !(await checkPw(String(b.password ?? ''), u.encrypted_password))) return gerr(res, 400, 'invalid_credentials', 'Invalid login credentials');
       if (!u.email_confirmed_at) return gerr(res, 400, 'email_not_confirmed', 'Email not confirmed');
       return json(res, 200, await session(u));
     }
@@ -261,9 +317,11 @@ async function authRoute(req, res, url) {
       const t = refreshTokens.get(String(b.refresh_token ?? ''));
       if (!t) return gerr(res, 400, 'refresh_token_not_found', 'Invalid Refresh Token: Refresh Token Not Found');
       refreshTokens.delete(String(b.refresh_token));
+      const alive = (await pool.query('select 1 from auth.sessions where id = $1', [t.session_id])).rowCount;
+      if (!alive) return gerr(res, 400, 'refresh_token_not_found', 'Invalid Refresh Token: Refresh Token Not Found');
       const u = await userRow('id = $1', [t.uid]);
       if (!u) return gerr(res, 400, 'user_not_found', 'User not found');
-      return json(res, 200, await session(u));
+      return json(res, 200, await session(u, t.session_id));
     }
     return gerr(res, 400, 'unsupported_grant_type', 'Unsupported grant type');
   }
@@ -291,14 +349,63 @@ async function authRoute(req, res, url) {
   if (claims.role !== 'authenticated') return gerr(res, 401, 'no_authorization', 'This endpoint requires a valid Bearer token');
   const u = await userRow('id = $1', [claims.sub]);
   if (!u) return gerr(res, 403, 'user_not_found', 'User from sub claim in JWT does not exist');
+  if (!(await pool.query('select 1 from auth.sessions where id = $1', [claims.session_id])).rowCount)
+    return gerr(res, 403, 'session_not_found', 'Session from session_id claim in JWT does not exist');
 
-  if (path === '/user' && req.method === 'GET') return json(res, 200, userJson(u));
+  if (path === '/user' && req.method === 'GET') return json(res, 200, await fullUser(u));
+
+  // Zwei-Faktor (TOTP)
+  const fm = path.match(/^\/factors(?:\/([0-9a-f-]{36}))?(?:\/(challenge|verify))?$/);
+  if (fm) {
+    const [, fid, action] = fm;
+    if (!fid && req.method === 'POST') {
+      const b = await readJson(req);
+      if (b.factor_type !== 'totp') return gerr(res, 422, 'mfa_factor_type_unsupported', 'Only totp is supported locally');
+      if (u.is_anonymous) return gerr(res, 422, 'validation_failed', 'Anonymous users cannot enroll MFA');
+      const id = crypto.randomUUID();
+      const secret = b32encode(crypto.randomBytes(20));
+      const uri = `otpauth://totp/${encodeURIComponent(b.issuer ?? 'Scriptavelle')}:${encodeURIComponent(u.email ?? '')}?secret=${secret}&issuer=${encodeURIComponent(b.issuer ?? 'Scriptavelle')}`;
+      await pool.query('insert into auth.mfa_factors (id, user_id, friendly_name, factor_type, status, secret) values ($1, $2, $3, $4, $5, $6)', [
+        id,
+        u.id,
+        b.friendly_name ?? null,
+        'totp',
+        'unverified',
+        secret,
+      ]);
+      const qr = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 10 10"><rect width="10" height="10" fill="#fff"/><text x="1" y="6" font-size="2">${secret.slice(0, 8)}</text></svg>`;
+      return json(res, 200, { id, type: 'totp', friendly_name: b.friendly_name, totp: { qr_code: `data:image/svg+xml;utf-8,${encodeURIComponent(qr)}`, secret, uri } });
+    }
+    const f = fid ? (await pool.query('select * from auth.mfa_factors where id = $1 and user_id = $2', [fid, u.id])).rows[0] : null;
+    if (!f) return gerr(res, 404, 'mfa_factor_not_found', 'Factor not found');
+    if (action === 'challenge' && req.method === 'POST') {
+      const id = crypto.randomUUID();
+      challenges.set(id, { factor: f.id, expires: Date.now() + 300000 });
+      return json(res, 200, { id, type: 'totp', expires_at: Math.floor(Date.now() / 1000) + 300 });
+    }
+    if (action === 'verify' && req.method === 'POST') {
+      const b = await readJson(req);
+      const ch = challenges.get(String(b.challenge_id ?? ''));
+      if (!ch || ch.factor !== f.id || ch.expires < Date.now()) return gerr(res, 422, 'mfa_challenge_expired', 'Challenge expired');
+      const code = String(b.code ?? '');
+      const ok = [-30000, 0, 30000].some((d) => totp(f.secret, Date.now() + d) === code);
+      if (!ok) return gerr(res, 422, 'mfa_verification_failed', 'Invalid TOTP code entered');
+      challenges.delete(String(b.challenge_id));
+      await pool.query(`update auth.mfa_factors set status = 'verified', updated_at = now() where id = $1`, [f.id]);
+      return json(res, 200, await session(u, claims.session_id, 'aal2'));
+    }
+    if (!action && req.method === 'DELETE') {
+      if (f.status === 'verified' && claims.aal !== 'aal2') return gerr(res, 422, 'insufficient_aal', 'AAL2 required to unenroll verified factor');
+      await pool.query('delete from auth.mfa_factors where id = $1', [f.id]);
+      return json(res, 200, { id: f.id });
+    }
+  }
   if (path === '/user' && req.method === 'PUT') {
     const b = await readJson(req);
     if (typeof b.password === 'string') {
       if (b.password.length < 8) return gerr(res, 422, 'weak_password', 'Password should be at least 8 characters.');
-      if (checkPw(b.password, u.encrypted_password)) return gerr(res, 422, 'same_password', 'New password should be different from the old password.');
-      await pool.query('update auth.users set encrypted_password = $2, updated_at = now() where id = $1', [u.id, hashPw(b.password)]);
+      if (await checkPw(b.password, u.encrypted_password)) return gerr(res, 422, 'same_password', 'New password should be different from the old password.');
+      await pool.query('update auth.users set encrypted_password = $2, updated_at = now() where id = $1', [u.id, await hashPw(b.password)]);
     }
     if (typeof b.email === 'string' && b.email.trim().toLowerCase() !== u.email) {
       const email = b.email.trim().toLowerCase();
@@ -311,10 +418,13 @@ async function authRoute(req, res, url) {
     if (b.data && typeof b.data === 'object') {
       await pool.query(`update auth.users set raw_user_meta_data = coalesce(raw_user_meta_data, '{}'::jsonb) || $2::jsonb, updated_at = now() where id = $1`, [u.id, JSON.stringify(b.data)]);
     }
-    return json(res, 200, userJson(await userRow('id = $1', [u.id])));
+    return json(res, 200, await fullUser(await userRow('id = $1', [u.id])));
   }
   if (path === '/logout' && req.method === 'POST') {
-    for (const [k, v] of refreshTokens) if (v.session_id === claims.session_id || url.searchParams.get('scope') === 'global') if (v.uid === u.id) refreshTokens.delete(k);
+    const scope = url.searchParams.get('scope') ?? 'global';
+    if (scope === 'global') await pool.query('delete from auth.sessions where user_id = $1', [u.id]);
+    else if (scope === 'others') await pool.query('delete from auth.sessions where user_id = $1 and id <> $2', [u.id, claims.session_id]);
+    else await pool.query('delete from auth.sessions where id = $1', [claims.session_id]);
     res.writeHead(204);
     return res.end();
   }
@@ -544,6 +654,14 @@ const server = http.createServer(async (req, res) => {
     return res.end();
   }
   const url = new URL(req.url ?? '/', PUBLIC_URL);
+  const headers = { ...req.headers, 'x-forwarded-for': req.headers['x-forwarded-for'] ?? req.socket.remoteAddress ?? '' };
+  delete headers.authorization;
+  delete headers.apikey;
+  delete headers.cookie;
+  return reqStore.run({ headers }, () => handle(req, res, url));
+});
+
+async function handle(req, res, url) {
   try {
     if (url.pathname.startsWith('/auth/v1')) return await authRoute(req, res, url);
     if (url.pathname.startsWith('/rest/v1')) return await restRoute(req, res, url);
@@ -560,10 +678,11 @@ const server = http.createServer(async (req, res) => {
     }
     return json(res, 404, { message: 'Nicht gefunden' });
   } catch (e) {
+    if (e.gotrue && !res.headersSent) return gerr(res, e.status, 'unexpected_failure', e.message);
     if (!res.headersSent) pgError(res, e);
     if (!e.status && !e.code) console.error(e);
   }
-});
+}
 
 server.listen(PORT, () => {
   console.log(`Lokaler Supabase-Ersatz läuft auf ${PUBLIC_URL} (Datenbank ${process.env.EMU_DB ?? 'scriptavelle_dev'})`);

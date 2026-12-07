@@ -2,7 +2,7 @@
 // Abmelden und Konto löschen. Ohne konfiguriertes Backend wird ehrlich erklärt,
 // dass diese Installation ohne Konten läuft.
 
-import { useEffect, useId, useRef, useState, type FormEvent, type ReactNode } from 'react';
+import { useEffect, useRef, useState, type FormEvent, type ReactNode } from 'react';
 import { BRAND } from '../branding/brand';
 import { BrandLogo } from '../components/Brand';
 import { Avatar } from '../components/AccountButton';
@@ -13,32 +13,33 @@ import { navigate, routes } from '../router';
 import {
   deleteAccount,
   exportAccountData,
+  myAccessLog,
+  mySupportShares,
+  mfaVerify,
+  recoverWithCode,
+  register,
   removeAvatar,
-  uploadAvatar,
   requestPasswordReset,
   resendConfirmation,
+  revokeSupportShare,
+  shareWithSupport,
   signIn,
   signInWithProvider,
-  signUp,
+  signOut,
   updateDisplayName,
-  updateEmail,
-  updatePassword,
+  uploadAvatar,
   useAuth,
+  type SupportShare,
 } from '../backend/auth';
-import { germanError } from '../backend/client';
 import { oauthProviders } from '../backend/config';
 import { useRemoteConfig } from '../backend/remoteConfig';
 import { signOutSafely } from '../backend/session';
 import { syncNow, useSync } from '../backend/sync';
 import { SyncStatusText } from '../components/SyncBadge';
-
-const MIN_PW = 8;
-
-function passwordProblem(pw: string): string | null {
-  if (pw.length < MIN_PW) return `Mindestens ${MIN_PW} Zeichen.`;
-  if (!/[A-Za-zÄÖÜäöüß]/.test(pw) || !/\d/.test(pw)) return 'Bitte Buchstaben und mindestens eine Ziffer verwenden.';
-  return null;
-}
+import { Captcha } from '../components/account/Captcha';
+import { MIN_PW, PasswordField, passwordProblem, Status, StrengthMeter, UsernameField, useForm } from '../components/account/fields';
+import { RecoveryCodeDialog, SecuritySection } from '../components/account/Security';
+import { allDocs } from '../data/docs';
 
 function Shell({ title, children }: { title: string; children: ReactNode }) {
   return (
@@ -92,68 +93,6 @@ function AuthLayout({ title, lead, children }: { title: string; lead?: ReactNode
   );
 }
 
-function PasswordField({ label, value, onChange, autoComplete, describedBy, minLength }: { label: string; value: string; onChange: (v: string) => void; autoComplete: string; describedBy?: string; minLength?: number }) {
-  const [show, setShow] = useState(false);
-  const id = useId();
-  return (
-    <div className="field">
-      <label htmlFor={id}>{label}</label>
-      <span className="pw-wrap">
-        <input
-          id={id}
-          className="text-field"
-          type={show ? 'text' : 'password'}
-          autoComplete={autoComplete}
-          required
-          minLength={minLength}
-          value={value}
-          onChange={(e) => onChange(e.target.value)}
-          aria-describedby={describedBy}
-        />
-        <button type="button" className="pw-toggle" onClick={() => setShow((v) => !v)} aria-label={show ? 'Passwort verbergen' : 'Passwort anzeigen'} aria-pressed={show}>
-          {show ? 'Verbergen' : 'Anzeigen'}
-        </button>
-      </span>
-    </div>
-  );
-}
-
-function Status({ error, ok }: { error?: string | null; ok?: string | null }) {
-  if (error)
-    return (
-      <p className="form-msg error" role="alert">
-        {error}
-      </p>
-    );
-  if (ok)
-    return (
-      <p className="form-msg ok" role="status">
-        {ok}
-      </p>
-    );
-  return null;
-}
-
-function useForm() {
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-  const [ok, setOk] = useState<string | null>(null);
-  const run = async (fn: () => Promise<string | void>) => {
-    setBusy(true);
-    setError(null);
-    setOk(null);
-    try {
-      const r = await fn();
-      if (r) setOk(r);
-    } catch (e) {
-      setError(germanError(e));
-    } finally {
-      setBusy(false);
-    }
-  };
-  return { busy, error, ok, run, setError };
-}
-
 function OAuthButtons() {
   const f = useForm();
   if (!oauthProviders.google && !oauthProviders.apple) return null;
@@ -171,27 +110,62 @@ function OAuthButtons() {
       )}
       <Status error={f.error} />
       <div className="or">
-        <span>oder mit E-Mail</span>
+        <span>oder</span>
       </div>
     </div>
   );
 }
 
+function MfaPrompt() {
+  const [code, setCode] = useState('');
+  const f = useForm();
+  return (
+    <form
+      className="auth-card card-section"
+      onSubmit={(e) => {
+        e.preventDefault();
+        f.run(async () => {
+          await mfaVerify(code);
+          navigate(routes.dashboard());
+        });
+      }}
+    >
+      <p>Öffne deine Authenticator-App und gib den aktuellen sechsstelligen Code für {BRAND.product} ein.</p>
+      <label className="field">
+        <span>Bestätigungscode</span>
+        <input className="text-field code-field" inputMode="numeric" autoComplete="one-time-code" pattern="[0-9 ]{6,7}" maxLength={7} required value={code} onChange={(e) => setCode(e.target.value)} data-autofocus />
+      </label>
+      <Status error={f.error} />
+      <button type="submit" className="btn btn-primary wide" disabled={f.busy}>
+        {f.busy ? 'Wird geprüft …' : 'Bestätigen'}
+      </button>
+      <button type="button" className="btn btn-ghost wide" onClick={() => void signOut()}>
+        Abbrechen und abmelden
+      </button>
+    </form>
+  );
+}
+
 function Login() {
-  const [email, setEmail] = useState('');
+  const [ident, setIdent] = useState('');
   const [pw, setPw] = useState('');
   const [unconfirmed, setUnconfirmed] = useState(false);
   const [remember, setRemember] = useState(true);
+  const [captcha, setCaptcha] = useState<string | null>(null);
+  const [captchaKey, setCaptchaKey] = useState(0);
   const f = useForm();
   const submit = (e: FormEvent) => {
     e.preventDefault();
     f.run(async () => {
       try {
-        await signIn(email, pw, remember);
-        navigate(routes.dashboard());
+        const r = await signIn(ident, pw, remember, captcha ?? undefined);
+        if (r === 'ok') navigate(routes.dashboard());
       } catch (err) {
-        setUnconfirmed(/not confirmed/i.test(String((err as Error).message)));
+        setUnconfirmed(/bestätige zuerst|not confirmed/i.test(String((err as Error).message)) && ident.includes('@'));
         throw err;
+      } finally {
+        setCaptcha(null);
+        setCaptchaKey((k) => k + 1);
       }
     });
   };
@@ -199,8 +173,17 @@ function Login() {
     <form className="auth-card card-section" onSubmit={submit}>
       <OAuthButtons />
       <label className="field">
-        <span>E-Mail-Adresse</span>
-        <input className="text-field" type="email" autoComplete="email" required value={email} onChange={(e) => setEmail(e.target.value)} />
+        <span>Benutzername oder E-Mail-Adresse</span>
+        <input
+          className="text-field"
+          autoComplete="username"
+          autoCapitalize="none"
+          autoCorrect="off"
+          spellCheck={false}
+          required
+          value={ident}
+          onChange={(e) => setIdent(e.target.value)}
+        />
       </label>
       <PasswordField label="Passwort" autoComplete="current-password" value={pw} onChange={setPw} />
       <div className="auth-row">
@@ -210,9 +193,10 @@ function Login() {
         </label>
         <a href={`#/${routes.account('passwort-vergessen')}`}>Passwort vergessen?</a>
       </div>
+      <Captcha key={captchaKey} onToken={setCaptcha} />
       <Status error={f.error} ok={f.ok} />
       {unconfirmed && (
-        <button type="button" className="btn btn-ghost" disabled={f.busy} onClick={() => f.run(async () => (await resendConfirmation(email), 'Bestätigungsmail wurde erneut gesendet.'))}>
+        <button type="button" className="btn btn-ghost" disabled={f.busy} onClick={() => f.run(async () => (await resendConfirmation(ident), 'Bestätigungsmail wurde erneut gesendet.'))}>
           Bestätigungsmail erneut senden
         </button>
       )}
@@ -226,14 +210,25 @@ function Login() {
   );
 }
 
+// Profilbild aus der Registrierung bis nach dem Code-Dialog vormerken
+let pendingAvatar: File | null = null;
+
 function Register() {
   const cfg = useRemoteConfig();
-  const [name, setName] = useState('');
-  const [email, setEmail] = useState('');
+  const [username, setUsernameV] = useState('');
+  const [nameOk, setNameOk] = useState(false);
   const [pw, setPw] = useState('');
+  const [pw2, setPw2] = useState('');
+  const [email, setEmail] = useState('');
+  const [name, setName] = useState('');
+  const [avatar, setAvatar] = useState<File | null>(null);
+  const [website, setWebsite] = useState(''); // Honigtopf für Bots
   const [privacy, setPrivacy] = useState(false);
   const [age, setAge] = useState(false);
+  const [captcha, setCaptcha] = useState<string | null>(null);
+  const [captchaKey, setCaptchaKey] = useState(0);
   const [done, setDone] = useState<string | null>(null);
+  const fileInput = useRef<HTMLInputElement>(null);
   const f = useForm();
   if (!cfg.flags.signup)
     return (
@@ -249,7 +244,8 @@ function Register() {
       <div className="card-section">
         <h2>Fast geschafft</h2>
         <p>
-          Wir haben eine Bestätigungsmail an <strong>{done}</strong> geschickt. Öffne den Link darin, um dein Konto zu aktivieren. Schau auch im Spam-Ordner nach.
+          Wir haben eine Bestätigungsmail an <strong>{done}</strong> geschickt. Öffne den Link darin, um dein Konto zu aktivieren. Schau auch im Spam-Ordner nach. Danach kannst du dich mit deinem Benutzernamen oder der
+          E-Mail-Adresse anmelden.
         </p>
         <Status error={f.error} ok={f.ok} />
         <div className="button-row">
@@ -262,35 +258,67 @@ function Register() {
         </div>
       </div>
     );
-  const problem = pw ? passwordProblem(pw) : null;
   const submit = (e: FormEvent) => {
     e.preventDefault();
-    const p = passwordProblem(pw);
+    if (website) return f.setError('Das hat nicht geklappt.');
+    if (!nameOk) return f.setError('Bitte wähle einen verfügbaren Benutzernamen.');
+    const p = passwordProblem(pw, username);
     if (p) return f.setError(p);
+    if (pw !== pw2) return f.setError('Die beiden Passwörter stimmen nicht überein.');
     if (!privacy || !age) return f.setError('Bitte bestätige die beiden Punkte unten.');
     f.run(async () => {
-      const r = await signUp(email, pw, name);
-      if (r.needsConfirmation) setDone(email.trim());
-      else navigate(routes.dashboard());
+      try {
+        const r = await register({ username, password: pw, email, displayName: name, captchaToken: captcha ?? undefined });
+        if (r.needsConfirmation) setDone(email.trim());
+        else pendingAvatar = avatar;
+      } finally {
+        setCaptcha(null);
+        setCaptchaKey((k) => k + 1);
+      }
     });
   };
   return (
-    <form className="auth-card card-section" onSubmit={submit}>
+    <form className="auth-card card-section" onSubmit={submit} noValidate={false}>
       <OAuthButtons />
+      <UsernameField value={username} onChange={setUsernameV} onValid={setNameOk} />
+      <PasswordField label="Passwort" autoComplete="new-password" minLength={MIN_PW} value={pw} onChange={setPw} />
+      <StrengthMeter password={pw} username={username} />
+      <PasswordField label="Passwort wiederholen" autoComplete="new-password" value={pw2} onChange={setPw2} />
+      {pw2 && pw !== pw2 && <small className="hint warn">Die Passwörter stimmen noch nicht überein.</small>}
+      <label className="field">
+        <span>
+          E-Mail-Adresse <em>(optional)</em>
+        </span>
+        <input className="text-field" type="email" autoComplete="email" autoCapitalize="none" value={email} onChange={(e) => setEmail(e.target.value)} />
+        <small className="hint">
+          {email.trim()
+            ? 'Wir schicken dir einen Bestätigungslink. Damit kannst du ein vergessenes Passwort per E-Mail zurücksetzen.'
+            : 'Ohne E-Mail-Adresse erhältst du nach der Registrierung einen Wiederherstellungscode. Eine Adresse kannst du jederzeit nachtragen.'}
+        </small>
+      </label>
       <label className="field">
         <span>
           Anzeigename <em>(optional)</em>
         </span>
         <input className="text-field" autoComplete="nickname" maxLength={60} value={name} onChange={(e) => setName(e.target.value)} placeholder="Vorname oder Spitzname genügt" />
       </label>
-      <label className="field">
-        <span>E-Mail-Adresse</span>
-        <input className="text-field" type="email" autoComplete="email" required value={email} onChange={(e) => setEmail(e.target.value)} />
+      <div className="field">
+        <span className="field-label">
+          Profilbild <em>(optional)</em>
+        </span>
+        <div className="button-row">
+          <button type="button" className="btn btn-secondary btn-small" onClick={() => fileInput.current?.click()}>
+            {avatar ? 'Anderes Bild wählen' : 'Bild auswählen'}
+          </button>
+          {avatar && <span className="muted">{avatar.name}</span>}
+        </div>
+        {avatar && email.trim() && <small className="hint">Das Bild kannst du nach der Bestätigung der E-Mail-Adresse in „Mein Konto“ hochladen.</small>}
+        <input ref={fileInput} type="file" accept="image/png,image/jpeg,image/webp,image/heic" hidden onChange={(e) => (setAvatar(e.target.files?.[0] ?? null), (e.target.value = ''))} />
+      </div>
+      <label className="hp-field" aria-hidden="true">
+        Webseite
+        <input tabIndex={-1} autoComplete="off" value={website} onChange={(e) => setWebsite(e.target.value)} />
       </label>
-      <PasswordField label="Passwort" autoComplete="new-password" minLength={MIN_PW} value={pw} onChange={setPw} describedBy="pw-hint" />
-      <small id="pw-hint" className={`pw-hint ${problem ? 'hint warn' : 'hint'}`}>
-        {problem ?? `Mindestens ${MIN_PW} Zeichen mit Buchstaben und Ziffern.`}
-      </small>
       <label className="check">
         <input type="checkbox" checked={privacy} onChange={(e) => setPrivacy(e.target.checked)} />
         <span>
@@ -301,12 +329,13 @@ function Register() {
         <input type="checkbox" checked={age} onChange={(e) => setAge(e.target.checked)} />
         <span>Ich bin mindestens 16 Jahre alt – oder meine Eltern bzw. Erziehungsberechtigten sind einverstanden.</span>
       </label>
+      <Captcha key={captchaKey} onToken={setCaptcha} />
       <Status error={f.error} />
       <button type="submit" className="btn btn-primary wide" disabled={f.busy}>
         {f.busy ? 'Konto wird erstellt …' : 'Kostenlos registrieren'}
       </button>
       <p className="hint">
-        Wir speichern nur, was für dein Konto nötig ist: E-Mail-Adresse, optionalen Anzeigenamen und die Inhalte, die du synchronisierst. Keine Werbung, kein Tracking.
+        Wir speichern nur, was für dein Konto nötig ist: Benutzername, optional E-Mail-Adresse und Anzeigename sowie die Inhalte, die du synchronisierst. Passwörter nur als sicherer Hash. Keine Werbung, kein Tracking.
       </p>
       <p className="auth-switch">
         Schon registriert? <a href={`#/${routes.account('anmelden')}`}>Anmelden</a>
@@ -316,64 +345,100 @@ function Register() {
 }
 
 function ForgotPassword() {
+  const [mode, setMode] = useState<'email' | 'code'>('code');
   const [email, setEmail] = useState('');
+  const [username, setUsernameV] = useState('');
+  const [code, setCode] = useState('');
+  const [pw, setPw] = useState('');
+  const [pw2, setPw2] = useState('');
+  const [captcha, setCaptcha] = useState<string | null>(null);
+  const [captchaKey, setCaptchaKey] = useState(0);
   const f = useForm();
+  const again = () => (setCaptcha(null), setCaptchaKey((k) => k + 1));
   return (
-    <form
-      className="auth-card card-section"
-      onSubmit={(e) => {
-        e.preventDefault();
-        f.run(async () => {
-          await requestPasswordReset(email);
-          return 'Falls ein Konto mit dieser Adresse existiert, ist jetzt eine E-Mail mit einem Link zum Zurücksetzen unterwegs.';
-        });
-      }}
-    >
-      <p>Gib die E-Mail-Adresse deines Kontos ein. Wir schicken dir einen Link, mit dem du ein neues Passwort festlegen kannst.</p>
-      <label className="field">
-        <span>E-Mail-Adresse</span>
-        <input className="text-field" type="email" autoComplete="email" required value={email} onChange={(e) => setEmail(e.target.value)} />
-      </label>
-      <Status error={f.error} ok={f.ok} />
-      <button type="submit" className="btn btn-primary wide" disabled={f.busy}>
-        Link senden
-      </button>
+    <div className="auth-card card-section">
+      <div className="segmented" role="tablist" aria-label="Weg zur Wiederherstellung">
+        <button type="button" role="tab" aria-selected={mode === 'code'} className={mode === 'code' ? 'active' : ''} onClick={() => setMode('code')}>
+          Mit Wiederherstellungscode
+        </button>
+        <button type="button" role="tab" aria-selected={mode === 'email'} className={mode === 'email' ? 'active' : ''} onClick={() => setMode('email')}>
+          Per E-Mail
+        </button>
+      </div>
+      {mode === 'email' ? (
+        <form
+          onSubmit={(e) => {
+            e.preventDefault();
+            f.run(async () => {
+              try {
+                await requestPasswordReset(email, captcha ?? undefined);
+              } finally {
+                again();
+              }
+              return 'Falls ein Konto mit dieser Adresse existiert, ist jetzt eine E-Mail mit einem Link zum Zurücksetzen unterwegs.';
+            });
+          }}
+        >
+          <p>Gib die E-Mail-Adresse deines Kontos ein. Wir schicken dir einen Link, mit dem du ein neues Passwort festlegen kannst.</p>
+          <label className="field">
+            <span>E-Mail-Adresse</span>
+            <input className="text-field" type="email" autoComplete="email" autoCapitalize="none" required value={email} onChange={(e) => setEmail(e.target.value)} />
+          </label>
+          <Captcha key={captchaKey} onToken={setCaptcha} />
+          <Status error={f.error} ok={f.ok} />
+          <button type="submit" className="btn btn-primary wide" disabled={f.busy}>
+            Link senden
+          </button>
+        </form>
+      ) : (
+        <form
+          onSubmit={(e) => {
+            e.preventDefault();
+            const p = passwordProblem(pw, username);
+            if (p) return f.setError(p);
+            if (pw !== pw2) return f.setError('Die beiden Passwörter stimmen nicht überein.');
+            f.run(async () => {
+              try {
+                await recoverWithCode(username, code, pw, captcha ?? undefined);
+              } finally {
+                again();
+              }
+            });
+          }}
+        >
+          <p>Mit deinem Benutzernamen und dem Wiederherstellungscode legst du ein neues Passwort fest. Danach werden alle anderen Geräte abgemeldet und du erhältst einen neuen Code.</p>
+          <label className="field">
+            <span>Benutzername</span>
+            <input className="text-field" autoComplete="username" autoCapitalize="none" autoCorrect="off" spellCheck={false} required value={username} onChange={(e) => setUsernameV(e.target.value)} />
+          </label>
+          <label className="field">
+            <span>Wiederherstellungscode</span>
+            <input
+              className="text-field code-field"
+              autoComplete="off"
+              autoCapitalize="characters"
+              autoCorrect="off"
+              spellCheck={false}
+              placeholder="XXXXX-XXXXX-XXXXX-XXXXX"
+              required
+              value={code}
+              onChange={(e) => setCode(e.target.value)}
+            />
+          </label>
+          <PasswordField label="Neues Passwort" autoComplete="new-password" value={pw} onChange={setPw} />
+          <StrengthMeter password={pw} username={username} />
+          <PasswordField label="Neues Passwort wiederholen" autoComplete="new-password" value={pw2} onChange={setPw2} />
+          <Captcha key={captchaKey} onToken={setCaptcha} />
+          <Status error={f.error} ok={f.ok} />
+          <button type="submit" className="btn btn-primary wide" disabled={f.busy}>
+            Neues Passwort festlegen
+          </button>
+        </form>
+      )}
       <div className="auth-links">
         <a href={`#/${routes.account('anmelden')}`}>Zurück zur Anmeldung</a>
       </div>
-    </form>
-  );
-}
-
-function NewPassword({ afterReset, onDone }: { afterReset?: boolean; onDone?: () => void }) {
-  const [pw, setPw] = useState('');
-  const [pw2, setPw2] = useState('');
-  const f = useForm();
-  return (
-    <form
-      className="auth-card card-section"
-      onSubmit={(e) => {
-        e.preventDefault();
-        const p = passwordProblem(pw);
-        if (p) return f.setError(p);
-        if (pw !== pw2) return f.setError('Die beiden Passwörter stimmen nicht überein.');
-        f.run(async () => {
-          await updatePassword(pw);
-          setPw('');
-          setPw2('');
-          onDone?.();
-          return 'Dein Passwort wurde geändert.';
-        });
-      }}
-    >
-      {afterReset ? <h2>Neues Passwort festlegen</h2> : <h2>Passwort ändern</h2>}
-      <PasswordField label="Neues Passwort" autoComplete="new-password" value={pw} onChange={setPw} />
-      <PasswordField label="Wiederholen" autoComplete="new-password" value={pw2} onChange={setPw2} />
-      <Status error={f.error} ok={f.ok} />
-      <button type="submit" className="btn btn-primary" disabled={f.busy}>
-        Passwort speichern
-      </button>
-    </form>
+    </div>
   );
 }
 
@@ -417,14 +482,10 @@ function Profile({ askLogout = false }: { askLogout?: boolean }) {
   const auth = useAuth();
   const sync = useSync();
   const [name, setName] = useState(auth.displayName);
-  const [email, setEmail] = useState('');
   const [confirmDelete, setConfirmDelete] = useState(false);
   const [deleteText, setDeleteText] = useState('');
   const [unsynced, setUnsynced] = useState(askLogout);
-  // Nach dem Zurücksetzen bleibt die Bestätigung sichtbar (der Formularblock verschwindet sonst sofort)
-  const [resetDone, setResetDone] = useState(false);
   const nameForm = useForm();
-  const emailForm = useForm();
   const dataForm = useForm();
   const outForm = useForm();
   useEffect(() => setName(auth.displayName), [auth.displayName]);
@@ -438,25 +499,21 @@ function Profile({ askLogout = false }: { askLogout?: boolean }) {
 
   return (
     <>
-      {auth.recovery && <NewPassword afterReset onDone={() => setResetDone(true)} />}
-      {resetDone && !auth.recovery && (
-        <section className="card-section reset-done">
-          <h2>Neues Passwort gespeichert</h2>
+      {auth.recovery && (
+        <section className="card-section">
           <p className="form-msg ok" role="status">
-            Dein Passwort wurde geändert. Du bist angemeldet und kannst direkt weiterschreiben.
+            Du hast den Link zum Zurücksetzen geöffnet. Lege jetzt ein neues Passwort fest.
           </p>
-          <div className="button-row">
-            <button type="button" className="btn btn-primary" onClick={() => navigate(routes.dashboard())}>
-              Zur Bibliothek
-            </button>
-          </div>
         </section>
       )}
       <section className="card-section">
         <h2>Profil</h2>
         <AvatarEditor />
         <p className="muted">
-          Angemeldet als <strong>{auth.user?.email}</strong>
+          Angemeldet als <strong>{auth.user?.username ?? auth.user?.email}</strong>
+          {auth.user?.username && auth.user.email ? ` · ${auth.user.email}` : ''}
+          {!auth.user?.hasEmail && ' · ohne E-Mail-Adresse'}
+          {auth.user && auth.user.role !== 'user' && ` · Rolle: ${auth.user.role}`}
         </p>
         <form
           className="inline-form"
@@ -494,31 +551,13 @@ function Profile({ askLogout = false }: { askLogout?: boolean }) {
         </div>
       </section>
 
-      {!auth.recovery && !resetDone && <NewPassword />}
+      <SecuritySection />
 
-      <section className="card-section">
-        <h2>E-Mail-Adresse ändern</h2>
-        <form
-          className="inline-form"
-          onSubmit={(e) => {
-            e.preventDefault();
-            emailForm.run(async () => (await updateEmail(email), 'Bitte bestätige die Änderung über die Links, die wir an die alte und die neue Adresse geschickt haben.'));
-          }}
-        >
-          <label className="field">
-            <span>Neue E-Mail-Adresse</span>
-            <input className="text-field" type="email" autoComplete="email" required value={email} onChange={(e) => setEmail(e.target.value)} />
-          </label>
-          <button type="submit" className="btn btn-secondary" disabled={emailForm.busy}>
-            Ändern
-          </button>
-        </form>
-        <Status error={emailForm.error} ok={emailForm.ok} />
-      </section>
+      {!auth.recovery && <SupportSection />}
 
       <section className="card-section">
         <h2>Deine Daten</h2>
-        <p>Lade alle Daten deines Kontos herunter: Profil, Dokumente mit Verlauf, Ordner, Einstellungen und eigene Handschriften.</p>
+        <p>Lade alle Daten deines Kontos herunter: Kontoangaben, Profil, Dokumente mit Verlauf, Ordner, Einstellungen, eigene Handschriften, Support-Freigaben und das Zugriffsprotokoll.</p>
         <div className="button-row">
           <button
             type="button"
@@ -624,6 +663,125 @@ function Profile({ askLogout = false }: { askLogout?: boolean }) {
   );
 }
 
+const ACTION_TEXT: Record<string, string> = {
+  support_document_opened: 'Support hat ein freigegebenes Dokument geöffnet',
+  support_share_created: 'Support-Freigabe erstellt',
+  support_share_revoked: 'Support-Freigabe widerrufen',
+  account_banned: 'Konto gesperrt',
+  account_unbanned: 'Sperre aufgehoben',
+  role_changed: 'Rolle geändert',
+  sessions_revoked_by_staff: 'Sitzungen durch die Verwaltung beendet',
+  sessions_revoked: 'Andere Geräte abgemeldet',
+  session_revoked: 'Gerät abgemeldet',
+  password_changed: 'Passwort geändert',
+  recovery_code_used: 'Wiederherstellungscode verwendet',
+  recovery_code_created: 'Neuer Wiederherstellungscode',
+  email_added: 'E-Mail-Adresse hinzugefügt',
+  username_changed: 'Benutzername geändert',
+  account_created: 'Konto erstellt',
+};
+
+/** Ein Dokument zeitlich begrenzt für den Support freigeben (widerrufbar, protokolliert). */
+function SupportSection() {
+  const auth = useAuth();
+  const [shares, setShares] = useState<SupportShare[] | null>(null);
+  const [log, setLog] = useState<{ at: string; action: string; by_role: string }[]>([]);
+  const [doc, setDoc] = useState('');
+  const [hours, setHours] = useState(24);
+  const [note, setNote] = useState('');
+  const f = useForm();
+  const reload = () => {
+    mySupportShares().then(setShares, () => setShares([]));
+    myAccessLog().then(setLog, () => setLog([]));
+  };
+  useEffect(reload, []);
+  const uid = auth.user?.id;
+  const docs = allDocs().filter((d) => d.ownerId === uid && !d.deletedAt);
+  const active = (shares ?? []).filter((x) => !x.revoked_at && new Date(x.expires_at) > new Date());
+  const title = (id: string) => docs.find((d) => d.id === id)?.title || 'Dokument';
+  return (
+    <section className="card-section">
+      <h2>Support</h2>
+      <p>
+        Brauchst du Hilfe mit einem Dokument? Gib es gezielt für das Support-Team frei. Ohne Freigabe kann niemand deine Inhalte sehen – auch nicht die Betreiber. Jeder Zugriff wird protokolliert und ist unten
+        sichtbar.
+      </p>
+      <form
+        className="sub-form"
+        onSubmit={(e) => {
+          e.preventDefault();
+          f.run(async () => {
+            await syncNow().catch(() => undefined);
+            await shareWithSupport(doc, hours, note);
+            setNote('');
+            reload();
+            return 'Freigabe erstellt.';
+          });
+        }}
+      >
+        <label className="field">
+          <span>Dokument</span>
+          <select className="text-field" required value={doc} onChange={(e) => setDoc(e.target.value)}>
+            <option value="">Bitte wählen …</option>
+            {docs.map((d) => (
+              <option key={d.id} value={d.id}>
+                {d.title || 'Ohne Titel'}
+              </option>
+            ))}
+          </select>
+        </label>
+        <label className="field">
+          <span>Dauer</span>
+          <select className="text-field" value={hours} onChange={(e) => setHours(Number(e.target.value))}>
+            <option value={1}>1 Stunde</option>
+            <option value={24}>24 Stunden</option>
+            <option value={72}>3 Tage</option>
+            <option value={168}>7 Tage</option>
+          </select>
+        </label>
+        <label className="field">
+          <span>
+            Nachricht an den Support <em>(optional)</em>
+          </span>
+          <input className="text-field" maxLength={500} value={note} onChange={(e) => setNote(e.target.value)} placeholder="Was funktioniert nicht?" />
+        </label>
+        <Status error={f.error} ok={f.ok} />
+        <button type="submit" className="btn btn-secondary" disabled={f.busy || !doc}>
+          Für den Support freigeben
+        </button>
+      </form>
+      {active.length > 0 && (
+        <ul className="session-list">
+          {active.map((x) => (
+            <li key={x.id}>
+              <span>
+                <strong>{title(x.document_id)}</strong>
+                <small className="muted">freigegeben bis {new Date(x.expires_at).toLocaleString('de-DE', { dateStyle: 'medium', timeStyle: 'short' })}</small>
+              </span>
+              <button type="button" className="btn btn-ghost btn-small" onClick={() => f.run(async () => (await revokeSupportShare(x.id), reload(), 'Freigabe widerrufen.'))}>
+                Widerrufen
+              </button>
+            </li>
+          ))}
+        </ul>
+      )}
+      {log.length > 0 && (
+        <details className="access-log">
+          <summary>Zugriffsprotokoll ({log.length})</summary>
+          <ul>
+            {log.map((l, i) => (
+              <li key={i}>
+                {new Date(l.at).toLocaleString('de-DE', { dateStyle: 'medium', timeStyle: 'short' })} – {ACTION_TEXT[l.action] ?? l.action}
+                {l.by_role !== 'user' ? ` (${l.by_role})` : ''}
+              </li>
+            ))}
+          </ul>
+        </details>
+      )}
+    </section>
+  );
+}
+
 export function AccountPage({ tab }: { tab: string }) {
   const auth = useAuth();
   if (auth.status === 'disabled')
@@ -644,11 +802,29 @@ export function AccountPage({ tab }: { tab: string }) {
       </Shell>
     );
   if (auth.status === 'loading') return <div className="page-loading">Konto wird geladen …</div>;
-  if (auth.status === 'signed-in') return <Shell title={auth.displayName ? `Hallo, ${auth.displayName}` : 'Dein Konto'}>{<Profile askLogout={tab === 'abmelden'} />}</Shell>;
+  if (auth.status === 'mfa')
+    return (
+      <AuthLayout title="Zwei-Faktor-Bestätigung" lead="Dein Konto ist zusätzlich geschützt.">
+        <MfaPrompt />
+      </AuthLayout>
+    );
+  if (auth.status === 'signed-in')
+    return (
+      <Shell title={auth.displayName ? `Hallo, ${auth.displayName}` : 'Mein Konto'}>
+        <Profile askLogout={tab === 'abmelden'} />
+        <RecoveryCodeDialog
+          onDone={() => {
+            const file = pendingAvatar;
+            pendingAvatar = null;
+            if (file) void uploadAvatar(file).catch(() => undefined);
+          }}
+        />
+      </Shell>
+    );
   switch (tab) {
     case 'registrieren':
       return (
-        <AuthLayout title="Kostenloses Konto erstellen" lead="Deine Dokumente, Handschriften und Einstellungen auf iPad, Mac und jedem anderen Gerät. Ohne Abo, ohne Werbung.">
+        <AuthLayout title="Kostenloses Konto erstellen" lead="Nur Benutzername und Passwort – eine E-Mail-Adresse ist freiwillig. Deine Dokumente, Handschriften und Einstellungen auf allen Geräten. Ohne Abo, ohne Werbung.">
           <Register />
         </AuthLayout>
       );
@@ -660,7 +836,7 @@ export function AccountPage({ tab }: { tab: string }) {
       );
     default:
       return (
-        <AuthLayout title="Willkommen zurück" lead="Melde dich an, um dort weiterzuschreiben, wo du aufgehört hast.">
+        <AuthLayout title="Willkommen zurück" lead="Melde dich mit Benutzername oder E-Mail-Adresse an, um dort weiterzuschreiben, wo du aufgehört hast.">
           <Login />
         </AuthLayout>
       );

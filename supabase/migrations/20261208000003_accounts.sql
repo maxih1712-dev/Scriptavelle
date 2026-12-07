@@ -208,6 +208,9 @@ as $$
      and (a.banned_until is null or a.banned_until <= now())
      and exists (select 1 from auth.sessions s
                   where s.id = nullif(auth.jwt() ->> 'session_id', '')::uuid and s.user_id = l.auth_user_id)
+     -- wer einen zweiten Faktor eingerichtet hat, muss ihn auch bestätigt haben
+     and (coalesce(auth.jwt() ->> 'aal', 'aal1') = 'aal2'
+          or not exists (select 1 from auth.mfa_factors f where f.user_id = l.auth_user_id and f.status = 'verified'))
 $$;
 revoke all on function public.uid() from public;
 grant execute on function public.uid() to anon, authenticated;
@@ -622,16 +625,21 @@ begin
   if auth.uid() is null then
     return null;
   end if;
+  -- Sitzung beendet (abgemeldet, widerrufen, Gerät entfernt): Client verwirft sie
+  if not exists (select 1 from auth.sessions s where s.id = nullif(auth.jwt() ->> 'session_id', '')::uuid and s.user_id = auth.uid()) then
+    return jsonb_build_object('linked', false, 'revoked', true);
+  end if;
   select * into l from private.auth_links where auth_user_id = auth.uid();
   if not found then
     return jsonb_build_object('linked', false);
   end if;
-  if not exists (select 1 from auth.sessions s where s.id = nullif(auth.jwt() ->> 'session_id', '')::uuid and s.user_id = auth.uid()) then
-    return jsonb_build_object('linked', false, 'revoked', true);
-  end if;
   select * into a from public.accounts where id = l.account_id;
   if a.banned_until is not null and a.banned_until > now() then
     return jsonb_build_object('linked', true, 'banned', true, 'banned_until', a.banned_until, 'ban_reason', a.ban_reason);
+  end if;
+  if coalesce(auth.jwt() ->> 'aal', 'aal1') <> 'aal2'
+     and exists (select 1 from auth.mfa_factors f where f.user_id = auth.uid() and f.status = 'verified') then
+    return jsonb_build_object('linked', true, 'mfa_required', true);
   end if;
   update private.auth_links set last_seen_at = now() where auth_user_id = auth.uid() and last_seen_at < now() - interval '5 minutes';
   update public.accounts set last_seen_at = now() where id = a.id and (last_seen_at is null or last_seen_at < now() - interval '5 minutes');

@@ -82,7 +82,15 @@ export function germanError(e: unknown): string {
   const raw = e && typeof e === 'object' && 'message' in e ? String((e as { message: unknown }).message) : String(e ?? '');
   const code = e && typeof e === 'object' && 'code' in e ? String((e as { code: unknown }).code) : '';
   const m = raw.toLowerCase();
+  // Meldungen aus den Datenbankfunktionen sind bereits deutsch formuliert
+  if (['22023', '23505', 'P0001', '42501', 'P0429'].includes(code) && /[äöüß]|bitte|benutzername|passwort|konto|anmeld|freigabe|zeichen|code/i.test(raw)) return raw;
   if (m.includes('invalid login credentials')) return 'E-Mail-Adresse oder Passwort stimmt nicht.';
+  if (m.includes('database error saving new user')) return 'Das Konto konnte nicht angelegt werden. Vermutlich wurde der Benutzername gerade vergeben – bitte wähle einen anderen.';
+  if (m.includes('anonymous sign-ins are disabled') || code === 'anonymous_provider_disabled')
+    return 'Die Anmeldung mit Benutzername ist auf diesem Server noch nicht freigeschaltet. Melde dich mit deiner E-Mail-Adresse an oder wende dich an den Betreiber.';
+  if (m.includes('captcha')) return 'Bitte bestätige die Sicherheitsprüfung und versuche es erneut.';
+  if (m.includes('invalid totp') || code === 'mfa_verification_failed') return 'Der Code stimmt nicht. Prüfe die Uhrzeit deines Geräts und gib den aktuellen Code ein.';
+  if (code === 'mfa_challenge_expired') return 'Der Bestätigungsschritt ist abgelaufen. Bitte versuche es erneut.';
   if (m.includes('email not confirmed')) return 'Bitte bestätige zuerst deine E-Mail-Adresse über den Link in der Bestätigungsmail.';
   if (m.includes('user already registered') || code === 'user_already_exists') return 'Für diese E-Mail-Adresse gibt es bereits ein Konto.';
   if (m.includes('password should be') || code === 'weak_password') return 'Das Passwort ist zu schwach. Nimm mindestens 8 Zeichen mit Buchstaben und Ziffern.';
