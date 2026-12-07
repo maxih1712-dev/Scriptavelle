@@ -10,11 +10,17 @@ insert into auth.users (id, email, raw_user_meta_data, last_sign_in_at, email_co
   ('00000000-0000-0000-0000-00000000000a', 'a@example.test', '{"display_name":"Anna"}', now(), now()),
   ('00000000-0000-0000-0000-00000000000b', 'b@example.test', '{}', now() - interval '10 days', now()),
   ('00000000-0000-0000-0000-00000000000c', 'c@example.test', '{}', now(), now());
-insert into public.admins (user_id) values ('00000000-0000-0000-0000-00000000000c');
+-- Sitzungen (Sitzungs-ID = Nutzer-ID der Einfachheit halber) und Admin-Rolle
+insert into auth.sessions (id, user_id) select id, id from auth.users;
+update public.accounts set role = 'admin' where id = '00000000-0000-0000-0000-00000000000c';
 
 create or replace function pg_temp.as_user(u text) returns void language plpgsql as $$
 begin
-  perform set_config('request.jwt.claims', json_build_object('sub', u, 'role', 'authenticated')::text, false);
+  perform set_config('request.jwt.claims', json_build_object('sub', u, 'role', 'authenticated', 'session_id', u, 'aal', 'aal1')::text, false);
+end $$;
+create or replace function pg_temp.as_staff(u text) returns void language plpgsql as $$
+begin
+  perform set_config('request.jwt.claims', json_build_object('sub', u, 'role', 'authenticated', 'session_id', u, 'aal', 'aal2')::text, false);
 end $$;
 create or replace function pg_temp.check(ok boolean, what text) returns void language plpgsql as $$
 begin
@@ -107,7 +113,7 @@ do $$ begin
 exception when insufficient_privilege then raise notice 'ok – Schalter nicht direkt änderbar';
 end $$;
 do $$ begin
-  insert into public.admins values ('00000000-0000-0000-0000-00000000000a');
+  update public.accounts set role = 'owner' where id = '00000000-0000-0000-0000-00000000000a';
   raise exception 'TEST FEHLGESCHLAGEN: Selbsternennung zum Admin';
 exception when insufficient_privilege then raise notice 'ok – Selbsternennung verhindert';
 end $$;
@@ -155,7 +161,9 @@ end $$;
 reset role;
 set role authenticated;
 select pg_temp.as_user('00000000-0000-0000-0000-00000000000c');
-select pg_temp.check(public.is_admin(), 'C ist Admin');
+select pg_temp.check(not public.is_admin(), 'Admin ohne 2FA (aal1) hat keine Verwaltungsrechte');
+select pg_temp.as_staff('00000000-0000-0000-0000-00000000000c');
+select pg_temp.check(public.is_admin(), 'C ist Admin (mit 2FA)');
 select pg_temp.check((public.admin_stats() ->> 'users_total')::int = 3, 'Admin sieht Nutzerzahl');
 select pg_temp.check((public.admin_stats() ->> 'active_7d')::int = 2, 'Admin sieht aktive Nutzer');
 select pg_temp.check((public.admin_stats() ->> 'documents_total')::int = 2, 'Admin sieht Dokumentanzahl');

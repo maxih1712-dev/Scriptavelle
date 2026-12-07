@@ -14,8 +14,35 @@ create table if not exists auth.users (
   raw_user_meta_data jsonb default '{}'::jsonb,
   created_at timestamptz default now(),
   last_sign_in_at timestamptz,
-  email_confirmed_at timestamptz
+  email_confirmed_at timestamptz,
+  encrypted_password text,
+  updated_at timestamptz default now(),
+  is_anonymous boolean not null default false
 );
+-- Sitzungen (GoTrue legt je Anmeldung eine Zeile an; das Zugriffstoken trägt session_id)
+create table if not exists auth.sessions (
+  id uuid primary key,
+  user_id uuid not null references auth.users (id) on delete cascade,
+  created_at timestamptz default now(),
+  updated_at timestamptz default now(),
+  aal text default 'aal1',
+  user_agent text
+);
+-- Zweiter Faktor (TOTP)
+create table if not exists auth.mfa_factors (
+  id uuid primary key,
+  user_id uuid not null references auth.users (id) on delete cascade,
+  friendly_name text,
+  factor_type text not null default 'totp',
+  status text not null default 'unverified',
+  secret text,
+  created_at timestamptz default now(),
+  updated_at timestamptz default now()
+);
+create or replace function auth.jwt() returns jsonb language sql stable as $$
+  select coalesce(nullif(current_setting('request.jwt.claims', true), ''), '{}')::jsonb
+$$;
+grant execute on function auth.jwt() to anon, authenticated;
 create or replace function auth.uid() returns uuid language sql stable as $$
   select nullif(nullif(current_setting('request.jwt.claims', true), '')::jsonb ->> 'sub', '')::uuid
 $$;
