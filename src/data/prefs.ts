@@ -33,6 +33,9 @@ export interface FontTweak {
 export type IntroMode = 'auto' | 'full' | 'short' | 'first' | 'off';
 export const INTRO_MODES: IntroMode[] = ['auto', 'full', 'short', 'first', 'off'];
 
+export type PreviewMode = 'standard' | 'document' | 'alphabet' | 'math' | 'custom';
+export const PREVIEW_MODES: PreviewMode[] = ['standard', 'document', 'alphabet', 'math', 'custom'];
+
 export interface Prefs {
   favoriteFonts: string[];
   recentFonts: string[];
@@ -40,6 +43,8 @@ export interface Prefs {
   paperTemplates: PaperTemplate[];
   fontTweaks: Record<string, FontTweak>;
   previewText: string;
+  /** Welcher Text in den Schriftproben steht. */
+  previewMode: PreviewMode;
   theme: ThemePref;
   /** Eröffnungsanimation: automatisch, vollständig/kurz (je einmal pro Sitzung), nur beim ersten Besuch, aus. */
   introMode: IntroMode;
@@ -60,6 +65,7 @@ export const DEFAULT_PREFS: Prefs = {
   paperTemplates: [],
   fontTweaks: {},
   previewText: '',
+  previewMode: 'standard',
   theme: 'system',
   introMode: 'auto',
   introV: 2,
@@ -114,6 +120,7 @@ export function sanitizePrefs(v: unknown): Prefs {
     paperTemplates: list<PaperTemplate>(o.paperTemplates, 50),
     fontTweaks: tweaks,
     previewText: typeof o.previewText === 'string' ? o.previewText.slice(0, 120) : '',
+    previewMode: PREVIEW_MODES.includes(o.previewMode as PreviewMode) ? (o.previewMode as PreviewMode) : o.previewText ? 'custom' : 'standard',
     theme: o.theme === 'light' || o.theme === 'dark' ? o.theme : 'system',
     introMode: introModeOf(o),
     introV: 2,
@@ -158,6 +165,19 @@ export function usePrefs(): Prefs {
 
 export function toggleFavoriteFont(id: string) {
   setPrefs((p) => ({ favoriteFonts: p.favoriteFonts.includes(id) ? p.favoriteFonts.filter((x) => x !== id) : [id, ...p.favoriteFonts] }));
+}
+
+/** Favoriten umsortieren (Reihenfolge wird synchronisiert). */
+export function moveFavoriteFont(id: string, delta: number) {
+  setPrefs((p) => {
+    const list = [...p.favoriteFonts];
+    const i = list.indexOf(id);
+    const j = Math.max(0, Math.min(list.length - 1, i + delta));
+    if (i < 0 || i === j) return {};
+    list.splice(i, 1);
+    list.splice(j, 0, id);
+    return { favoriteFonts: list };
+  });
 }
 
 export function noteFontUsed(id: string) {

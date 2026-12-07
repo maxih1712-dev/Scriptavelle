@@ -3,11 +3,10 @@ import { ExportDialog, GoodnotesSheet } from '../components/ExportDialogs';
 import { HandwritingCreator } from '../components/HandwritingCreator';
 import { TemplateWizard } from '../components/TemplateWizard';
 import { drawTemplatePage } from '../handwriting/template';
-import { FontPicker } from '../components/FontPicker';
-import { Dialog } from '../components/ui';
+import { FontBrowser, type FontBrowserLayout } from '../components/FontBrowser';
 import { DetectedList, FormulaDialog, insertAtCursor, mathAt, MathToolbar, SystemDialog } from '../components/MathTools';
 import { Preview, type Selection } from '../components/Preview';
-import { SettingsPanel } from '../components/SettingsPanel';
+import { fontSelectPatch, SettingsPanel } from '../components/SettingsPanel';
 import type { GlyphFont } from '../engine/hb';
 import { layoutDocument } from '../engine/layout';
 import { normalizeText } from '../engine/parse';
@@ -40,10 +39,25 @@ type Modal =
   | { kind: 'formula'; tex: string; display: boolean; range: [number, number] | null }
   | { kind: 'system' }
   | { kind: 'creator'; editId?: string }
-  | { kind: 'library' }
   | { kind: 'template' }
   | { kind: 'versions' }
   | null;
+
+/** Querformat mit genug Breite → Seitenleiste, sonst Bottom Sheet. */
+function useFontLayout(): FontBrowserLayout {
+  const get = (): FontBrowserLayout => (window.innerWidth >= 900 && window.innerWidth > window.innerHeight ? 'side' : 'sheet');
+  const [l, setL] = useState<FontBrowserLayout>(get);
+  useEffect(() => {
+    const on = () => setL(get());
+    window.addEventListener('resize', on);
+    window.addEventListener('orientationchange', on);
+    return () => {
+      window.removeEventListener('resize', on);
+      window.removeEventListener('orientationchange', on);
+    };
+  }, []);
+  return l;
+}
 
 function useMode(): Mode {
   const get = (): Mode => (window.innerWidth >= 1280 ? 'wide' : window.innerWidth >= 900 ? 'medium' : 'narrow');
@@ -104,6 +118,12 @@ export function Editor({ doc }: { doc: DocRecord }) {
   const [editingTitle, setEditingTitle] = useState(false);
   const [sideTab, setSideTab] = useState<'text' | 'style'>('text');
   const [drawerOpen, setDrawerOpen] = useState(false);
+  const fontLayout = useFontLayout();
+  const [fontOpen, setFontOpen] = useState(() => sessionStorage.getItem('scriptavelle.fontOpen') === '1');
+  const [fontInset, setFontInset] = useState(0);
+  useEffect(() => {
+    sessionStorage.setItem('scriptavelle.fontOpen', fontOpen ? '1' : '0');
+  }, [fontOpen]);
   const [zoom, setZoom] = useState<'width' | 'page'>('width');
   const [fonts, setFonts] = useState<FontEntry[]>(builtinEntries());
   const [main, setMain] = useState<{ font: GlyphFont; id: string; weight: number } | null>(null);
@@ -441,7 +461,9 @@ export function Editor({ doc }: { doc: DocRecord }) {
 
   const pageCount = layout?.pages.length ?? 0;
   const showText = mode === 'narrow' ? view === 'text' : mode === 'wide' || sideTab === 'text' || focusMode;
-  const leftOpen = mode !== 'narrow' && (panels.text || focusMode);
+  // mittlere Breite: Textbereich weicht der Schrift-Seitenleiste, damit die Vorschau groß bleibt
+  const fontSideMedium = mode === 'medium' && fontOpen && fontLayout === 'side' && !focusMode && !selecting;
+  const leftOpen = mode !== 'narrow' && (panels.text || focusMode) && !fontSideMedium;
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if (e.key === 'Escape' && focusMode && !modal) setFocusMode(false);
@@ -454,21 +476,25 @@ export function Editor({ doc }: { doc: DocRecord }) {
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
   }, [focusMode, modal]);
-  const rightOpen = mode === 'wide' && panels.style && !focusMode;
+  const fontVisible = fontOpen && !focusMode && !selecting && (fontLayout === 'side' || mode !== 'narrow' || view === 'preview');
+  const rightOpen = mode === 'wide' && panels.style && !focusMode && !(fontVisible && fontLayout === 'side');
+  const openFonts = () => {
+    setDrawerOpen(false);
+    if (mode === 'narrow') setView('preview');
+    setFontOpen(true);
+  };
   const showPreview = mode !== 'narrow' || view === 'preview';
   const showSideSettings = mode === 'wide' || (mode === 'medium' && sideTab === 'style');
   const drawerVisible = mode === 'narrow' && view === 'preview' && drawerOpen && !selecting;
   const detected = layout?.detected ?? [];
 
+  const closeFonts = useCallback(() => setFontOpen(false), []);
   const settingsPanel = (
     <SettingsPanel
       settings={settings}
       fonts={fonts}
       onChange={patchSettings}
-      onFontsChanged={refreshFonts}
-      onCreateHandwriting={(editId) => setModal({ kind: 'creator', editId })}
-      onOpenLibrary={() => setModal({ kind: 'library' })}
-      onScanTemplate={() => setModal({ kind: 'template' })}
+      onOpenFonts={openFonts}
       detectedCount={detected.length}
     />
   );
@@ -619,6 +645,19 @@ export function Editor({ doc }: { doc: DocRecord }) {
           </button>
         )}
         <SyncBadge compact={mode === 'narrow'} local={localSave} saveState={saved} />
+        <button
+          type="button"
+          className={`btn btn-secondary font-btn${fontVisible ? ' active' : ''}`}
+          onClick={() => (fontVisible ? setFontOpen(false) : openFonts())}
+          aria-pressed={fontVisible}
+          aria-label={`Schrift wählen – aktuell ${fonts.find((f) => f.id === settings.fontId)?.name ?? ''}`}
+          title="Schrift wählen"
+        >
+          <span className="font-btn-icon" aria-hidden>
+            Ab
+          </span>
+          <span className="font-btn-name">{fonts.find((f) => f.id === settings.fontId)?.name ?? 'Schrift'}</span>
+        </button>
         {mode === 'narrow' && (
           <button
             type="button"
@@ -637,7 +676,7 @@ export function Editor({ doc }: { doc: DocRecord }) {
             {zoom === 'width' ? 'Ganze Seite' : 'Seitenbreite'}
           </button>
         )}
-        <button type="button" className="btn btn-secondary btn-goodnotes" onClick={() => setModal({ kind: 'goodnotes' })} disabled={!layout} title="In Goodnotes öffnen">
+        <button type="button" className="btn btn-secondary btn-goodnotes" onClick={() => setModal({ kind: 'goodnotes' })} disabled={!layout} title="In Goodnotes öffnen" aria-label="In Goodnotes öffnen">
           <svg width="18" height="18" viewBox="0 0 24 24" aria-hidden>
             <path d="M12 15V3m0 0L7.5 7.5M12 3l4.5 4.5M5 12v7a2 2 0 002 2h10a2 2 0 002-2v-7" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" />
           </svg>
@@ -682,7 +721,7 @@ export function Editor({ doc }: { doc: DocRecord }) {
             visible={showPreview}
             restoreKey={`${mode}|${view}`}
             zoom={mode === 'narrow' ? 'width' : zoom}
-            bottomInset={drawerVisible ? Math.round(window.innerHeight * 0.48) : 0}
+            bottomInset={drawerVisible ? Math.round(window.innerHeight * 0.48) : fontVisible && fontLayout === 'sheet' ? fontInset : 0}
             busy={busy}
             selecting={!!selecting}
             selection={selection}
@@ -703,6 +742,20 @@ export function Editor({ doc }: { doc: DocRecord }) {
         </section>
 
         {rightOpen && <aside className="side side-right">{settingsPanel}</aside>}
+        {fontVisible && (
+          <FontBrowser
+            layout={fontLayout}
+            fonts={fonts}
+            settings={settings}
+            docText={text}
+            onSelect={(id) => patchSettings(fontSelectPatch(settings, id))}
+            onClose={closeFonts}
+            onFontsChanged={refreshFonts}
+            onCreateHandwriting={(editId) => setModal({ kind: 'creator', editId })}
+            onScanTemplate={() => setModal({ kind: 'template' })}
+            onInset={setFontInset}
+          />
+        )}
       </main>
 
       {modal?.kind === 'export' && (
@@ -742,19 +795,6 @@ export function Editor({ doc }: { doc: DocRecord }) {
       )}
       {modal?.kind === 'system' && (
         <SystemDialog settings={settings} fonts={previewFonts} onClose={() => setModal(null)} onInsert={(tex) => insertFormula(tex, true, null)} />
-      )}
-      {modal?.kind === 'library' && (
-        <Dialog title="Handschriftenbibliothek" wide className="library-dialog" onClose={() => setModal(null)}>
-          <FontPicker
-            large
-            fonts={fonts}
-            settings={settings}
-            onSelect={(id) => patchSettings({ fontId: id })}
-            onFontsChanged={refreshFonts}
-            onCreateHandwriting={(editId) => setModal({ kind: 'creator', editId })}
-            onScanTemplate={() => setModal({ kind: 'template' })}
-          />
-        </Dialog>
       )}
       {modal?.kind === 'template' && (
         <TemplateWizard

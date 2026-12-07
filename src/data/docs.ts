@@ -8,7 +8,8 @@ import { useSyncExternalStore } from 'react';
 import { migrateSettings } from '../engine/settings';
 import type { Settings } from '../engine/types';
 import { DOCS, FOLDERS, tx } from '../storage';
-import { newId } from './prefs';
+import { BUILTIN_FONTS } from '../fonts/registry';
+import { getPrefs, newId } from './prefs';
 
 export interface DocRecord {
   id: string;
@@ -289,6 +290,9 @@ export async function createDoc(init: Partial<DocRecord> = {}): Promise<DocRecor
   await initDocs();
   const now = Date.now();
   const settings = migrateSettings((init.settings ?? {}) as unknown as Record<string, unknown>);
+  // neue Dokumente starten mit der zuletzt verwendeten (mitgelieferten) Schrift
+  const last = getPrefs().recentFonts[0];
+  if (!init.settings?.fontId && last && BUILTIN_FONTS.some((f) => f.id === last && !f.hidden)) settings.fontId = last;
   if (!init.settings?.seed) settings.seed = 1 + Math.floor(Math.random() * 99998);
   const d = sanitizeDoc({
     ...init,

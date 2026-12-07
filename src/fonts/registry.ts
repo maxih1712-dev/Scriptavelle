@@ -37,6 +37,43 @@ export const FONT_CATEGORIES: { tag: FontTag; label: string }[] = [
   { tag: 'bleistift', label: 'Bleistift' },
 ];
 
+/** Kategorien der Schriftauswahl (aus den Merkmalen abgeleitet). */
+export interface PickerCategory {
+  id: string;
+  label: string;
+  test: (f: { tags: readonly FontTag[]; custom?: boolean; drawn?: boolean }) => boolean;
+  /** Weitere Kategorien stehen hinter den Hauptkategorien. */
+  more?: boolean;
+}
+const tag = (t: FontTag) => (f: { tags: readonly FontTag[] }) => f.tags.includes(t);
+export const PICKER_CATEGORIES: PickerCategory[] = [
+  { id: 'natuerlich', label: 'Natürlich', test: (f) => !!f.drawn || ((f.tags.includes('ipad') || f.tags.includes('kuli') || f.tags.includes('pencil') || f.tags.includes('schnell')) && !f.tags.includes('kreativ')) },
+  { id: 'ipad', label: 'iPad-Handschrift', test: tag('ipad') },
+  { id: 'pencil', label: 'Apple-Pencil-Stil', test: (f) => !!f.drawn || f.tags.includes('pencil') },
+  { id: 'schueler', label: 'Schülerhandschrift', test: (f) => (f.tags.includes('ordentlich') || f.tags.includes('kuli') || f.tags.includes('bleistift')) && !f.tags.includes('kreativ') && !f.tags.includes('technisch') },
+  { id: 'schnell', label: 'Schnelle Mitschrift', test: tag('schnell') },
+  { id: 'ordentlich', label: 'Ordentlich', test: tag('ordentlich') },
+  { id: 'unordentlich', label: 'Unordentlich', test: tag('unregelmaessig') },
+  { id: 'schreibschrift', label: 'Schreibschrift', test: tag('verbunden') },
+  { id: 'druckschrift', label: 'Druckschrift', test: tag('druck') },
+  { id: 'klein', label: 'Klein und eng', test: tag('klein') },
+  { id: 'gross', label: 'Groß und locker', test: tag('gross') },
+  { id: 'mathe', label: 'Mathematik', test: tag('mathe') },
+  { id: 'fueller', label: 'Füller', test: tag('fueller'), more: true },
+  { id: 'kuli', label: 'Kugelschreiber', test: tag('kuli'), more: true },
+  { id: 'bleistift', label: 'Bleistift', test: tag('bleistift'), more: true },
+  { id: 'kreativ', label: 'Kreativ', test: tag('kreativ'), more: true },
+  { id: 'technisch', label: 'Technisch', test: tag('technisch'), more: true },
+  { id: 'minimal', label: 'Minimalistisch', test: tag('minimal'), more: true },
+  { id: 'eigene', label: 'Eigene', test: (f) => !!f.custom, more: true },
+];
+
+/** Texte für die Schriftproben. */
+export const PREVIEW_SAMPLES = {
+  alphabet: 'ABCDEFG abcdefg ÄÖÜ äöü ß',
+  math: '0123456789 x² + y² = z² ± ≤ ≥ π',
+} as const;
+
 export interface BuiltinFont {
   id: string;
   name: string;

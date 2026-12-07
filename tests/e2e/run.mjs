@@ -35,6 +35,7 @@ for (let i = 0; i < 60; i++) {
 
 let failed = 0;
 const results = [];
+let currentPage = null;
 async function check(name, fn) {
   const t = Date.now();
   try {
@@ -42,7 +43,9 @@ async function check(name, fn) {
     results.push(`  ✓ ${name} (${Date.now() - t} ms)`);
   } catch (e) {
     failed++;
-    results.push(`  ✗ ${name}\n      ${String(e.message ?? e).split('\n')[0]}`);
+    const at = String(e.stack ?? '').match(/run\.mjs:(\d+)/)?.[1];
+    results.push(`  ✗ ${name}\n      ${String(e.message ?? e).split('\n')[0]}${at ? ` (Zeile ${at})` : ''}`);
+    if (process.env.E2E_SHOTS && currentPage) await currentPage.screenshot({ path: `${process.env.E2E_SHOTS}/fail-${failed}.png` }).catch(() => {});
   }
 }
 const assert = (ok, msg) => {
@@ -55,6 +58,7 @@ async function suite(label, browserType, ctxOpts) {
   const browser = await browserType.launch();
   const ctx = await browser.newContext({ ...ctxOpts, acceptDownloads: true });
   const page = await ctx.newPage();
+  currentPage = page;
   const errors = [];
   page.on('pageerror', (e) => {
     // WebKit meldet beim Seitenwechsel abgebrochene Fetches als „access control checks“ – kein App-Fehler
@@ -107,6 +111,49 @@ async function suite(label, browserType, ctxOpts) {
       const head = readFileSync(path).subarray(0, 5).toString();
       assert(head === '%PDF-', `Kein PDF (${head})`);
       assert(dl.suggestedFilename().endsWith('.pdf'), 'Dateiname ohne .pdf');
+    });
+  }
+
+  if (editorText) {
+    await check('Schriftauswahl: Kategorie, Auswahl bleibt offen, Favorit, Wiederherstellen', async () => {
+      const fontBtn = page.locator('.topbar .font-btn');
+      if (await fontBtn.isVisible()) await fontBtn.click();
+      else {
+        await page.getByRole('button', { name: /^Aa/ }).click();
+        await page.getByRole('button', { name: /Alle Schriften durchsuchen/ }).click();
+      }
+      const fb = page.getByRole('dialog', { name: 'Schrift wählen' });
+      await fb.waitFor({ timeout: 5000 });
+      const vp = page.viewportSize();
+      const expectSide = vp.width >= 900 && vp.width > vp.height;
+      assert((await fb.getAttribute('class')).includes(expectSide ? 'fb-side' : 'fb-sheet'), `falsches Layout für ${vp.width}×${vp.height}`);
+      await fb.getByRole('button', { name: /^Mathematik/ }).click();
+      const cards = fb.locator('.fb-card-main[aria-pressed="false"]');
+      await cards.first().waitFor({ timeout: 5000 });
+      const id = await cards.first().getAttribute('data-font');
+      await cards.first().click();
+      await fb.locator(`.fb-card-main[data-font="${id}"][aria-pressed="true"]`).waitFor({ timeout: 3000 });
+      assert(await fb.isVisible(), 'Schriftauswahl schließt nach Auswahl');
+      const heart = fb.getByRole('button', { name: /zu Favoriten hinzufügen/ }).first();
+      await heart.click();
+      await fb.getByRole('button', { name: /^Favoriten\s*1/ }).waitFor({ timeout: 3000 });
+      await fb.getByRole('button', { name: /^Fertig$/ }).click();
+      await fb.waitFor({ state: 'detached', timeout: 3000 });
+      await page.locator('.sync-badge[data-save="saved"]').waitFor({ timeout: 8000 });
+      await page.reload();
+      await page.locator('#text').waitFor({ state: 'attached' }); // Smartphone: Ansicht „Vorschau“ bleibt nach dem Neuladen erhalten
+      // Nach dem Neuladen ist die Schriftauswahl wieder offen (Sitzung) oder lässt sich öffnen; die gewählte Schrift ist markiert
+      if (!(await fb.isVisible())) {
+        if (await fontBtn.isVisible()) await fontBtn.click();
+        else {
+          await page.getByRole('button', { name: /^Aa/ }).click();
+          await page.getByRole('button', { name: /Alle Schriften durchsuchen/ }).click();
+        }
+      }
+      await fb.getByRole('button', { name: /^Alle\s*\d/ }).click();
+      await fb.locator(`.fb-card-main[data-font="${id}"][aria-pressed="true"]`).waitFor({ timeout: 5000 });
+      await fb.getByRole('button', { name: /^Fertig$/ }).click();
+      await fb.waitFor({ state: 'detached', timeout: 3000 });
     });
   }
 

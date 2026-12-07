@@ -5,17 +5,15 @@ import { useState } from 'react';
 import type { MarginKind, PageNumberPos, PatternKind, Settings } from '../engine/types';
 import type { FontEntry } from '../fonts/manager';
 import { BUILTIN_FONTS } from '../fonts/registry';
-import { FontPicker } from './FontPicker';
+import { FontSummary } from './FontSummary';
 import { ColorField, Section, Segmented, Slider, Toggle } from './ui';
 
 interface Props {
   settings: Settings;
   fonts: FontEntry[];
   onChange: (patch: Partial<Settings>) => void;
-  onFontsChanged: (selectId?: string) => void;
-  onCreateHandwriting: (editId?: string) => void;
-  onOpenLibrary?: () => void;
-  onScanTemplate?: () => void;
+  /** Schriftauswahl (Bottom Sheet / Seitenleiste) öffnen. */
+  onOpenFonts: () => void;
   detectedCount: number;
 }
 
@@ -46,7 +44,14 @@ function PaperThumb({ id }: { id: string }) {
   );
 }
 
-export function SettingsPanel({ settings: s, fonts, onChange, onFontsChanged, onCreateHandwriting, onOpenLibrary, onScanTemplate, detectedCount }: Props) {
+/** Schriftwechsel: Bleistift-Schriften bringen den passenden Stift mit. */
+export function fontSelectPatch(s: Settings, fontId: string): Partial<Settings> {
+  const pen = BUILTIN_FONTS.find((f) => f.id === fontId)?.pen;
+  if (pen === 'bleistift' && s.pen !== 'bleistift') return { fontId, pen: 'bleistift', inkColor: PENS.find((p) => p.id === 'bleistift')!.color };
+  return { fontId };
+}
+
+export function SettingsPanel({ settings: s, fonts, onChange, onOpenFonts, detectedCount }: Props) {
   const prefs = usePrefs();
   const [presetName, setPresetName] = useState('');
   const [paperName, setPaperName] = useState('');
@@ -58,20 +63,7 @@ export function SettingsPanel({ settings: s, fonts, onChange, onFontsChanged, on
   return (
     <div className="settings">
       <Section title="Handschrift" open id="sec-font">
-        <FontPicker
-          fonts={fonts}
-          settings={s}
-          onSelect={(fontId) => {
-            const pen = BUILTIN_FONTS.find((f) => f.id === fontId)?.pen;
-            // Bleistift-Schriften bringen den passenden Stift mit
-            if (pen === 'bleistift' && s.pen !== 'bleistift') onChange({ fontId, pen: 'bleistift', inkColor: PENS.find((p) => p.id === 'bleistift')!.color });
-            else onChange({ fontId });
-          }}
-          onFontsChanged={onFontsChanged}
-          onCreateHandwriting={onCreateHandwriting}
-          onOpenLibrary={onOpenLibrary}
-          onScanTemplate={onScanTemplate}
-        />
+        <FontSummary fonts={fonts} settings={s} onOpen={onOpenFonts} onSelect={(fontId) => onChange(fontSelectPatch(s, fontId))} />
       </Section>
 
       <Section title="Handschrift anpassen" open id="sec-hand">
