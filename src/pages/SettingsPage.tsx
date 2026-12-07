@@ -3,7 +3,7 @@ import { BRAND } from '../branding/brand';
 import { BrandLogo } from '../components/Brand';
 import { Dialog, Segmented, Toggle } from '../components/ui';
 import { clearLocalLibrary, exportLibrary } from '../data/docs';
-import { DEFAULT_PREFS, getPrefs, setPrefs, usePrefs, type ThemePref } from '../data/prefs';
+import { DEFAULT_PREFS, getPrefs, setPrefs, usePrefs, type IntroMode, type ThemePref } from '../data/prefs';
 import { downloadFile } from '../export/deliver';
 import { navigate, routes } from '../router';
 import { useAuth } from '../backend/auth';
@@ -12,6 +12,7 @@ import { germanError } from '../backend/client';
 import { sendFeedback } from '../backend/errors';
 import { useRemoteConfig } from '../backend/remoteConfig';
 import { forgetCursor, syncNow } from '../backend/sync';
+import { replayIntro } from '../intro/introControl';
 
 export function SettingsPage() {
   const prefs = usePrefs();
@@ -52,8 +53,34 @@ export function SettingsPage() {
               { value: 'dark', label: 'Dunkel' },
             ]}
           />
-          <Toggle label="Eröffnungsanimation zeigen" hint="Einmal pro Sitzung, kann jederzeit übersprungen werden" checked={prefs.intro} onChange={(intro) => setPrefs({ intro })} />
-          <Toggle label="Ton zur Eröffnungsanimation" hint="Standardmäßig aus" checked={prefs.introSound} onChange={(introSound) => setPrefs({ introSound })} />
+          <Segmented<IntroMode>
+            label="Startanimation"
+            className="intro-mode"
+            value={prefs.introMode}
+            onChange={(introMode) => setPrefs({ introMode })}
+            options={[
+              { value: 'full', label: 'Vollständig', title: 'Vollständige Startanimation (einmal pro Sitzung)' },
+              { value: 'short', label: 'Kurz', title: 'Kurze Startanimation (einmal pro Sitzung)' },
+              { value: 'first', label: 'Erster Besuch', title: 'Nur beim ersten Besuch auf diesem Gerät' },
+              { value: 'off', label: 'Aus', title: 'Animation deaktivieren' },
+            ]}
+          />
+          <p className="hint">
+            {
+              {
+                full: 'Vollständige Startanimation, einmal pro Sitzung. Jederzeit mit „Überspringen“ oder Esc abbrechbar.',
+                short: 'Kurze Startanimation (rund 6 Sekunden), einmal pro Sitzung.',
+                first: 'Die Startanimation läuft nur beim allerersten Besuch auf diesem Gerät.',
+                off: 'Keine Startanimation.',
+              }[prefs.introMode]
+            }
+          </p>
+          <div className="button-row">
+            <button type="button" className="btn" onClick={() => replayIntro(prefs.introMode === 'short' ? 'short' : 'full')}>
+              Intro erneut abspielen
+            </button>
+          </div>
+          <Toggle label="Ton zur Startanimation" hint="Standardmäßig aus" checked={prefs.introSound} onChange={(introSound) => setPrefs({ introSound })} />
         </section>
         <section className="card-section">
           <h2>Datenschutz</h2>

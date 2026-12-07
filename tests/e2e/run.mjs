@@ -64,12 +64,12 @@ async function suite(label, browserType, ctxOpts) {
 
   await check('Eröffnungsanimation erscheint und lässt sich überspringen', async () => {
     await page.goto(BASE + '#/');
-    await page.locator('.studio-intro').waitFor({ timeout: 5000 });
+    await page.locator('.cine-intro').waitFor({ timeout: 5000 });
     await page.getByRole('button', { name: 'Überspringen' }).click();
-    await page.locator('.studio-intro').waitFor({ state: 'detached', timeout: 3000 });
+    await page.locator('.cine-intro').waitFor({ state: 'detached', timeout: 3000 });
     await page.reload();
     await page.waitForTimeout(400);
-    assert((await page.locator('.studio-intro').count()) === 0, 'Intro erscheint in derselben Sitzung erneut');
+    assert((await page.locator('.cine-intro').count()) === 0, 'Intro erscheint in derselben Sitzung erneut');
   });
 
   await check('Landingpage zeigt echte Handschrift-Vorschau', async () => {

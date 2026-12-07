@@ -151,7 +151,10 @@ describe('Einstellungen', () => {
     expect(p.theme).toBe('system');
     expect(p.favoriteFonts).toEqual(['a']);
     expect(p.errorReports).toBe(false);
-    expect(p.intro).toBe(true);
+    expect(p.introMode).toBe('full');
+    expect(sanitizePrefs({ intro: false }).introMode).toBe('off');
+    expect(sanitizePrefs({ introMode: 'first' }).introMode).toBe('first');
+    expect(sanitizePrefs({ introMode: 'laut' }).introMode).toBe('full');
     expect(p.fontTweaks.x).toEqual({ size: 160, wordSpacing: 50 });
     expect(sanitizePrefs(null)).toEqual({ ...DEFAULT_PREFS, updatedAt: 0 });
   });

@@ -38,7 +38,7 @@ Die E2E-Tests brauchen Playwright (`npm i -D playwright && npx playwright instal
 | [PROJECT_STATUS.md](PROJECT_STATUS.md) | Erledigt / offen, Entscheidungen, bekannte Probleme, Testergebnisse, nächste Schritte |
 | `.env.example` | alle Umgebungsvariablen (nur öffentliche Werte) |
 | `supabase/migrations/` | Datenbankschema, RLS-Regeln, RPC-Funktionen |
-| `src/branding/` | Marke (Name, Slogans, Farben), Logo, Eröffnungsanimation |
+| `src/branding/` | Marke (Name, Slogans, Farben), Logo |
 
 ## Projektstruktur
 
@@ -54,7 +54,7 @@ src/
   data/        lokale Bibliothek (IndexedDB), Einstellungen, Vorlagen
   backend/     Supabase: Auth, Sync, Fernkonfiguration, Fehlerberichte (optional, lazy geladen)
   pages/       Landingpage, Bibliothek, Editor, Konto, Einstellungen, Admin, Rechtsseiten
-  intro/       Eröffnungsanimation (wiederverwendbar für MHL-Produkte)
+  intro/       Eröffnungsanimation (GSAP-Zeitleiste, vektorisiertes Schullogo, Physik)
   pwa/         Service Worker (Vorlage) und Installationslogik
 supabase/      Migrationen und Datenbanktests
 tests/         Unit-, Sync- und E2E-Tests
@@ -164,4 +164,4 @@ Lizenztexte liegen in `public/fonts/licenses/` und sind in der App unter „Lize
 
 ## Marke
 
-„Scriptavelle“ und „MHL Interactive“ sind in `src/branding/brand.ts` zentral konfiguriert. Das Wappen in der Eröffnungsanimation („Gymnasium zum Tintenfass“) ist **fiktiv**. Ein echtes Schullogo darf nur mit schriftlicher Erlaubnis der Schule verwendet werden (`src/branding/intro.ts` → `crest: { kind: 'image', src: … }`).
+„Scriptavelle“ und „MHL Interactive“ sind in `src/branding/brand.ts` zentral konfiguriert. Die Eröffnungsanimation verwendet das **echte Logo des Martin-von-Cochem-Gymnasiums** (vektorisiert in `src/intro/introArt.ts`). Die Rechte am Logo liegen bei der Schule: Vor einer öffentlichen Bewerbung von Scriptavelle sollte ihre Zustimmung eingeholt werden.

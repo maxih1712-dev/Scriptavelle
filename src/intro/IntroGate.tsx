@@ -1,54 +1,76 @@
-// Zeigt die Eröffnungsanimation höchstens einmal pro Sitzung, nur wenn sie in
-// den Einstellungen aktiv ist und nicht auf technischen Seiten (Anmelde-Rückkehr).
+// Zeigt die Eröffnungsanimation. Ob sie läuft, entscheidet public/boot.js schon vor dem
+// ersten Bild (Attribut data-intro am <html>, deckt die Seite schwarz ab). Die Animation
+// selbst wird erst bei Bedarf geladen; schlägt das fehl, wird die Seite sofort freigegeben.
 
-import { useState } from 'react';
-import { MHL_INTRO } from '../branding/intro';
-import { BRAND } from '../branding/brand';
-import { BrandMark } from '../components/Brand';
+import { Component, lazy, Suspense, useEffect, useRef, useState, type ReactNode } from 'react';
 import { getPrefs } from '../data/prefs';
-import { initialAuthHash } from '../router';
-import { StudioIntro } from './StudioIntro';
+import { INTRO_REPLAY_EVENT } from './introControl';
+import type { IntroPlayMode } from './CineIntro';
 
-const KEY = 'scriptavelle.intro.shown';
+const CineIntro = lazy(() => import('./CineIntro'));
 
-function shouldShow(): boolean {
-  try {
-    if (sessionStorage.getItem(KEY)) return false;
-  } catch {
-    return false;
+function initialMode(): IntroPlayMode | null {
+  const v = typeof document !== 'undefined' ? document.documentElement.getAttribute('data-intro') : null;
+  return v === 'full' || v === 'short' ? v : null;
+}
+
+class IntroBoundary extends Component<{ onError: () => void; children: ReactNode }, { failed: boolean }> {
+  state = { failed: false };
+  static getDerivedStateFromError() {
+    return { failed: true };
   }
-  if (!getPrefs().intro) return false;
-  if (initialAuthHash || location.hash.startsWith('#/auth')) return false;
-  if (new URLSearchParams(location.search).has('nointro')) return false;
-  return true;
+  componentDidCatch() {
+    this.props.onError();
+  }
+  render() {
+    return this.state.failed ? null : this.props.children;
+  }
 }
 
 export function IntroGate() {
-  const [show, setShow] = useState(() => {
-    const yes = shouldShow();
-    // sofort merken: auch wer während der Animation neu lädt, sieht sie in dieser Sitzung nicht noch einmal
-    if (yes)
-      try {
-        sessionStorage.setItem(KEY, '1');
-      } catch {
-        /* egal */
-      }
-    return yes;
-  });
-  if (!show) return null;
-  const done = () => setShow(false);
+  const [mode, setMode] = useState<IntroPlayMode | null>(initialMode);
+  const [run, setRun] = useState(0);
+  const started = useRef(false);
+
+  useEffect(() => {
+    const onReplay = (e: Event) => {
+      const m: IntroPlayMode = (e as CustomEvent).detail === 'short' ? 'short' : 'full';
+      started.current = false;
+      document.documentElement.setAttribute('data-intro', m);
+      setRun((r) => r + 1);
+      setMode(m);
+    };
+    window.addEventListener(INTRO_REPLAY_EVENT, onReplay);
+    return () => window.removeEventListener(INTRO_REPLAY_EVENT, onReplay);
+  }, []);
+
+  const done = () => {
+    document.documentElement.removeAttribute('data-intro');
+    setMode(null);
+  };
+
+  // Lädt die Animation zu lange (z. B. sehr langsames Netz), gibt es sie diesmal nicht.
+  useEffect(() => {
+    if (!mode) return;
+    const t = window.setTimeout(() => {
+      if (!started.current) done();
+    }, 10000);
+    return () => window.clearTimeout(t);
+  }, [mode, run]);
+
+  if (!mode) return null;
   return (
-    <StudioIntro
-      config={MHL_INTRO}
-      sound={getPrefs().introSound}
-      onDone={done}
-      product={
-        <div className="intro-product-logo">
-          <BrandMark size={76} />
-          <span className="intro-product-name">{BRAND.product}</span>
-          <span className="intro-product-claim">{BRAND.slogan}</span>
-        </div>
-      }
-    />
+    <IntroBoundary key={run} onError={done}>
+      <Suspense fallback={<div className="cine-intro" aria-busy="true" />}>
+        <CineIntro
+          mode={mode}
+          sound={getPrefs().introSound}
+          onStart={() => {
+            started.current = true;
+          }}
+          onDone={done}
+        />
+      </Suspense>
+    </IntroBoundary>
   );
 }

@@ -29,6 +29,9 @@ export interface FontTweak {
   wordSpacing: number;
 }
 
+export type IntroMode = 'full' | 'short' | 'first' | 'off';
+export const INTRO_MODES: IntroMode[] = ['full', 'short', 'first', 'off'];
+
 export interface Prefs {
   favoriteFonts: string[];
   recentFonts: string[];
@@ -37,7 +40,8 @@ export interface Prefs {
   fontTweaks: Record<string, FontTweak>;
   previewText: string;
   theme: ThemePref;
-  intro: boolean;
+  /** Eröffnungsanimation: vollständig/kurz (je einmal pro Sitzung), nur beim ersten Besuch, aus. */
+  introMode: IntroMode;
   introSound: boolean;
   /** Technische Fehlerberichte (ohne Dokumentinhalte) senden. */
   errorReports: boolean;
@@ -54,7 +58,7 @@ export const DEFAULT_PREFS: Prefs = {
   fontTweaks: {},
   previewText: '',
   theme: 'system',
-  intro: true,
+  introMode: 'full',
   introSound: false,
   errorReports: false,
   dashboardView: 'grid',
@@ -101,7 +105,7 @@ export function sanitizePrefs(v: unknown): Prefs {
     fontTweaks: tweaks,
     previewText: typeof o.previewText === 'string' ? o.previewText.slice(0, 120) : '',
     theme: o.theme === 'light' || o.theme === 'dark' ? o.theme : 'system',
-    intro: o.intro !== false,
+    introMode: INTRO_MODES.includes(o.introMode as IntroMode) ? (o.introMode as IntroMode) : (o as { intro?: unknown }).intro === false ? 'off' : 'full',
     introSound: o.introSound === true,
     errorReports: o.errorReports === true,
     dashboardView: o.dashboardView === 'list' ? 'list' : 'grid',

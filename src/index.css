@@ -813,44 +813,48 @@ input[type='range']::-webkit-slider-thumb { width: 26px; height: 26px; }
 }
 
 /* ---------- Eröffnungsanimation ---------- */
-.studio-intro {
-  position: fixed; inset: 0; z-index: 1000; background: #f7f4ee; color: #1f2d78;
-  display: grid; place-items: center; cursor: pointer; overflow: hidden;
-  background-image: radial-gradient(ellipse at 50% 45%, #fbf9f4 0%, #f3efe4 70%, #ebe5d6 100%);
-  transition: opacity 0.26s ease;
+/* public/boot.js setzt data-intro schon vor dem ersten Bild: die Seite bleibt bis zum Ende schwarz verdeckt. */
+html[data-intro], html[data-intro] body { background: #000; }
+html[data-intro] .app-shell > :not(.cine-intro) { visibility: hidden; }
+.cine-intro {
+  position: fixed; inset: 0; z-index: 2147483000; background: #000; color: #fff; overflow: hidden;
+  visibility: visible; user-select: none; -webkit-user-select: none; -webkit-tap-highlight-color: transparent;
+  touch-action: none; contain: strict;
 }
-.studio-intro.phase-out { opacity: 0; pointer-events: none; }
-.intro-canvas { position: absolute; inset: 0; width: 100%; height: 100%; }
-.studio-intro > * { grid-area: 1 / 1; }
-.intro-crest { display: flex; flex-direction: column; align-items: center; gap: 10px; transition: opacity 0.4s ease, transform 0.5s ease; margin-top: -40px; }
-.intro-crest svg, .intro-crest img { width: min(52vw, 280px); height: auto; }
-.intro-crest span { font: 700 14px/1 system-ui, sans-serif; letter-spacing: 0.16em; }
-.studio-intro:not(.phase-crest) .intro-crest { opacity: 0; transform: scale(0.96); }
-.intro-studio {
-  display: flex; flex-direction: column; align-items: center; margin-top: -68px;
-  opacity: 0; transition: opacity 0.35s ease, transform 0.45s ease; transform: translateY(4px);
+.cine-cam { position: absolute; inset: 0; transform-origin: 50% 50%; will-change: transform; }
+.cine-stage { display: block; width: 100%; height: 100%; overflow: visible; }
+.cine-studio { font: 500 30px var(--font-ui); }
+.cine-claim { font: italic 400 40px var(--font-display); }
+.cine-dialog {
+  position: absolute; left: 50%; top: 50%; width: min(372px, 88vw); margin: -78px 0 0 calc(min(372px, 88vw) / -2);
+  background: #f4f4f6; color: #1b1c22; border-radius: 12px; overflow: hidden;
+  box-shadow: 0 24px 70px rgba(0, 0, 0, 0.55), 0 0 0 1px rgba(255, 255, 255, 0.08);
+  font: 13px/1.4 var(--font-ui); will-change: transform, opacity;
 }
-.intro-mhl { font: 800 clamp(64px, 20vw, 132px)/1 system-ui, -apple-system, 'Segoe UI', sans-serif; letter-spacing: 0.04em; opacity: 0; }
-.studio-intro.reduced .intro-mhl, .studio-intro.phase-presents .intro-mhl { opacity: 1; transition: opacity 0.3s ease; }
-.studio-intro:not(.reduced).phase-studio .intro-mhl { opacity: 1; transition: opacity 0.45s ease 0.05s; }
-.intro-interactive { margin-top: 10px; font: 600 clamp(13px, 2.6vw, 17px)/1 system-ui, sans-serif; letter-spacing: 0.55em; padding-left: 0.55em; color: #1f2d78; }
-.intro-presents { margin-top: 16px; font: italic 400 22px/1 var(--font-display); color: #5a5f78; opacity: 0; transition: opacity 0.3s ease; }
-.studio-intro.phase-studio .intro-studio, .studio-intro.phase-presents .intro-studio { opacity: 1; transform: none; }
-.studio-intro.phase-presents .intro-presents { opacity: 1; }
-.studio-intro.phase-product .intro-studio, .studio-intro.phase-out .intro-studio { opacity: 0; transform: translateY(-6px); }
-.intro-product { opacity: 0; transform: scale(0.97); transition: opacity 0.45s ease, transform 0.6s cubic-bezier(0.2, 0.8, 0.2, 1); pointer-events: none; }
-.studio-intro.phase-product .intro-product, .studio-intro.phase-out .intro-product { opacity: 1; transform: none; }
-.intro-product-logo { display: flex; flex-direction: column; align-items: center; gap: 14px; }
-.intro-product-name { font: 400 clamp(48px, 11vw, 84px)/1 var(--font-display); color: #1a1d2b; letter-spacing: -0.01em; }
-.intro-product-claim { font: italic 400 20px/1 var(--font-display); color: #5a5f78; }
-.intro-skip {
+.cine-dialog-title { display: flex; justify-content: space-between; align-items: center; padding: 8px 12px; background: #e4e5ea; font-weight: 600; font-size: 12.5px; color: #3c3f4a; }
+.cine-dialog-x { font-size: 17px; line-height: 1; color: #6a6e7c; }
+.cine-dialog-body { display: flex; gap: 14px; padding: 16px 16px 6px; align-items: flex-start; }
+.cine-dialog-body svg { flex: none; }
+.cine-dialog-body strong { display: block; font-size: 14.5px; margin-bottom: 4px; }
+.cine-dialog-body p { margin: 0; color: #5a5e6b; font-size: 12.5px; }
+.cine-dialog-buttons { display: flex; justify-content: flex-end; gap: 8px; padding: 12px 16px 16px; }
+.cine-dialog-buttons span { min-width: 84px; padding: 7px 14px; border-radius: 7px; text-align: center; font-weight: 600; background: #fff; border: 1px solid #c9cbd3; color: #30323a; transition: background 0.12s, transform 0.08s; }
+.cine-dialog-buttons .quit { background: #2f6fe4; border-color: #2a62c9; color: #fff; }
+.cine-dialog-buttons .quit.hover { background: #2760cc; }
+.cine-dialog-buttons .quit.pressed { background: #1f4fa8; transform: scale(0.96); }
+.cine-cursor { position: absolute; left: 0; top: 0; width: 26px; height: 34px; will-change: transform; filter: drop-shadow(0 2px 3px rgba(0, 0, 0, 0.5)); pointer-events: none; }
+.cine-ripple { position: absolute; left: -22px; top: -22px; width: 44px; height: 44px; border-radius: 50%; border: 2px solid rgba(255, 255, 255, 0.8); pointer-events: none; }
+.cine-skip {
   position: absolute; right: max(18px, env(safe-area-inset-right)); bottom: max(18px, env(safe-area-inset-bottom));
-  align-self: end; justify-self: end; min-height: 40px; padding: 0 16px; border-radius: 999px;
-  border: 1px solid rgba(31, 45, 120, 0.18); background: rgba(255, 255, 255, 0.6); color: #1f2d78;
-  font: 600 14px/1 system-ui, sans-serif; cursor: pointer;
+  min-height: 36px; padding: 0 16px; border-radius: 999px; border: 1px solid rgba(255, 255, 255, 0.16);
+  background: rgba(255, 255, 255, 0.05); color: rgba(255, 255, 255, 0.55); font: 500 13px/1 var(--font-ui); letter-spacing: 0.02em;
+  cursor: pointer; opacity: 0; transition: opacity 0.6s ease 0.8s, color 0.2s, background 0.2s;
 }
-.intro-skip:focus-visible { outline: 3px solid #1f2d78; outline-offset: 2px; }
-/* Die Eröffnung spielt bewusst immer auf hellem Papier – auch im dunklen Modus. */
+.cine-skip.ready { opacity: 1; }
+.cine-skip:hover, .cine-skip:focus-visible { color: #fff; background: rgba(255, 255, 255, 0.12); }
+.cine-skip:focus-visible { outline: 2px solid rgba(255, 255, 255, 0.7); outline-offset: 2px; }
+.intro-mode { flex-wrap: wrap; }
+@media (orientation: portrait) and (max-width: 700px) { .cine-dialog { top: 50%; margin-top: 70px; } }
 
 /* Smartphone-Kopfzeile: zwei Reihen (Titel + Aktionen, darunter Text/Vorschau), damit nichts überlappt */
 .mode-narrow .topbar {
