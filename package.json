@@ -11,7 +11,9 @@
     "test": "vitest run",
     "test:db": "./scripts/test-db.sh",
     "test:e2e": "node tests/e2e/run.mjs",
-    "test:all": "npm run test && npm run build && npm run test:e2e"
+    "test:all": "npm run test && npm run build && npm run test:e2e",
+    "backend:local": "bash scripts/local-backend.sh",
+    "test:e2e:account": "node tests/e2e/account.mjs"
   },
   "dependencies": {
     "@supabase/supabase-js": "^2.120.0",

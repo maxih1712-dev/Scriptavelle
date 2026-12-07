@@ -568,6 +568,15 @@ export function startSync(client: SupabaseClient, userId: string) {
   const onOffline = () => set({ status: 'offline' });
   const onVisible = () => document.visibilityState === 'visible' && void syncNow();
   const onHide = () => document.visibilityState === 'hidden' && uid && dirtyCount(uid) > 0 && void syncNow();
+  // Wechsel zurück in dieses Fenster (z. B. vom iPad an den Mac): kurz nachsehen, was neu ist
+  let lastFocus = 0;
+  const onFocus = () => {
+    if (Date.now() - lastFocus < 5000) return;
+    lastFocus = Date.now();
+    void syncNow();
+  };
+  window.addEventListener('focus', onFocus);
+  unsubs.push(() => window.removeEventListener('focus', onFocus));
   window.addEventListener(HANDS_CHANGED, onHands);
   window.addEventListener('online', onOnline);
   window.addEventListener('offline', onOffline);
@@ -580,7 +589,7 @@ export function startSync(client: SupabaseClient, userId: string) {
     document.removeEventListener('visibilitychange', onVisible);
     document.removeEventListener('visibilitychange', onHide);
   });
-  interval = window.setInterval(() => document.visibilityState === 'visible' && void syncNow(), 60_000);
+  interval = window.setInterval(() => document.visibilityState === 'visible' && void syncNow(), 30_000);
   void syncNow();
 }
 

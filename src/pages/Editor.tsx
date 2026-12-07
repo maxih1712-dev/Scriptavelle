@@ -65,8 +65,33 @@ function baseNameFor(title: string): string {
 
 type SaveStatus = 'idle' | 'saving' | 'saved' | 'memory' | 'error';
 
+const PANELS_KEY = 'scriptavelle.editorPanels';
+function readPanels(): { text: boolean; style: boolean } {
+  try {
+    const v = JSON.parse(localStorage.getItem(PANELS_KEY) ?? '{}');
+    return { text: v.text !== false, style: v.style !== false };
+  } catch {
+    return { text: true, style: true };
+  }
+}
+
+const PanelIcon = ({ side }: { side: 'left' | 'right' }) => (
+  <svg width="19" height="19" viewBox="0 0 24 24" aria-hidden>
+    <rect x="3.5" y="4.5" width="17" height="15" rx="2.5" fill="none" stroke="currentColor" strokeWidth="1.9" />
+    <path d={side === 'left' ? 'M9.5 4.5v15' : 'M14.5 4.5v15'} stroke="currentColor" strokeWidth="1.9" />
+  </svg>
+);
+
 export function Editor({ doc }: { doc: DocRecord }) {
   const mode = useMode();
+  const [panels, setPanelsState] = useState(readPanels);
+  const [focusMode, setFocusMode] = useState(false);
+  const setPanels = (patch: Partial<{ text: boolean; style: boolean }>) =>
+    setPanelsState((p) => {
+      const n = { ...p, ...patch };
+      localStorage.setItem(PANELS_KEY, JSON.stringify(n));
+      return n;
+    });
   const auth = useAuth();
   const [text, setText] = useState(doc.text);
   const [isSample, setIsSample] = useState(doc.sample);
@@ -414,7 +439,21 @@ export function Editor({ doc }: { doc: DocRecord }) {
   }, [layout, settings, getLayout, baseName, patchSettings]);
 
   const pageCount = layout?.pages.length ?? 0;
-  const showText = mode === 'narrow' ? view === 'text' : mode === 'wide' || sideTab === 'text';
+  const showText = mode === 'narrow' ? view === 'text' : mode === 'wide' || sideTab === 'text' || focusMode;
+  const leftOpen = mode !== 'narrow' && (panels.text || focusMode);
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape' && focusMode && !modal) setFocusMode(false);
+      // ⌘/Strg + Umschalt + F schaltet den Fokusmodus um
+      if ((e.metaKey || e.ctrlKey) && e.shiftKey && e.key.toLowerCase() === 'f') {
+        e.preventDefault();
+        setFocusMode((f) => !f);
+      }
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [focusMode, modal]);
+  const rightOpen = mode === 'wide' && panels.style && !focusMode;
   const showPreview = mode !== 'narrow' || view === 'preview';
   const showSideSettings = mode === 'wide' || (mode === 'medium' && sideTab === 'style');
   const drawerVisible = mode === 'narrow' && view === 'preview' && drawerOpen && !selecting;
@@ -496,7 +535,7 @@ export function Editor({ doc }: { doc: DocRecord }) {
         ? ({ label: 'Nur in dieser Sitzung gespeichert', tone: 'warn' } as const)
         : null;
   return (
-    <div className={`app mode-${mode}`}>
+    <div className={`app mode-${mode}${focusMode ? ' focus-mode' : ''}${!leftOpen && mode !== 'narrow' ? ' text-hidden' : ''}`}>
       <header className="topbar">
         <button type="button" className="btn btn-ghost back-btn" onClick={() => navigate(routes.dashboard())} aria-label="Zur Bibliothek">
           <svg width="20" height="20" viewBox="0 0 24 24" aria-hidden>
@@ -547,6 +586,37 @@ export function Editor({ doc }: { doc: DocRecord }) {
             </svg>
           </button>
         )}
+        {mode !== 'narrow' && !focusMode && (
+          <>
+            <button
+              type="button"
+              className={`btn btn-ghost icon-only${panels.text ? '' : ' off'}`}
+              onClick={() => setPanels({ text: !panels.text })}
+              aria-pressed={panels.text}
+              aria-label={panels.text ? 'Textbereich ausblenden' : 'Textbereich einblenden'}
+              title={panels.text ? 'Textbereich ausblenden' : 'Textbereich einblenden'}
+            >
+              <PanelIcon side="left" />
+            </button>
+            {mode === 'wide' && (
+              <button
+                type="button"
+                className={`btn btn-ghost icon-only${panels.style ? '' : ' off'}`}
+                onClick={() => setPanels({ style: !panels.style })}
+                aria-pressed={panels.style}
+                aria-label={panels.style ? 'Schrift & Papier ausblenden' : 'Schrift & Papier einblenden'}
+                title={panels.style ? 'Schrift & Papier ausblenden' : 'Schrift & Papier einblenden'}
+              >
+                <PanelIcon side="right" />
+              </button>
+            )}
+          </>
+        )}
+        {mode !== 'narrow' && (
+          <button type="button" className={`btn btn-ghost btn-small focus-btn${focusMode ? ' active' : ''}`} onClick={() => setFocusMode((f) => !f)} aria-pressed={focusMode} title="Fokusmodus: nur Text und Blatt (Esc beendet)">
+            {focusMode ? 'Fokus beenden' : 'Fokus'}
+          </button>
+        )}
         <SyncBadge compact={mode === 'narrow'} local={localSave} saveState={saved} />
         {mode === 'narrow' && (
           <button
@@ -584,9 +654,9 @@ export function Editor({ doc }: { doc: DocRecord }) {
       </header>
 
       <main className="workspace">
-        {mode !== 'narrow' && (
+        {leftOpen && (
           <aside className="side">
-            {mode === 'medium' && (
+            {mode === 'medium' && !focusMode && (
               <div className="segmented side-tabs" role="tablist" aria-label="Bereich">
                 <button type="button" role="tab" aria-selected={sideTab === 'text'} className={sideTab === 'text' ? 'active' : ''} onClick={() => setSideTab('text')}>
                   Text
@@ -597,7 +667,7 @@ export function Editor({ doc }: { doc: DocRecord }) {
               </div>
             )}
             {textPanel}
-            {mode === 'medium' && showSideSettings && <div className="side-scroll">{settingsPanel}</div>}
+            {mode === 'medium' && showSideSettings && !focusMode && <div className="side-scroll">{settingsPanel}</div>}
           </aside>
         )}
         {mode === 'narrow' && textPanel}
@@ -630,7 +700,7 @@ export function Editor({ doc }: { doc: DocRecord }) {
           )}
         </section>
 
-        {mode === 'wide' && <aside className="side side-right">{settingsPanel}</aside>}
+        {rightOpen && <aside className="side side-right">{settingsPanel}</aside>}
       </main>
 
       {modal?.kind === 'export' && (

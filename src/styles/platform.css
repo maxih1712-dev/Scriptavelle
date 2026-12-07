@@ -101,7 +101,8 @@ img.avatar { object-fit: cover; display: block; background: var(--chip); }
 @media (prefers-reduced-motion: reduce) { .sync-badge .spin { animation: none; } }
 .sync-badge.compact { width: 34px; padding: 0; justify-content: center; }
 .sync-badge.compact .sync-label { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
-@media (max-width: 1100px) { .topbar .sync-badge:not(.compact) .sync-label { max-width: 150px; overflow: hidden; text-overflow: ellipsis; } }
+.topbar .sync-badge:not(.compact) .sync-label { white-space: nowrap; }
+@media (max-width: 1100px) { .topbar .sync-badge:not(.compact) { font-size: 12.5px; padding-inline: 10px; } .topbar .doc-title, .topbar .title-input { min-width: 0; } }
 
 /* ---------- Startseite: schreibendes Hero-Blatt ---------- */
 .hero-writing { max-width: 460px; justify-self: center; }
@@ -195,11 +196,11 @@ img.avatar { object-fit: cover; display: block; background: var(--chip); }
 .folder-preview .text-field { flex: 1; }
 .swatches, .icon-pick { border: 0; padding: 0; margin: 0; display: flex; flex-wrap: wrap; gap: 8px; }
 .swatches legend, .icon-pick legend { font-size: 14px; font-weight: 600; color: var(--text-2); margin-bottom: 8px; padding: 0; }
-.swatch { position: relative; cursor: pointer; }
-.swatch input, .icon-opt input { position: absolute; opacity: 0; width: 100%; height: 100%; margin: 0; cursor: pointer; }
-.swatch span { display: block; width: 32px; height: 32px; border-radius: 50%; background: var(--fc); box-shadow: inset 0 0 0 2px rgba(255, 255, 255, 0.25); transition: transform 0.12s; }
-.swatch input:checked + span { box-shadow: 0 0 0 2px var(--surface), 0 0 0 4px var(--fc); }
-.swatch input:focus-visible + span, .icon-opt input:focus-visible + span { outline: 2px solid var(--focus); outline-offset: 3px; }
+.fswatch { position: relative; cursor: pointer; }
+.fswatch input, .icon-opt input { position: absolute; opacity: 0; width: 100%; height: 100%; margin: 0; cursor: pointer; }
+.fswatch span { display: block; width: 32px; height: 32px; border-radius: 50%; background: var(--fc); box-shadow: inset 0 0 0 2px rgba(255, 255, 255, 0.25); transition: transform 0.12s; }
+.fswatch input:checked + span { box-shadow: 0 0 0 2px var(--surface), 0 0 0 4px var(--fc); }
+.fswatch input:focus-visible + span, .icon-opt input:focus-visible + span { outline: 2px solid var(--focus); outline-offset: 3px; }
 .icon-opt { position: relative; cursor: pointer; }
 .icon-opt span { width: 42px; height: 42px; display: grid; place-items: center; border-radius: 10px; border: 1px solid var(--line); color: var(--text-2); }
 .icon-opt input:checked + span { border-color: var(--accent); background: var(--accent-soft); color: var(--accent); }
@@ -208,3 +209,39 @@ img.avatar { object-fit: cover; display: block; background: var(--chip); }
 .select-bar { position: fixed; z-index: 50; left: 50%; width: max-content; bottom: max(16px, env(safe-area-inset-bottom)); transform: translateX(-50%); display: flex; align-items: center; gap: 8px; flex-wrap: wrap; justify-content: center; max-width: calc(100vw - 24px); padding: 10px 12px; border-radius: 16px; background: var(--surface); border: 1px solid var(--line); box-shadow: 0 16px 40px var(--shadow); animation: pop-in 0.18s ease-out; }
 .select-bar strong { font-size: 14px; padding: 0 6px; }
 .toast.above-bar { bottom: 96px; }
+
+/* ---------- Startseite: Konto-Vorteile, Scroll-Einblendung ---------- */
+.reveal { opacity: 0; transform: translateY(22px); transition: opacity 0.7s cubic-bezier(0.2, 0.8, 0.2, 1), transform 0.7s cubic-bezier(0.2, 0.8, 0.2, 1); }
+.reveal.in { opacity: 1; transform: none; }
+.account-benefits { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.1fr); gap: 40px; align-items: center; background: linear-gradient(160deg, #1f2d78 0%, #18225c 60%, #131b4a 100%); color: #eef0fb; border-radius: 24px; padding: clamp(28px, 5vw, 56px); }
+.account-benefits h2 { color: #fff; }
+.account-benefits .eyebrow { color: #b9c3ff; }
+.account-benefits .section-lead { color: #c9cfee; }
+.account-benefits .btn-primary { background: #fff; color: #1f2d78; border-color: #fff; }
+.account-benefits .btn-primary:hover { background: #e8ebf7; }
+.account-benefits .btn-ghost { color: #fff; }
+.ab-list { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px; }
+.ab-list li { display: flex; gap: 12px; padding: 16px; border-radius: 14px; background: rgba(255, 255, 255, 0.06); border: 1px solid rgba(255, 255, 255, 0.1); }
+.ab-list li > span:last-child { display: flex; flex-direction: column; gap: 3px; }
+.ab-list strong { font-size: 15px; color: #fff; }
+.ab-list li > span:last-child > span { font-size: 13.5px; line-height: 1.45; color: #c9cfee; }
+.ab-icon { width: 34px; height: 34px; flex-shrink: 0; border-radius: 10px; display: grid; place-items: center; background: rgba(185, 195, 255, 0.16); color: #dfe4ff; font-size: 16px; }
+@media (max-width: 900px) { .account-benefits { grid-template-columns: 1fr; } }
+@media (max-width: 520px) { .ab-list { grid-template-columns: 1fr; } }
+
+/* ---------- Editor: Fokusmodus, einklappbare Bereiche ---------- */
+.btn.icon-only.off { color: var(--muted); }
+.focus-btn.active { background: var(--accent-soft); color: var(--accent); }
+.focus-mode .topbar > :not(.back-btn):not(.doc-title):not(.title-input):not(.topbar-spacer):not(.focus-btn):not(.sync-badge) { display: none; }
+.focus-mode .topbar { background: transparent; border-bottom-color: transparent; }
+.focus-mode .side { border-right-color: transparent; background: var(--bg); }
+.focus-mode .side .math-toolbar-row, .focus-mode .side .text-footer { opacity: 0.25; transition: opacity 0.2s; }
+.focus-mode .side:hover .math-toolbar-row, .focus-mode .side:hover .text-footer { opacity: 1; }
+.mode-wide.focus-mode .side { width: min(46vw, 640px); }
+.mode-medium.focus-mode .side { width: min(48vw, 520px); }
+
+/* ---------- Größere Schriftvorschauen ---------- */
+.font-sample { height: 52px; }
+.font-picker.large .font-sample { height: 78px; }
+.font-option.compact .font-sample { height: 38px; }
+@media (pointer: coarse) { .font-sample { height: 58px; } .font-picker.large .font-sample { height: 84px; } }

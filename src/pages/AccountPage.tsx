@@ -2,7 +2,7 @@
 // Abmelden und Konto löschen. Ohne konfiguriertes Backend wird ehrlich erklärt,
 // dass diese Installation ohne Konten läuft.
 
-import { useEffect, useRef, useState, type FormEvent, type ReactNode } from 'react';
+import { useEffect, useId, useRef, useState, type FormEvent, type ReactNode } from 'react';
 import { BRAND } from '../branding/brand';
 import { BrandLogo } from '../components/Brand';
 import { Avatar } from '../components/AccountButton';
@@ -94,11 +94,13 @@ function AuthLayout({ title, lead, children }: { title: string; lead?: ReactNode
 
 function PasswordField({ label, value, onChange, autoComplete, describedBy, minLength }: { label: string; value: string; onChange: (v: string) => void; autoComplete: string; describedBy?: string; minLength?: number }) {
   const [show, setShow] = useState(false);
+  const id = useId();
   return (
-    <label className="field">
-      <span>{label}</span>
+    <div className="field">
+      <label htmlFor={id}>{label}</label>
       <span className="pw-wrap">
         <input
+          id={id}
           className="text-field"
           type={show ? 'text' : 'password'}
           autoComplete={autoComplete}
@@ -112,7 +114,7 @@ function PasswordField({ label, value, onChange, autoComplete, describedBy, minL
           {show ? 'Verbergen' : 'Anzeigen'}
         </button>
       </span>
-    </label>
+    </div>
   );
 }
 
@@ -343,7 +345,7 @@ function ForgotPassword() {
   );
 }
 
-function NewPassword({ afterReset }: { afterReset?: boolean }) {
+function NewPassword({ afterReset, onDone }: { afterReset?: boolean; onDone?: () => void }) {
   const [pw, setPw] = useState('');
   const [pw2, setPw2] = useState('');
   const f = useForm();
@@ -359,6 +361,7 @@ function NewPassword({ afterReset }: { afterReset?: boolean }) {
           await updatePassword(pw);
           setPw('');
           setPw2('');
+          onDone?.();
           return 'Dein Passwort wurde geändert.';
         });
       }}
@@ -418,6 +421,8 @@ function Profile({ askLogout = false }: { askLogout?: boolean }) {
   const [confirmDelete, setConfirmDelete] = useState(false);
   const [deleteText, setDeleteText] = useState('');
   const [unsynced, setUnsynced] = useState(askLogout);
+  // Nach dem Zurücksetzen bleibt die Bestätigung sichtbar (der Formularblock verschwindet sonst sofort)
+  const [resetDone, setResetDone] = useState(false);
   const nameForm = useForm();
   const emailForm = useForm();
   const dataForm = useForm();
@@ -433,7 +438,20 @@ function Profile({ askLogout = false }: { askLogout?: boolean }) {
 
   return (
     <>
-      {auth.recovery && <NewPassword afterReset />}
+      {auth.recovery && <NewPassword afterReset onDone={() => setResetDone(true)} />}
+      {resetDone && !auth.recovery && (
+        <section className="card-section reset-done">
+          <h2>Neues Passwort gespeichert</h2>
+          <p className="form-msg ok" role="status">
+            Dein Passwort wurde geändert. Du bist angemeldet und kannst direkt weiterschreiben.
+          </p>
+          <div className="button-row">
+            <button type="button" className="btn btn-primary" onClick={() => navigate(routes.dashboard())}>
+              Zur Bibliothek
+            </button>
+          </div>
+        </section>
+      )}
       <section className="card-section">
         <h2>Profil</h2>
         <AvatarEditor />
@@ -476,7 +494,7 @@ function Profile({ askLogout = false }: { askLogout?: boolean }) {
         </div>
       </section>
 
-      {!auth.recovery && <NewPassword />}
+      {!auth.recovery && !resetDone && <NewPassword />}
 
       <section className="card-section">
         <h2>E-Mail-Adresse ändern</h2>

@@ -135,19 +135,38 @@ const FEATURES: { title: string; text: string; icon: ReactNode }[] = [
   { title: 'Jedes Papier', text: 'Liniert, kariert, gepunktet, Millimeter, Cornell oder blanko – A4 oder A5, mit Rand, Lochung und Seitenzahlen.', icon: '▤' },
   { title: 'Deine eigene Schrift', text: 'Zeichne Buchstaben mit dem Apple Pencil oder scanne eine ausgefüllte Vorlage ein. Bleibt privat.', icon: '✍' },
   { title: 'Export für Goodnotes', text: 'PDF mit Vektorschrift, mit oder ohne Papier, PNG mit transparentem Hintergrund, SVG und mehrseitig.', icon: '⇪' },
-  { title: 'Funktioniert offline', text: 'Als App installierbar. Ohne Konto bleibt alles auf deinem Gerät – mit Konto auf allen Geräten synchron.', icon: '☁' },
+  { title: 'Funktioniert offline', text: 'Als App auf den Home-Bildschirm legen und auch ohne Internet weiterschreiben. Deine Dokumente werden auf deinem Gerät gespeichert.', icon: '☁' },
   { title: 'Ohne Tracking', text: 'Keine Werbung, keine Analyse-Tools, keine fremden Schriftdienste. Deine Texte gehören dir.', icon: '◎' },
 ];
 
-const FAQ: { q: string; a: ReactNode }[] = [
-  { q: 'Brauche ich ein Konto?', a: 'Nein. Du kannst sofort loslegen – alles wird auf deinem Gerät gespeichert. Ein Konto brauchst du nur, wenn du deine Dokumente auf mehreren Geräten nutzen möchtest.' },
+const ACCOUNT_BENEFITS = [
+  { icon: '☁', title: 'Cloud-Speicher', text: 'Dokumente, Ordner und Papierkorb sicher in deinem Konto.' },
+  { icon: '⇄', title: 'Auf allen Geräten', text: 'iPad, Mac, Laptop oder Handy – automatisch synchron, auch nach Offline-Phasen.' },
+  { icon: '✎', title: 'Deine Handschriften', text: 'Eigene Handschrift, Lieblingsschriften und Schreibprofile überall dabei.' },
+  { icon: '↺', title: 'Versionsverlauf', text: 'Ältere Fassungen wiederherstellen – nichts geht verloren.' },
+  { icon: '▤', title: 'Persönliche Bibliothek', text: 'Ordner mit Farben, Unterordnern und angehefteten Dokumenten.' },
+  { icon: '⇩', title: 'Deine Daten gehören dir', text: 'Jederzeit alles exportieren oder das Konto samt Daten löschen.' },
+];
+
+const faqFor = (accounts: boolean): { q: string; a: ReactNode }[] => [
+  {
+    q: 'Brauche ich ein Konto?',
+    a: accounts
+      ? 'Nein. Alle Funktionen, Schriften und Exporte gibt es ohne Konto – gespeichert wird dann auf deinem Gerät. Ein kostenloses Konto brauchst du nur, wenn du deine Dokumente auf mehreren Geräten nutzen und in der Cloud sichern möchtest.'
+      : 'Nein. Du kannst sofort loslegen – alle Funktionen, Schriften und Exporte sind enthalten, und alles wird auf deinem Gerät gespeichert.',
+  },
   {
     q: 'Wie bekomme ich ein Blatt in Goodnotes?',
     a: 'Tippe im Editor auf „Goodnotes“. Scriptavelle erstellt ein PDF und öffnet das Teilen-Menü deines iPads. Dort wählst du Goodnotes aus. Alternativ kannst du die Handschrift als PNG ohne Hintergrund auf eine bestehende Seite legen.',
   },
   { q: 'Darf ich damit Hausaufgaben abgeben?', a: 'Das entscheidet deine Lehrkraft. Scriptavelle ist zum Lernen, Strukturieren und Gestalten gedacht. Unterschriften oder Dokumente, mit denen andere getäuscht werden, sind ausdrücklich nicht erlaubt.' },
   { q: 'Funktioniert das auf dem iPad?', a: 'Ja – in Safari, mit Touch und Apple Pencil. Über „Teilen → Zum Home-Bildschirm“ startet Scriptavelle wie eine App im Vollbild, auch ohne Internet.' },
-  { q: 'Was passiert mit meiner eigenen Handschrift?', a: 'Sie wird nur verwendet, um deinen Text darzustellen. Ohne Konto bleibt sie auf deinem Gerät, mit Konto ist sie nur für dich sichtbar. Lade nur deine eigene Handschrift hoch – und keine Unterschriften.' },
+  {
+    q: 'Was passiert mit meiner eigenen Handschrift?',
+    a: accounts
+      ? 'Sie wird nur verwendet, um deinen Text darzustellen. Ohne Konto bleibt sie auf deinem Gerät. Mit Konto wird sie verschlüsselt übertragen und ist nur deinem Konto zugänglich – andere Nutzer sehen sie nicht. Lade nur deine eigene Handschrift hoch – und keine Unterschriften.'
+      : 'Sie wird nur verwendet, um deinen Text darzustellen, und bleibt auf deinem Gerät. Lade nur deine eigene Handschrift hoch – und keine Unterschriften.',
+  },
   { q: 'Kann ich Formeln aus ChatGPT einfügen?', a: 'Ja. Formeln in LaTeX-Schreibweise wie \\frac{a}{b} oder \\sqrt{x} werden beim Einfügen erkannt und handschriftlich gesetzt.' },
 ];
 
@@ -160,9 +179,33 @@ export function Landing() {
   const r = useHandRenderer(['mynerve', 'schulschrift', 'fuellerschrift', 'druckschrift', 'krakelig']);
   const rLower = useHandRenderer(['mynerve', 'schulschrift', 'druckschrift'], nearLower);
   const accounts = auth.status !== 'disabled';
+  const root = useRef<HTMLDivElement>(null);
+  // Abschnitte blenden beim Scrollen sanft ein
+  useEffect(() => {
+    const el = root.current;
+    if (!el || typeof IntersectionObserver === 'undefined' || matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+    const items = [...el.querySelectorAll<HTMLElement>('.land-section, .land-cta')];
+    const io = new IntersectionObserver(
+      (es) =>
+        es.forEach((e) => {
+          if (e.isIntersecting) {
+            e.target.classList.add('in');
+            io.unobserve(e.target);
+          }
+        }),
+      { rootMargin: '0px 0px -8% 0px' },
+    );
+    for (const it of items) {
+      if (it.getBoundingClientRect().top > innerHeight) {
+        it.classList.add('reveal');
+        io.observe(it);
+      }
+    }
+    return () => io.disconnect();
+  }, [accounts]);
 
   return (
-    <div className="landing">
+    <div className="landing" ref={root}>
       <header className="land-top">
         <a href="#/" className="land-brand" aria-label={`${BRAND.product} – Startseite`}>
           <BrandLogo size={30} sub />
@@ -285,12 +328,50 @@ export function Landing() {
           </section>
         </div>
 
+        {accounts && (
+          <section className="land-section account-benefits" id="konto">
+            <div className="ab-copy">
+              <p className="eyebrow">Kostenloses Konto</p>
+              <h2>Auf dem iPad anfangen, am Mac weiterschreiben.</h2>
+              <p className="section-lead">
+                {BRAND.product} bleibt ohne Konto vollständig und gleichwertig. Mit einem kostenlosen Konto kommen deine Blätter überallhin mit – ohne Abo, ohne Werbung.
+              </p>
+              {auth.status === 'signed-out' && (
+                <div className="hero-cta">
+                  <button type="button" className="btn btn-primary btn-large" onClick={() => navigate(routes.account('registrieren'))}>
+                    Kostenlos registrieren
+                  </button>
+                  <button type="button" className="btn btn-ghost btn-large" onClick={() => navigate(routes.account('anmelden'))}>
+                    Anmelden
+                  </button>
+                </div>
+              )}
+            </div>
+            <ul className="ab-list">
+              {ACCOUNT_BENEFITS.map((b) => (
+                <li key={b.title}>
+                  <span className="ab-icon" aria-hidden>
+                    {b.icon}
+                  </span>
+                  <span>
+                    <strong>{b.title}</strong>
+                    <span>{b.text}</span>
+                  </span>
+                </li>
+              ))}
+            </ul>
+          </section>
+        )}
+
         <section className="land-section">
           <h2>Warum {BRAND.product}?</h2>
           <div className="benefits">
             <div>
               <h3>Deine Daten bleiben bei dir</h3>
-              <p>Ohne Konto verlässt kein Dokument dein Gerät. Mit Konto sind deine Inhalte nur für dich lesbar – auch wir sehen sie nicht.</p>
+              <p>
+                Ohne Konto verlässt kein Dokument dein Gerät.
+                {accounts ? ' Mit Konto werden deine Inhalte verschlüsselt übertragen und so gespeichert, dass nur dein Konto darauf zugreifen kann.' : ''}
+              </p>
             </div>
             <div>
               <h3>Lesbar und ordentlich</h3>
@@ -306,7 +387,7 @@ export function Landing() {
         <section className="land-section" id="faq">
           <h2>Häufige Fragen</h2>
           <div className="faq">
-            {FAQ.map((f) => (
+            {faqFor(accounts).map((f) => (
               <details key={f.q}>
                 <summary>{f.q}</summary>
                 <p>{f.a}</p>

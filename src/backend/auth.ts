@@ -3,6 +3,7 @@
 import { useSyncExternalStore } from 'react';
 import type { Session, User } from '@supabase/supabase-js';
 import { backendConfigured, siteUrl } from './config';
+import { initialAuthHash, navigate, routes } from '../router';
 import { getSupabase, setRememberMe } from './client';
 
 export type AuthStatus = 'disabled' | 'loading' | 'signed-out' | 'signed-in';
@@ -167,6 +168,24 @@ function applySession(session: Session | null) {
   } else set({ status: 'signed-out', user: null, displayName: '', isAdmin: false, avatarUrl: '', avatarPath: null });
 }
 
+// „Passwort zurücksetzen“ muss ein Neuladen überstehen (z. B. App-Update direkt nach dem Link)
+const RECOVERY_FLAG = 'scriptavelle.recovery';
+function markRecovery(on: boolean) {
+  try {
+    if (on) sessionStorage.setItem(RECOVERY_FLAG, '1');
+    else sessionStorage.removeItem(RECOVERY_FLAG);
+  } catch {
+    /* privater Modus */
+  }
+}
+const recoveryPending = () => {
+  try {
+    return sessionStorage.getItem(RECOVERY_FLAG) === '1';
+  } catch {
+    return false;
+  }
+};
+
 let started: Promise<void> | null = null;
 export function initAuth(): Promise<void> {
   if (started) return started;
@@ -177,12 +196,29 @@ export function initAuth(): Promise<void> {
       return;
     }
     sb.auth.onAuthStateChange((event, session) => {
-      if (event === 'PASSWORD_RECOVERY') set({ recovery: true });
+      if (event === 'PASSWORD_RECOVERY') {
+        markRecovery(true);
+        set({ recovery: true });
+      }
       // Supabase erlaubt in diesem Callback keine weiteren Auth-Aufrufe → entkoppeln
       setTimeout(() => applySession(session), 0);
     });
     const { data } = await sb.auth.getSession();
+    if (data.session && recoveryPending()) set({ recovery: true });
+    else if (!data.session) markRecovery(false);
     applySession(data.session);
+    // Rückkehr aus einem E-Mail-Link: Supabase entfernt die Tokens sofort aus der
+    // Adresse, deshalb hier (nicht erst in der Callback-Seite) weiterleiten.
+    if (initialAuthHash) {
+      const p = new URLSearchParams(initialAuthHash);
+      if (!p.get('error') && !p.get('error_description')) {
+        if (p.get('type') === 'recovery') {
+          markRecovery(true);
+          set({ recovery: true });
+          navigate(routes.account('profil'), true);
+        } else if (data.session) navigate(routes.dashboard(), true);
+      }
+    }
   })();
   return started;
 }
@@ -241,6 +277,7 @@ export async function updatePassword(password: string) {
   const sb = await client();
   const { error } = await sb.auth.updateUser({ password });
   if (error) throw error;
+  markRecovery(false);
   set({ recovery: false });
 }
 
@@ -279,5 +316,6 @@ export async function exportAccountData(): Promise<unknown> {
 }
 
 export function clearRecovery() {
+  markRecovery(false);
   set({ recovery: false });
 }

@@ -31,3 +31,10 @@ export function drawSnippet(
   drawPage(ctx, layout, 0, k, { background: 'transparent', clip: { x: b.x - x0 / k, y: b.y - y0 / k, w: canvas.width / k, h: canvas.height / k } });
   return true;
 }
+
+/** Maßstab, mit dem ein Layout in eine Fläche passt (größer = besser lesbar). */
+export function snippetScale(layout: DocumentLayout, cssW: number, cssH: number, pad = 2): number {
+  const b = inkBounds(layout, 0);
+  if (!b || b.w <= 0 || b.h <= 0) return 0;
+  return Math.min((cssW - 2 * pad) / b.w, (cssH - 2 * pad) / b.h);
+}

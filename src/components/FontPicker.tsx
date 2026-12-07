@@ -7,7 +7,7 @@ import { FALLBACK_FONT_ID, FONT_CATEGORIES, SAMPLE_SENTENCE, type FontTag } from
 import { setPrefs, toggleFavoriteFont, usePrefs } from '../data/prefs';
 import { Slider } from './ui';
 import { useRemoteConfig } from '../backend/remoteConfig';
-import { drawSnippet } from '../render/snippet';
+import { drawSnippet, snippetScale } from '../render/snippet';
 
 /** Einstellungen für Schriftproben: eine Zeile auf transparentem Papier. */
 export function sampleSettings(s: Settings, fontId: string): Settings {
@@ -65,7 +65,17 @@ function SampleCanvas({ entry, settings, fallback, text }: { entry: FontEntry; s
     const c = ref.current;
     if (!c || !font) return;
     const sentence = entry.drawn ? sampleForDrawn(font) : text || SAMPLE_SENTENCE;
-    const lay = layoutDocument(sentence, s, { main: font, profile: entry.profile, fallback });
+    const fonts = { main: font, profile: entry.profile, fallback };
+    let lay = layoutDocument(sentence, s, fonts);
+    // In hohen Vorschaufeldern zweizeilig setzen, wenn die Schrift dadurch größer wird
+    const words = sentence.split(' ');
+    const w = c.clientWidth || 260;
+    const h = c.clientHeight || 40;
+    if (words.length > 3 && h >= 56) {
+      const mid = Math.ceil(words.length / 2);
+      const two = layoutDocument(`${words.slice(0, mid).join(' ')}\n${words.slice(mid).join(' ')}`, { ...s, lineSpacing: 6.5 }, fonts);
+      if (snippetScale(two, w, h) > snippetScale(lay, w, h) * 1.08) lay = two;
+    }
     drawSnippet(c, lay, { pad: 2 });
   }, [font, s, entry, fallback, text]);
 

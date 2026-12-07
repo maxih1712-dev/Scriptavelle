@@ -155,7 +155,7 @@ export function FolderDialog({
         <fieldset className="swatches">
           <legend>Farbe</legend>
           {FOLDER_COLORS.map((c) => (
-            <label key={c} className="swatch" title={FOLDER_COLOR_LABEL[c]} style={{ '--fc': FOLDER_COLOR_HEX[c] } as React.CSSProperties}>
+            <label key={c} className="fswatch" title={FOLDER_COLOR_LABEL[c]} style={{ '--fc': FOLDER_COLOR_HEX[c] } as React.CSSProperties}>
               <input type="radio" name="folder-color" checked={d.color === c} onChange={() => setD({ ...d, color: c })} aria-label={FOLDER_COLOR_LABEL[c]} />
               <span aria-hidden />
             </label>
