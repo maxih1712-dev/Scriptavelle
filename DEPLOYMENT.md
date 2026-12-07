@@ -9,6 +9,44 @@ Scriptavelle besteht aus zwei Teilen:
 
 ---
 
+## 0. Schnellstart: Konten auf der bestehenden Netlify-Seite einschalten
+
+Die Seite läuft bereits auf Netlify (Auto-Deploy bei jedem Push auf `main`) – ohne Supabase im Gastmodus. Für Konten und Sync sind diese Schritte nötig. Alle genannten Tarife sind **kostenlos**; nichts davon muss bezahlt werden. Bitte die Tarifbedingungen trotzdem selbst auf den Seiten der Anbieter nachlesen, sie ändern sich gelegentlich.
+
+1. **Supabase-Projekt anlegen** (supabase.com → *New project*, Tarif *Free*). Region **Frankfurt (eu-central-1)**. Das Datenbank-Passwort im Passwortmanager speichern.
+   - Hinweis: Kostenlose Projekte werden nach einer längeren Zeit ohne Aktivität pausiert und müssen dann im Dashboard wieder gestartet werden. Automatische tägliche Backups gibt es erst in bezahlten Tarifen – deshalb die Zeile „Backups“ in Abschnitt 5 beachten.
+2. **Schema einspielen**: Dashboard → *SQL Editor* → *New query*. Nacheinander den **vollständigen** Inhalt dieser zwei Dateien einfügen und jeweils *Run* drücken – genau in dieser Reihenfolge:
+   1. `supabase/migrations/20261206000001_init.sql`
+   2. `supabase/migrations/20261207000002_platform.sql` (Unterordner, Ordnerfarben, Anheften, Profilbilder inkl. privatem Speicher-Bucket `avatars`)
+
+   Danach unter *Table Editor* prüfen, dass u. a. `documents`, `folders`, `profiles` existieren, und unter *Storage*, dass der Bucket `avatars` (privat) existiert.
+3. **Authentication → URL Configuration**:
+   - *Site URL*: `https://scriptavelle.netlify.app/` (bzw. die eigene Domain)
+   - *Redirect URLs*: `https://scriptavelle.netlify.app/**` und für die Entwicklung `http://localhost:5173/**`
+4. **Authentication → Sign In / Providers → Email**: *Confirm email* **an**, minimale Passwortlänge **8**.
+5. **E-Mail-Versand (SMTP)**: Der eingebaute Versand von Supabase ist nur zum Ausprobieren gedacht (sehr wenige Mails pro Stunde und – nach aktuellem Stand – nur an Adressen des eigenen Supabase-Teams). Damit sich echte Nutzer registrieren können, unter *Authentication → Emails → SMTP Settings* einen eigenen SMTP-Zugang eintragen. Anbieter mit kostenlosem Kontingent sind z. B. Brevo oder Resend (Absenderdomain bzw. -adresse muss dort bestätigt werden). Ohne eigenen SMTP funktionieren Registrierung und „Passwort vergessen“ für fremde Adressen nicht.
+6. **E-Mail-Vorlagen** (*Authentication → Emails → Templates*): Betreff und Text auf Deutsch anpassen; `{{ .ConfirmationURL }}` muss erhalten bleiben.
+7. **Schlüssel holen**: *Project Settings → API* (bzw. *Data API*/*API Keys*): die **Project URL** und den **anon/publishable** Schlüssel kopieren. **Nicht** den `service_role`/`secret`-Schlüssel!
+8. **Netlify → Site configuration → Environment variables** anlegen:
+
+   | Variable | Wert |
+   | --- | --- |
+   | `VITE_SUPABASE_URL` | Project URL, z. B. `https://abcd1234.supabase.co` |
+   | `VITE_SUPABASE_ANON_KEY` | anon/publishable Schlüssel |
+   | `VITE_SITE_URL` | `https://scriptavelle.netlify.app/` |
+   | `VITE_CONTACT_EMAIL` | öffentliche Kontaktadresse für Impressum/Datenschutz (optional, sonst bleibt der Platzhalter sichtbar) |
+   | `VITE_ENABLE_OAUTH_GOOGLE` / `VITE_ENABLE_OAUTH_APPLE` | nur `true`, wenn Schritt 11 erledigt ist |
+
+   Danach *Deploys → Trigger deploy → Deploy site*. Die Variablen werden beim Bauen eingesetzt; ohne neuen Deploy ändert sich nichts.
+9. **Testen** auf der Live-Seite: registrieren → Bestätigungs-Mail → anmelden → Dokument anlegen → auf einem zweiten Gerät anmelden → Dokument erscheint. Außerdem „Passwort vergessen“ und *Konto → Konto löschen* mit einem Testkonto.
+10. **Ersten Admin festlegen** (optional, siehe Abschnitt 3, Punkt 5).
+11. **Optional Google/Apple**: siehe Abschnitt 3, Punkt 4. Google braucht ein (kostenloses) Google-Cloud-Projekt mit OAuth-Zustimmungsbildschirm; „Mit Apple anmelden“ setzt eine **kostenpflichtige** Apple-Developer-Mitgliedschaft voraus – also nur, wenn diese ohnehin vorhanden ist.
+12. **Rechtstexte ausfüllen** (Abschnitt 6) – vor jeder öffentlichen Bewerbung.
+
+Die `netlify.toml` erlaubt in der Content-Security-Policy bereits Verbindungen zu `https://*.supabase.co`; dort muss nichts geändert werden.
+
+---
+
 ## 1. Benötigte Konten und Zugangsdaten
 
 | Was | Wofür | Wo eintragen | Geheim? |
@@ -38,7 +76,16 @@ npm run dev
 
 Mit eigenem Supabase-Projekt die Werte in `.env.local` eintragen und `npm run dev` neu starten.
 
-Optional mit lokalem Supabase (Docker + Supabase CLI):
+Ohne Docker gibt es einen eingebauten lokalen Ersatz für Supabase (Auth, Datenbank, Speicher, Mail-Postfach) – er braucht nur ein lokales Postgres 15+:
+
+```bash
+PGHOST=/tmp PGPORT=54329 PGUSER=postgres ./scripts/local-backend.sh   # Port 54321
+set -a; . ./.env.local.example; set +a; npm run dev                   # App gegen den Ersatz
+```
+
+Mails (Bestätigung, Passwort) stehen dann unter `http://localhost:54321/__dev/mail?to=<adresse>`. Die Konto-Ende-zu-Ende-Tests laufen damit: `npm run test:e2e:account` (erwartet einen Build in `dist-local/` auf Port 4331, siehe Kopf der Testdatei).
+
+Alternativ mit dem offiziellen lokalen Supabase (Docker + Supabase CLI):
 
 ```bash
 npx supabase init            # einmalig, legt supabase/config.toml an (Migrationen bleiben erhalten)
@@ -60,10 +107,11 @@ npx supabase db reset        # spielt supabase/migrations/*.sql ein
    npx supabase link --project-ref <PROJEKT-ID>
    npx supabase db push
    ```
-   Alternativ den Inhalt von `supabase/migrations/20261206000001_init.sql` im SQL-Editor des Dashboards ausführen.
+   Alternativ beide Dateien in `supabase/migrations/` nacheinander im SQL-Editor des Dashboards ausführen (erst `…0001_init.sql`, dann `…0002_platform.sql`).
 
    Das Schema legt an:
    - die Tabellen `profiles`, `folders`, `documents`, `document_versions`, `user_settings`, `handwritings`, `feedback`, `error_reports`, `feature_flags`, `app_config`, `admins` und `rate_limits`;
+   - den privaten Speicher-Bucket `avatars` (Profilbilder, max. 1 MB, nur eigener Ordner lesbar);
    - RLS für alle Tabellen;
    - Kontingente (5000 Dokumente, 500 Ordner, 30 Handschriften pro Konto), Größenlimits und Ratenbegrenzungen;
    - alle RPC-Funktionen.
@@ -83,9 +131,9 @@ npx supabase db reset        # spielt supabase/migrations/*.sql ein
    insert into public.admins (user_id)
    select id from auth.users where email = 'admin@beispiel.de';
    ```
-   Die Tabelle `admins` ist aus der App heraus nicht beschreibbar. Admins sehen im Admin-Bereich Zählwerte, Fehlerberichte (anonymisiert), Rückmeldungen, Feature-Flags, Wartungsmodus und Ankündigungen. **Private Dokumente sehen sie nie**: Dafür gibt es keine Policy und keine Funktion.
+   Die Tabelle `admins` ist aus der App heraus nicht beschreibbar. Admins sehen im Admin-Bereich Zählwerte, Fehlerberichte (anonymisiert), Rückmeldungen, Feature-Flags, Wartungsmodus und Ankündigungen. In der App sehen sie **keine privaten Dokumente**: Dafür gibt es keine Policy und keine Funktion. Wichtig für die Datenschutzerklärung: Wer Zugang zum Supabase-Dashboard hat, kann die Datenbank technisch trotzdem einsehen – die Inhalte sind nicht Ende-zu-Ende-verschlüsselt. Den Dashboard-Zugang daher klein halten und mit Zwei-Faktor-Anmeldung schützen.
 
-6. **Kontolöschung prüfen**: `delete_my_account()` löscht den Eintrag in `auth.users` (alle Daten hängen per `on delete cascade` daran). Das funktioniert in Supabase-Projekten mit Standardrechten. Ein Testkonto anlegen, in der App unter *Konto → Konto löschen* löschen und kontrollieren, dass es unter *Authentication → Users* verschwunden ist. Falls ein Projekt das verweigert, muss eine Edge Function mit `service_role` die Löschung übernehmen (`supabase.auth.admin.deleteUser`).
+6. **Kontolöschung prüfen**: Die App entfernt zuerst das Profilbild aus dem Speicher, dann löscht `delete_my_account()` den Eintrag in `auth.users` (alle Daten hängen per `on delete cascade` daran). Das funktioniert in Supabase-Projekten mit Standardrechten. Ein Testkonto anlegen, in der App unter *Konto → Konto löschen* löschen und kontrollieren, dass es unter *Authentication → Users* verschwunden ist. Falls ein Projekt das verweigert, muss eine Edge Function mit `service_role` die Löschung übernehmen (`supabase.auth.admin.deleteUser`).
 
 ---
 
@@ -125,7 +173,7 @@ VITE_CONTACT_EMAIL=kontakt@… npm run build
 | Wartungsmodus / Ankündigung | Admin-Bereich. Die App pausiert die Sync und zeigt einen Hinweis; lokales Arbeiten geht weiter |
 | Funktionen abschalten (Registrierung, Vorlagen-Scan, Schriftimport …) | Admin-Bereich → Feature-Flags |
 | Datenbank- und Auth-Logs, Auslastung | Supabase-Dashboard → Logs / Reports |
-| Backups | Supabase: tägliche Backups ab dem Pro-Plan; zusätzlich regelmäßig `npx supabase db dump` |
+| Backups | Supabase: tägliche Backups erst ab dem (kostenpflichtigen) Pro-Plan. Im Free-Tarif regelmäßig selbst sichern: `npx supabase db dump -f backup.sql` (bzw. `pg_dump` mit der Verbindungszeichenfolge aus *Project Settings → Database*) |
 | Verfügbarkeit | externer Uptime-Monitor auf die öffentliche Adresse (z. B. UptimeRobot, Better Stack) |
 
 Fehlerberichte werden nach Bedarf im Admin-Bereich gelöscht („Älter als 30 Tage löschen“). Eine regelmäßige automatische Löschung (z. B. nach 90 Tagen) lässt sich mit `pg_cron` einrichten:
@@ -145,7 +193,8 @@ select cron.schedule('fehlerberichte-aufraeumen', '0 3 * * *',
 - Datenminimierung:
   - Fehlerberichte sind standardmäßig **aus**.
   - Es gibt keine Tracker und keine externen Schriften oder CDNs.
-  - Gespeichert werden nur E-Mail und optionaler Anzeigename.
+  - Im Profil gespeichert werden nur E-Mail, optionaler Anzeigename und optionales Profilbild.
+  - Aussagen zur Verschlüsselung in den Texten sind bewusst zurückhaltend: Übertragung per HTTPS ja, Ende-zu-Ende-Verschlüsselung nein. Die Angabe zur Verschlüsselung der gespeicherten Daten beim Anbieter vor dem Start selbst bei Supabase nachlesen und in der Datenschutzerklärung eintragen.
 - Nutzer können ihre Daten exportieren (*Konto → Daten exportieren*) und ihr Konto vollständig löschen.
 
 ---
@@ -158,6 +207,7 @@ npm test                                  # Unit/Integration
 PGHOST=… PGUSER=… npm run test:db         # Schema, RLS, RPCs gegen echtes Postgres
 PGHOST=… PGUSER=… SCRIPTAVELLE_TEST_PG=1 npm test   # Zwei-Geräte-Sync
 npm run build && npm run test:e2e         # Chromium Desktop/Smartphone + WebKit iPad
+npm run test:e2e:account                  # Konten, Sync, Konflikte, Export, Löschen (lokaler Ersatz-Backend)
 ```
 
 Die GitHub-Actions-Konfiguration (`.github/workflows/ci.yml`) führt alles außer den E2E-WebKit-Tests automatisch aus.
@@ -167,7 +217,7 @@ Manuell vor dem Start prüfen (braucht echte Konten bzw. Geräte):
 - Registrierung → Bestätigungs-Mail → Login
 - Passwort vergessen
 - E-Mail ändern
-- Konto löschen
+- Konto löschen (wird auch automatisch in `npm run test:e2e:account` geprüft)
 - Zwei Geräte gleichzeitig: Konflikt erzeugen und auflösen
 - iPad Safari: PDF → „In Goodnotes öffnen“ über das Teilen-Menü
 - App zum Home-Bildschirm hinzufügen und offline öffnen

@@ -734,7 +734,7 @@ input[type='range']::-webkit-slider-thumb { width: 26px; height: 26px; }
 @media (prefers-reduced-motion: reduce) { .landing { scroll-behavior: auto; } }
 .land-top {
   position: sticky; top: 0; z-index: 10; display: flex; align-items: center; gap: 24px; padding: calc(12px + env(safe-area-inset-top)) clamp(16px, 4vw, 48px) 12px;
-  background: color-mix(in srgb, var(--bg) 86%, transparent); backdrop-filter: blur(12px); -webkit-backdrop-filter: blur(12px); border-bottom: 1px solid color-mix(in srgb, var(--line) 70%, transparent);
+  background: color-mix(in srgb, var(--bg) 94%, transparent); backdrop-filter: blur(16px) saturate(1.2); -webkit-backdrop-filter: blur(16px) saturate(1.2); border-bottom: 1px solid color-mix(in srgb, var(--line) 70%, transparent);
 }
 .land-brand { text-decoration: none; color: inherit; }
 .land-nav { display: flex; gap: 22px; margin-left: auto; }

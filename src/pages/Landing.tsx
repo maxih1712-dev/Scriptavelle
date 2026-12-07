@@ -140,10 +140,10 @@ const FEATURES: { title: string; text: string; icon: ReactNode }[] = [
 ];
 
 const ACCOUNT_BENEFITS = [
-  { icon: '☁', title: 'Cloud-Speicher', text: 'Dokumente, Ordner und Papierkorb sicher in deinem Konto.' },
+  { icon: '☁', title: 'Cloud-Speicher', text: 'Dokumente, Ordner und Papierkorb in deinem Konto – für andere Nutzer nicht sichtbar.' },
   { icon: '⇄', title: 'Auf allen Geräten', text: 'iPad, Mac, Laptop oder Handy – automatisch synchron, auch nach Offline-Phasen.' },
   { icon: '✎', title: 'Deine Handschriften', text: 'Eigene Handschrift, Lieblingsschriften und Schreibprofile überall dabei.' },
-  { icon: '↺', title: 'Versionsverlauf', text: 'Ältere Fassungen wiederherstellen – nichts geht verloren.' },
+  { icon: '↺', title: 'Versionsverlauf', text: 'Bis zu 50 ältere Fassungen je Dokument ansehen und wiederherstellen.' },
   { icon: '▤', title: 'Persönliche Bibliothek', text: 'Ordner mit Farben, Unterordnern und angehefteten Dokumenten.' },
   { icon: '⇩', title: 'Deine Daten gehören dir', text: 'Jederzeit alles exportieren oder das Konto samt Daten löschen.' },
 ];
@@ -164,7 +164,7 @@ const faqFor = (accounts: boolean): { q: string; a: ReactNode }[] => [
   {
     q: 'Was passiert mit meiner eigenen Handschrift?',
     a: accounts
-      ? 'Sie wird nur verwendet, um deinen Text darzustellen. Ohne Konto bleibt sie auf deinem Gerät. Mit Konto wird sie verschlüsselt übertragen und ist nur deinem Konto zugänglich – andere Nutzer sehen sie nicht. Lade nur deine eigene Handschrift hoch – und keine Unterschriften.'
+      ? 'Sie wird nur verwendet, um deinen Text darzustellen. Ohne Konto bleibt sie auf deinem Gerät. Mit Konto wird sie verschlüsselt (HTTPS) übertragen und beim Anbieter gespeichert; Zugriffsregeln sorgen dafür, dass andere Nutzer sie nicht sehen. Lade nur deine eigene Handschrift hoch – und keine Unterschriften.'
       : 'Sie wird nur verwendet, um deinen Text darzustellen, und bleibt auf deinem Gerät. Lade nur deine eigene Handschrift hoch – und keine Unterschriften.',
   },
   { q: 'Kann ich Formeln aus ChatGPT einfügen?', a: 'Ja. Formeln in LaTeX-Schreibweise wie \\frac{a}{b} oder \\sqrt{x} werden beim Einfügen erkannt und handschriftlich gesetzt.' },
@@ -370,7 +370,7 @@ export function Landing() {
               <h3>Deine Daten bleiben bei dir</h3>
               <p>
                 Ohne Konto verlässt kein Dokument dein Gerät.
-                {accounts ? ' Mit Konto werden deine Inhalte verschlüsselt übertragen und so gespeichert, dass nur dein Konto darauf zugreifen kann.' : ''}
+                {accounts ? ' Mit Konto werden deine Inhalte verschlüsselt (HTTPS) übertragen und durch Zugriffsregeln geschützt: Andere Nutzer können sie nicht sehen.' : ''}
               </p>
             </div>
             <div>

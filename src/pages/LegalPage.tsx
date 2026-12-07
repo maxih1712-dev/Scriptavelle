@@ -3,6 +3,7 @@
 // Veröffentlichung ausfüllen und rechtlich prüfen lassen – siehe DEPLOYMENT.md.
 
 import type { ReactNode } from 'react';
+import { oauthProviders } from '../backend/config';
 import { BRAND } from '../branding/brand';
 import { BrandLogo } from '../components/Brand';
 import { navigate, routes } from '../router';
@@ -91,17 +92,32 @@ function Datenschutz() {
 
       <h2>4. Konto und Synchronisierung (freiwillig)</h2>
       <p>
-        Wenn du ein Konto anlegst, verarbeiten wir: E-Mail-Adresse, Passwort (nur als sicherer Hash), optionalen Anzeigenamen, Zeitpunkte von Registrierung und Anmeldung sowie die Inhalte, die du
-        synchronisierst (Dokumente mit bis zu 50 älteren Fassungen, Ordner, Einstellungen, eigene Handschriften). Zweck ist die Bereitstellung deines Kontos und der Synchronisierung zwischen deinen Geräten
-        (Art. 6 Abs. 1 lit. b DSGVO).
+        Wenn du ein Konto anlegst, verarbeiten wir: E-Mail-Adresse, Passwort (nur als sicherer Hash), optionalen Anzeigenamen, optionales Profilbild, Zeitpunkte von Registrierung und Anmeldung sowie die
+        Inhalte, die du synchronisierst (Dokumente mit bis zu 50 älteren Fassungen, Ordner, Einstellungen, Favoriten, eigene Handschriften). Zweck ist die Bereitstellung deines Kontos und der
+        Synchronisierung zwischen deinen Geräten (Art. 6 Abs. 1 lit. b DSGVO).
       </p>
       <p>
         Wir nutzen dafür Supabase (Supabase Inc.) als Auftragsverarbeiter mit Serverstandort <Ph>Region, z. B. Frankfurt am Main (EU)</Ph>. Mit dem Anbieter besteht ein Vertrag zur Auftragsverarbeitung.{' '}
         <Ph>Angaben zu Drittlandübermittlungen und Garantien prüfen, z. B. EU-Standardvertragsklauseln</Ph>. Bestätigungs- und Passwort-E-Mails werden über <Ph>E-Mail-Versanddienst</Ph> versendet.
       </p>
+      {(oauthProviders.google || oauthProviders.apple) && (
+        <p>
+          Wenn du dich mit {[oauthProviders.google && 'Google', oauthProviders.apple && 'Apple'].filter(Boolean).join(' oder ')} anmeldest, erhalten wir von diesem Anbieter deine E-Mail-Adresse und eine
+          Kennung deines dortigen Kontos; dein Passwort dort sehen wir nicht. Für die Verarbeitung beim jeweiligen Anbieter gelten dessen Datenschutzbestimmungen. <Ph>Angaben zu Google/Apple als Anmeldedienst rechtlich prüfen</Ph>
+        </p>
+      )}
       <p>
-        Deine Inhalte sind durch Zugriffsregeln in der Datenbank nur für dich lesbar. Auch Administratoren sehen keine Dokumente, Handschriften oder Einstellungen – nur zusammengefasste Zahlen (z. B. Anzahl
-        der Konten). Wenn du dein Konto löschst, werden alle zugehörigen Daten sofort gelöscht; Sicherungskopien des Anbieters werden nach <Ph>Frist laut Anbieter</Ph> überschrieben.
+        Die Verbindung zur App und zum Server ist verschlüsselt (HTTPS/TLS). Zugriffsregeln in der Datenbank sorgen dafür, dass jedes Konto nur die eigenen Dokumente, Handschriften, Einstellungen und das eigene
+        Profilbild lesen kann. Die Verwaltungsansicht der App zeigt Administratoren nur zusammengefasste Zahlen (z. B. Anzahl der Konten), keine Inhalte. Die Inhalte sind <strong>nicht</strong>{' '}
+        Ende-zu-Ende-verschlüsselt: Über die Datenbankverwaltung des Anbieters hat der Betreiber technisch Zugriff auf die gespeicherten Daten. Zur Verschlüsselung der gespeicherten Daten beim Anbieter:{' '}
+        <Ph>aktuelle Angabe des Anbieters prüfen und eintragen</Ph>.
+      </p>
+      <p>
+        Wenn du dein Konto löschst, werden dein Konto, alle zugehörigen Inhalte und dein Profilbild sofort gelöscht. Sicherungskopien des Anbieters werden nach <Ph>Frist laut Anbieter</Ph> überschrieben.
+      </p>
+      <p>
+        „Angemeldet bleiben“ speichert den Anmeldeschlüssel im Browser-Speicher; ist es ausgeschaltet, gilt die Anmeldung nur, bis du den Browser schließt. Beim Abmelden werden die Kopien deiner Kontodaten von
+        diesem Gerät entfernt.
       </p>
 
       <h2>5. Eigene Handschrift</h2>
@@ -127,7 +143,7 @@ function Datenschutz() {
       </p>
 
       <h2>9. Keine Cookies zu Werbe- oder Analysezwecken</h2>
-      <p>{BRAND.product} setzt keine Tracking-Cookies, keine Analyse-Werkzeuge und keine Werbung ein. Für die Anmeldung wird ein Sitzungsschlüssel im Browser-Speicher abgelegt.</p>
+      <p>{BRAND.product} setzt keine Tracking-Cookies, keine Analyse-Werkzeuge und keine Werbung ein. Für die Anmeldung wird ein Sitzungsschlüssel im Browser-Speicher abgelegt (siehe Abschnitt 4).</p>
 
       <h2>10. Deine Rechte</h2>
       <p>

@@ -81,6 +81,7 @@ async function suite(label, browserType, ctxOpts) {
   await check('„Jetzt losschreiben“ öffnet den Editor mit gerenderter Seite', async () => {
     await page.getByRole('button', { name: 'Jetzt losschreiben' }).first().click();
     await page.waitForURL(/#\/doc\//, { timeout: 10000 });
+    await page.locator('#text').waitFor({ timeout: 15000 }); // Editor geladen (der Reiter erscheint erst danach)
     const previewTab = page.getByRole('tab', { name: 'Vorschau' });
     if (await previewTab.count()) await previewTab.click(); // Smartphone: Text und Vorschau getrennt
     await page.locator('canvas').first().waitFor({ timeout: 15000 });

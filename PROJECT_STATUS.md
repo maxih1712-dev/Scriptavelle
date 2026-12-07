@@ -1,7 +1,7 @@
 # Scriptavelle – Projektstatus
 
 **Produkt:** Scriptavelle („Make it yours.“ · „Your words. Your style.“) · **Studio:** MHL Interactive
-**Version:** 1.0.0 · **Stand:** 07.12.2026 · Hervorgegangen aus „Schreibblatt“ (Git-Tag `schreibblatt-v1`)
+**Version:** 1.1.0 (Plattform-Update) · **Stand:** 07.12.2026 · Hervorgegangen aus „Schreibblatt“ (Git-Tag `schreibblatt-v1`)
 
 ## Kurzfassung
 
@@ -32,7 +32,7 @@ Vor der Veröffentlichung sind noch drei Dinge nötig:
 | **9 Konten** | Supabase Auth: Registrierung mit E-Mail-Bestätigung (Altersabfrage 16+/Eltern, Datenschutz-Kenntnisnahme), Login/Logout, Passwort vergessen/ändern, E-Mail ändern, Profil, Datenexport, Kontolöschung (Bestätigung durch Eintippen von „LÖSCHEN“); optional Google/Apple; Gastmodus; Gast-Dokumente werden erst nach Zustimmung übernommen | `src/backend/auth.ts`, `src/pages/AccountPage.tsx`, `src/components/Banners.tsx` |
 | **10 Dashboard** | Ordner, Favoriten, Papierkorb (30 Tage), Suche, Raster/Liste, Zuletzt bearbeitet, Vorlagen-Start, Duplizieren/Verschieben; Autosave mit sichtbarem Status (Desktop Text, Smartphone Symbol), Notfallkopie in localStorage | `src/pages/Dashboard.tsx`, `src/data/docs.ts` |
 | **11 Cloud-Sync** | Dokumente, Ordner, Favoriten, Presets, Papiervorlagen, Einstellungen, eigene Handschriften. Versionierung serverseitig; Konflikt → beide Fassungen bleiben erhalten („Konflikt – dieses Gerät“); Löschungen als Grabsteine; Versionsverlauf mit Wiederherstellen (bis 50 Versionen); offline weiterarbeiten, später synchronisieren; Konten auf geteilten Geräten getrennt | `src/backend/sync.ts`, `src/components/VersionsDialog.tsx` |
-| **12 Eröffnungsanimation** | ca. 14 s, eine zentrale GSAP-Zeitleiste: (1) das echte Logo des Martin-von-Cochem-Gymnasiums zeichnet sich grün auf Schwarz (untere Linien → Gebäude → Turm → Schriftzug), (2) Standbild mit sehr langsamer Kamerafahrt, (3) Mauszeiger + Fenster „Hausaufgaben.exe reagiert nicht mehr.“ → Klick auf „Beenden“, (4) Turm kippt, Linien und Buchstaben stürzen mit Schwerkraft, Drehung und Aufprall ein (vorberechnete Physik), (5) Linienstücke fliegen zum silbernen MHL-Monogramm + „MHL INTERACTIVE“, (6) weißer Stift schreibt „Scriptavelle“, „Your words. Your style.“, Übergang zur Seite. `public/boot.js` deckt die Seite vor dem ersten Bild schwarz ab; Start erst wenn bereit, Pause bei verdecktem Tab, „Überspringen“/Esc. Einstellungen: Vollständig / Kurz (≈ 6 s) / Nur erster Besuch / Aus, „Intro erneut abspielen“. `prefers-reduced-motion` = nur Überblendungen | `src/intro/*`, `public/boot.js` |
+| **12 Eröffnungsanimation** | ca. 15 s beim ersten Besuch, danach Kurzfassung unter 2 s (Modus „Automatisch“). Eine GSAP-Zeitleiste: (1) das echte Logo des Martin-von-Cochem-Gymnasiums zeichnet sich grün auf Schwarz, mit geglätteten Linien, (2) Mauszeiger zögert natürlich, Fenster „Hausaufgaben.exe reagiert nicht mehr.“, Knöpfe reagieren auf Hover/Klick, (3) vorberechnete Physik: Turm kippt zuerst und reißt den Rest mit; Massen, Trägheit, gestaffeltes Umfallen, Kollisionen mit dem Schuttberg, Ausrollen, Bewegungsunschärfe, Staubpartikel, Zeitlupe, (4) grüne Teile verwandeln sich in das metallische MHL-Monogramm mit silbernen Linien und Lichtkante, (5) Stift schreibt „Scriptavelle“ exakt entlang der Mittellinien jedes Buchstabens (aus der Schrift erzeugt: `scripts/intro-pen-paths.mjs`), Claim „Your words. Your style.“, (6) Schriftzug fliegt passgenau in die Navigation. `public/boot.js` deckt die Seite vor dem ersten Bild ab; „Überspringen“/Esc; Einstellungen: Automatisch / Vollständig / Kurz / Aus, „Intro erneut abspielen“; `prefers-reduced-motion` = nur Überblendungen | `src/intro/*`, `public/boot.js` |
 | **13 Landingpage** | Hero mit echtem Live-Blatt, interaktive Vorschau (eigener Text, Schrift, Stil), Stilvergleich, Funktionen, iPad/Goodnotes, Beispiele (Mathe-Graph, Cornell, Vokabeln), Vorteile, FAQ, Konto/Anmelden, Kontakt, Rechtliches. CTA „Jetzt losschreiben“. Keine erfundenen Bewertungen, Zahlen oder Logos | `src/pages/Landing.tsx`, `src/render/useHandRenderer.ts` |
 | **14 PWA** | Manifest mit Shortcuts, Icons, Standalone; Service Worker (App-Hülle vorab, Schriften bei Bedarf oder alle auf Knopfdruck, Supabase nie gecacht); Offline-Editor; Update-Hinweis; Installationshinweise (iOS-Anleitung) | `public/manifest.webmanifest`, `src/pwa/*`, `vite.config.ts` |
 | **15 Admin** | Statistik (nur Zählwerte), Fehlerberichte (ohne Nutzer-ID), Rückmeldungen, Feature-Flags, Wartungsmodus, Ankündigung, ausgeblendete Schriften, Version/Build-Zeit. Rechte serverseitig (`is_admin()`); **kein Zugriff auf private Dokumente** | `src/pages/AdminPage.tsx`, Migration |
@@ -59,18 +59,21 @@ Vor der Veröffentlichung sind noch drei Dinge nötig:
 
 | Suite | Befehl | Ergebnis |
 | --- | --- | --- |
-| Lint | `npm run lint` | 0 Fehler, 28 Hinweise (React-Compiler-Regeln, kein Funktionsfehler) |
+| Lint | `npm run lint` | 0 Fehler, 44 Hinweise (React-Compiler-Regeln, ungenutzte catch-Parameter; kein Funktionsfehler) |
 | Typen + Build | `npm run build` | bestanden |
-| Unit/Integration | `npm test` | **36 bestanden**. Engine mit echtem HarfBuzz (Seed-Reproduzierbarkeit, Lesbarkeit, Seitenumbruch, Formate, PDF), Zufall, Funktionsterme, Grafiken, Formel-Parser, Homographie, Seitenauswahl, Einstellungen, Sync-Entscheidungen, lokale Bibliothek |
+| Unit/Integration | `npm test` | **40 bestanden** (10 weitere nur mit Postgres, s. u.): Engine mit echtem HarfBuzz, Zufall, Funktionsterme, Grafiken, Formel-Parser, Homographie, Seitenauswahl, Einstellungen inkl. Intro-Modus-Migration, Intro-Geometrie und deterministische Einsturz-Physik |
 | Zwei-Geräte-Sync | `SCRIPTAVELLE_TEST_PG=1 npm test` | **10 bestanden**, gegen echtes Postgres 16 mit RLS als Rolle `authenticated`: Hochladen/Herunterladen, Änderungen übernehmen, Konflikt mit Kopie, Ordner/Favoriten/Papierkorb, endgültige Löschung, Einstellungen zusammenführen, offline arbeiten → später hochladen, Gast-Übernahme nach Zustimmung, Handschriften, Kontentrennung |
-| Datenbank | `npm run test:db` | **52 Prüfungen bestanden**: RLS (fremde Daten unsichtbar/unveränderbar), Admin-Schranken, Kontingente, Größenlimits, Versionen, Konflikte, Ratenbegrenzung, Export, Kontolöschung |
+| Datenbank | `npm run test:db` | **64 Prüfungen bestanden**: Unterordner/Ordnerkreise, Ordnerfarben, Anheften, Profilbild-Speicher nur für das eigene Konto, RLS (fremde Daten unsichtbar/unveränderbar), Admin-Schranken, Kontingente, Größenlimits, Versionen, Konflikte, Ratenbegrenzung, Export, Kontolöschung |
 | End-to-End | `npm run build && npm run test:e2e` | **30 bestanden** (je 10 in Chromium Desktop, Chromium Smartphone, WebKit iPad): Eröffnung + Überspringen + einmal pro Sitzung, Landingpage mit echter Engine, „Jetzt losschreiben“, Autosave über Neuladen, echter PDF-Download, Bibliothek + Suche, ehrlicher Gastmodus, Rechtsseiten, Dunkelmodus, keine Seitenfehler |
+| Konten End-to-End | `npm run test:e2e:account` | **15 bestanden**, iPad (WebKit) + Mac (Chromium) gegen den lokalen Supabase-Ersatz: Gastdokument → Registrierung mit Bestätigungsmail (Login vorher gesperrt) → Übernahme der Gastdaten, Begrüßung + Avatar-Menü, Dokument erscheint auf dem zweiten Gerät, Bearbeiten in beide Richtungen, Favoriten/Schreibprofil, Offline-Bearbeitung mit späterem Upload, gleichzeitige Änderung → Konfliktkopie, fremdes Konto sieht nichts, Passwort vergessen/neu, Profilbild, Datenexport, Kontolöschung, Abmelden entfernt Kontodaten vom Gerät |
+| Intro-Aufnahme | Playwright-Video + Einzelbilder | in Echtzeit aufgenommen und Bild für Bild geprüft (Desktop, 810 × 1080, 1080 × 810): Zeichnen, Dialog, Einsturz, MHL, Schreiben, Flug in die Navigation; Bildzeiten p50 16,7 ms / p95 33 ms (Headless). Dauer ≈ 15 s voll, ≈ 2 s kurz |
+| iPad-Größen | Playwright-Screenshots | 810 × 1080 und 1080 × 810: Startseite, Bibliothek, Editor (Seitenleisten einklappbar, Fokusmodus), Konto, Einstellungen |
 | Offline/PWA | manuell mit Playwright | Service Worker aktiv; Editor startet offline (auch ohne vorherigen Editor-Besuch); 42/42 Schriften offline speicherbar |
 | CSP | manuell mit Playwright | empfohlene Policy ohne Verstöße (Landing, Editor, PDF, Export-Dialog) |
 
 ## Bekannte Probleme und Grenzen
 
-- **Auth gegen echten Supabase-Auth-Server nicht automatisch getestet**: In der Entwicklungsumgebung lief kein GoTrue. Datenbank, RLS und Sync sind gegen echtes Postgres getestet; die Auth-Aufrufe sind Standard-`supabase-js`. Registrierung, Mails, Passwort-Reset und OAuth **vor dem Start manuell prüfen**.
+- **Auth gegen echten Supabase-Auth-Server nicht automatisch getestet**: Getestet wird gegen einen selbst geschriebenen lokalen Ersatz (`dev/local-supabase/`), der die von der App genutzten Auth-/Storage-Aufrufe nachbildet – nicht gegen GoTrue selbst. Datenbank, RLS und Sync sind gegen echtes Postgres getestet; die Auth-Aufrufe sind Standard-`supabase-js`. Registrierung, Mails, Passwort-Reset und OAuth **vor dem Start manuell prüfen**.
 - **Kontolöschung** löscht direkt aus `auth.users` (security definer). Das klappt bei Standard-Supabase. Falls nicht, ist eine Edge Function nötig (siehe DEPLOYMENT.md, Abschnitt 3.6).
 - **Eigene Handschrift**: Grundversion. Buchstaben werden gezeichnet oder aus einer Vorlage gescannt; kein Lernen aus Fließtext, keine Verbindungsstriche zwischen eigenen Buchstaben. Fehlende Zeichen kommen aus der Standardschrift.
 - **Goodnotes**: Import als PDF/Bild; die Schrift ist dort nicht als Stiftstrich bearbeitbar (Goodnotes bietet dafür keine Schnittstelle).
@@ -92,9 +95,9 @@ Vollständige Liste mit Ablageort: [DEPLOYMENT.md → Abschnitt 1](DEPLOYMENT.md
 
 ## Nächste Schritte
 
-1. Supabase-Projekt (EU-Region) anlegen, Migration einspielen, SMTP und Redirect-URLs setzen, ersten Admin eintragen (DEPLOYMENT.md, Abschnitt 3).
+1. Supabase-Projekt (Free, EU-Region) anlegen, **beide** Migrationen einspielen, SMTP und Redirect-URLs setzen, Umgebungsvariablen in Netlify eintragen – Schritt für Schritt in DEPLOYMENT.md, Abschnitt 0.
 2. Platzhalter in Impressum, Datenschutz und Nutzungsbedingungen ausfüllen und juristisch prüfen lassen; AV-Verträge abschließen.
-3. Hosting mit `deploy/_headers.example` einrichten, Domain mit HTTPS.
+3. Optional eigene Domain bei Netlify (HTTPS kommt automatisch); `netlify.toml` enthält bereits die Sicherheits-Header.
 4. Manueller Abnahmetest mit echten Konten und Geräten (Liste in DEPLOYMENT.md, Abschnitt 7), besonders auf iPad: Goodnotes-Import, Installation, Offline.
 5. Optional später:
    - Realtime-Sync;
@@ -116,3 +119,7 @@ Vollständige Liste mit Ablageort: [DEPLOYMENT.md → Abschnitt 1](DEPLOYMENT.md
 | `a8bd204` | S5 Supabase-Backend, Konten, Cloud-Sync, Versionsverlauf, Admin |
 | `bdea5ae` | S6 Branding, PWA, Landingpage, Rechtsseiten, Eröffnungsanimation |
 | S7 | Tests (Unit/E2E), Formate A3/A6/Letter, Smartphone-Kopfzeile, Doku, CI |
+| `c2513f9` | Plattform: Unterordner, Ordnerfarben, Anheften, Profilbilder, lokaler Supabase-Ersatz |
+| `8e7891b` | Konto-UI, Speicherstatus, neue Bibliothek (Ordnerbaum, Drag-and-drop, Mehrfachauswahl) |
+| `0d4b193` | Konto-Tests, Passwort-Reset, Fokusmodus, größere Schriftproben |
+| `d616ab4` | Intro neu: Einsturz-Physik, metallisches MHL, echter Schreibpfad, Kurzfassung |
