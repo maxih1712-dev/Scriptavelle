@@ -25,7 +25,7 @@ export function Avatar({ size = 36, className = '' }: { size?: number; className
   );
 }
 
-export function AccountButton({ guestCta = 'both' }: { guestCta?: 'both' | 'login' }) {
+export function AccountButton({ guestCta = 'both' }: { guestCta?: 'both' | 'login' | 'icon' }) {
   const auth = useAuth();
   const sync = useSync();
   const [open, setOpen] = useState(false);
@@ -54,6 +54,15 @@ export function AccountButton({ guestCta = 'both' }: { guestCta?: 'both' | 'logi
   }, [open]);
 
   if (auth.status === 'disabled' || auth.status === 'loading') return null;
+  if (auth.status !== 'signed-in' && guestCta === 'icon')
+    return (
+      <button type="button" className="icon-btn account-guest" onClick={() => navigate(routes.account('anmelden'))} aria-label="Anmelden oder kostenlos registrieren" title="Anmelden">
+        <svg viewBox="0 0 24 24" width="20" height="20" aria-hidden>
+          <circle cx="12" cy="8.5" r="3.6" fill="none" stroke="currentColor" strokeWidth="1.8" />
+          <path d="M4.8 19.5c1.3-3.3 4-5 7.2-5s5.9 1.7 7.2 5" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" />
+        </svg>
+      </button>
+    );
   if (auth.status !== 'signed-in')
     return (
       <div className="account-cta">

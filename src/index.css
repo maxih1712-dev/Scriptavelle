@@ -933,3 +933,55 @@ html[data-intro] .app-shell > :not(.cine-intro) { visibility: hidden; }
 .audit-table th, .audit-table td { text-align: left; padding: 8px; border-bottom: 1px solid var(--line); vertical-align: top; }
 .audit-table td.hint { max-width: 320px; word-break: break-word; }
 .plain-list { text-align: left; margin: 0 auto 12px; max-width: 520px; line-height: 1.6; }
+
+/* Cloud-Hinweis in der Bibliothek (nur Gäste) */
+.cloud-hint {
+  display: flex;
+  gap: 14px;
+  align-items: flex-start;
+  margin: 0 0 28px;
+  padding: 16px 18px;
+  border: 1px solid var(--line);
+  border-radius: 16px;
+  background: color-mix(in srgb, var(--accent) 6%, var(--surface));
+  color: var(--text);
+}
+.cloud-hint > svg {
+  flex: none;
+  color: var(--accent);
+  margin-top: 2px;
+}
+.cloud-hint p {
+  margin: 4px 0 10px;
+  color: var(--muted);
+  max-width: 62ch;
+}
+.cloud-hint .button-row {
+  gap: 8px;
+}
+.account-guest {
+  flex: none;
+  width: 44px;
+  height: 44px;
+}
+
+/* Touchgeräte (iPad, Apple Pencil, Finger): Trefferflächen mindestens 44 px */
+@media (pointer: coarse) {
+  .icon-btn {
+    width: 44px;
+    height: 44px;
+  }
+  .icon-btn.small,
+  .nav-item.folder .menu-wrap .icon-btn {
+    position: relative;
+  }
+  .icon-btn.small::after,
+  .nav-item.folder .menu-wrap .icon-btn::after {
+    content: '';
+    position: absolute;
+    inset: -7px;
+  }
+  .btn-small {
+    min-height: 44px;
+  }
+}

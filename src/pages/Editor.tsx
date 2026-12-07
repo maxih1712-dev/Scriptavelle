@@ -27,6 +27,7 @@ import { migrateSettings } from '../engine/settings';
 import { FONTS_CHANGED } from '../fonts/manager';
 import { useAuth } from '../backend/auth';
 import { SyncBadge } from '../components/SyncBadge';
+import { AccountButton } from '../components/AccountButton';
 import { VersionsDialog } from '../components/VersionsDialog';
 import { navigate, routes } from '../router';
 import { BrandMark } from '../components/Brand';
@@ -651,6 +652,7 @@ export function Editor({ doc }: { doc: DocRecord }) {
           </svg>
           {quickBusy ? 'Wird erstellt …' : <>PDF<span className="label-long"> herunterladen</span></>}
         </button>
+        <AccountButton guestCta="icon" />
       </header>
 
       <main className="workspace">

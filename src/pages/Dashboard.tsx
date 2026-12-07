@@ -678,6 +678,7 @@ export function Dashboard({ view }: { view: string }) {
                   Was schreibst du heute?
                 </p>
               </section>
+              <CloudHint />
 
               <section className="dash-section" aria-labelledby="h-new">
                 <h2 id="h-new" className="dash-title">
@@ -1063,5 +1064,53 @@ export function Dashboard({ view }: { view: string }) {
         </div>
       )}
     </div>
+  );
+}
+
+const CLOUD_HINT_KEY = 'scriptavelle.cloudHint.hidden';
+
+/** Hinweis für Gäste: Dokumente liegen nur auf diesem Gerät. */
+function CloudHint() {
+  const auth = useAuth();
+  const [hidden, setHidden] = useState(() => {
+    try {
+      return Number(localStorage.getItem(CLOUD_HINT_KEY) ?? 0) > Date.now();
+    } catch {
+      return false;
+    }
+  });
+  if (auth.status !== 'signed-out' || hidden) return null;
+  return (
+    <aside className="cloud-hint" aria-label="Cloud-Speicherung">
+      <svg viewBox="0 0 24 24" width="26" height="26" aria-hidden>
+        <path d="M7 18.5h10.2a4.3 4.3 0 00.6-8.56A6 6 0 006.3 9.2 4.7 4.7 0 007 18.5z" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinejoin="round" />
+      </svg>
+      <div>
+        <strong>Deine Dokumente liegen nur auf diesem Gerät.</strong>
+        <p>Mit einem kostenlosen Konto – auch ganz ohne E-Mail-Adresse – sind Dokumente, Handschriften und Einstellungen in der Cloud gesichert und auf iPad, Mac und Smartphone verfügbar.</p>
+        <div className="button-row">
+          <button type="button" className="btn btn-primary btn-small" onClick={() => navigate(routes.account('registrieren'))}>
+            Kostenlos registrieren
+          </button>
+          <button type="button" className="btn btn-ghost btn-small" onClick={() => navigate(routes.account('anmelden'))}>
+            Anmelden
+          </button>
+          <button
+            type="button"
+            className="btn btn-ghost btn-small"
+            onClick={() => {
+              try {
+                localStorage.setItem(CLOUD_HINT_KEY, String(Date.now() + 14 * 86400_000));
+              } catch {
+                /* egal */
+              }
+              setHidden(true);
+            }}
+          >
+            Später
+          </button>
+        </div>
+      </div>
+    </aside>
   );
 }
