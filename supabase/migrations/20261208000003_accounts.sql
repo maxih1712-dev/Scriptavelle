@@ -1230,4 +1230,9 @@ revoke all on function public.handle_auth_user_update() from public, anon, authe
 revoke all on all functions in schema private from public;
 revoke all on all tables in schema private from public;
 
+-- Ankündigung „Scriptavelle AI“ (nur Hinweis + Demo, keine KI-Anfragen) zentral ein-/ausschaltbar
+insert into public.feature_flags (key, enabled, description) values
+  ('ai_teaser', true, 'Ankündigung „Scriptavelle AI – Demnächst verfügbar“ anzeigen')
+on conflict (key) do nothing;
+
 commit;

@@ -5,7 +5,7 @@
 import { useSyncExternalStore } from 'react';
 import { getSupabase } from './client';
 
-export type FlagKey = 'signup' | 'template_scan' | 'handwriting_creator' | 'feedback' | 'font_import';
+export type FlagKey = 'signup' | 'template_scan' | 'handwriting_creator' | 'feedback' | 'font_import' | 'ai_teaser';
 
 export interface RemoteConfig {
   loaded: boolean;
@@ -22,7 +22,7 @@ export interface RemoteConfig {
 
 const DEFAULTS: RemoteConfig = {
   loaded: false,
-  flags: { signup: true, template_scan: true, handwriting_creator: true, feedback: true, font_import: true },
+  flags: { signup: true, template_scan: true, handwriting_creator: true, feedback: true, font_import: true, ai_teaser: true },
   flagInfo: [],
   maintenance: { enabled: false, message: '' },
   announcement: '',

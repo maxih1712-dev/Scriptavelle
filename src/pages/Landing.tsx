@@ -435,6 +435,7 @@ export function Landing() {
               </mark>
             )}
           </span>
+          <a href={`#/${routes.about()}`}>Über Scriptavelle</a>
           <a href={`#/${routes.legal('impressum')}`}>Impressum</a>
           <a href={`#/${routes.legal('datenschutz')}`}>Datenschutz</a>
           <a href={`#/${routes.legal('nutzungsbedingungen')}`}>Nutzungsbedingungen</a>

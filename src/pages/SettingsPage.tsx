@@ -83,6 +83,16 @@ export function SettingsPage() {
             </button>
           </div>
           <Toggle label="Ton zur Startanimation" hint="Standardmäßig aus" checked={prefs.introSound} onChange={(introSound) => setPrefs({ introSound })} />
+          <Toggle
+            label="Weihnachtsmodus"
+            hint={
+              cfg.seasonal === 'off'
+                ? 'Derzeit zentral ausgeschaltet.'
+                : 'Leichter Schnee auf Startseite und Bibliothek (automatisch vom 1. Dezember bis 6. Januar). Nie im Editor und nie in Exporten.'
+            }
+            checked={!prefs.seasonalOff}
+            onChange={(on) => setPrefs({ seasonalOff: !on })}
+          />
         </section>
         <section className="card-section">
           <h2>Datenschutz</h2>
@@ -178,6 +188,11 @@ export function SettingsPage() {
           <p>
             {BRAND.product} · {BRAND.studio} · Version {__APP_VERSION__}
           </p>
+          <div className="button-row">
+            <button type="button" className="btn btn-secondary" onClick={() => navigate(routes.about())}>
+              Über Scriptavelle
+            </button>
+          </div>
           <p className="links">
             <a href={`#/${routes.legal('impressum')}`}>Impressum</a> · <a href={`#/${routes.legal('datenschutz')}`}>Datenschutz</a> ·{' '}
             <a href={`#/${routes.legal('nutzungsbedingungen')}`}>Nutzungsbedingungen</a>

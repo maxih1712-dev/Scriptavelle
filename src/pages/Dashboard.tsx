@@ -39,6 +39,8 @@ import type { Settings } from '../engine/types';
 import { FONTS_CHANGED, HANDS_CHANGED, listCustomFonts, type FontEntry } from '../fonts/manager';
 import { BUILTIN_FONTS } from '../fonts/registry';
 import { navigate, routes } from '../router';
+import { FestiveGreeting, useFestive } from '../components/Festive';
+import { useRemoteConfig } from '../backend/remoteConfig';
 
 function greeting(name: string): string {
   const h = new Date().getHours();
@@ -99,6 +101,8 @@ export function Dashboard({ view }: { view: string }) {
   const prefs = usePrefs();
   const auth = useAuth();
   const signedIn = auth.status === 'signed-in';
+  const festive = useFestive();
+  const cfg = useRemoteConfig();
   const [q, setQ] = useState('');
   const [sort, setSortState] = useState<Sort>(readSort);
   const [prompt, setPrompt] = useState<Prompt>(null);
@@ -581,8 +585,17 @@ export function Dashboard({ view }: { view: string }) {
         <span>Papierkorb</span>
         <span className="nav-count">{trashCount}</span>
       </button>
+      {cfg.flags.ai_teaser && (
+        <button type="button" className="nav-item nav-ai" onClick={() => navigate(routes.ai())}>
+          <span>Scriptavelle AI</span>
+          <span className="nav-soon">Demnächst</span>
+        </button>
+      )}
       <button type="button" className="nav-item" onClick={() => navigate(routes.settings())}>
         <span>Einstellungen</span>
+      </button>
+      <button type="button" className="nav-item" onClick={() => navigate(routes.about())}>
+        <span>Über Scriptavelle</span>
       </button>
     </nav>
   );
@@ -672,6 +685,7 @@ export function Dashboard({ view }: { view: string }) {
           {isHome && !q && (
             <>
               <section className="dash-hero">
+                {festive && <FestiveGreeting />}
                 <h1>{greeting(signedIn ? auth.displayName : '')}</h1>
                 <p className="lead">
                   {live.length ? `${live.length} ${live.length === 1 ? 'Dokument' : 'Dokumente'}${lib.folders.length ? ` in ${lib.folders.length} ${lib.folders.length === 1 ? 'Ordner' : 'Ordnern'}` : ''}. ` : ''}

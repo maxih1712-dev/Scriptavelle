@@ -144,7 +144,7 @@ select pg_temp.check((select (export_my_data() -> 'documents' -> 0 ->> 'body')) 
 reset role;
 set role anon;
 select set_config('request.jwt.claims', '', false);
-select pg_temp.check((select count(*) from public.feature_flags) = 5, 'Funktionsschalter öffentlich lesbar');
+select pg_temp.check((select count(*) from public.feature_flags) = 6, 'Funktionsschalter öffentlich lesbar');
 select pg_temp.check((select (value ->> 'enabled')::boolean = false from public.app_config where key = 'maintenance'), 'Wartungsstatus öffentlich lesbar');
 do $$ begin
   perform * from public.documents;

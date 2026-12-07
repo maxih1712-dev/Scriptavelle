@@ -6,6 +6,7 @@ import { getDoc, initDocs, useLibrary, type DocRecord } from './data/docs';
 import { Dashboard } from './pages/Dashboard';
 import { Editor } from './pages/Editor';
 import { navigate, routes, useRoute } from './router';
+import { Snowfall, useFestive } from './components/Festive';
 import { useTheme } from './theme';
 import { migrateLegacyDraft } from './data/migrate';
 import { initBackend } from './backend/session';
@@ -18,6 +19,8 @@ const AccountPage = lazy(() => import('./pages/AccountPage').then((m) => ({ defa
 const AdminPage = lazy(() => import('./pages/AdminPage').then((m) => ({ default: m.AdminPage })));
 const LegalPage = lazy(() => import('./pages/LegalPage').then((m) => ({ default: m.LegalPage })));
 const Landing = lazy(() => import('./pages/Landing').then((m) => ({ default: m.Landing })));
+const AboutPage = lazy(() => import('./pages/InfoPages').then((m) => ({ default: m.AboutPage })));
+const AiPage = lazy(() => import('./pages/InfoPages').then((m) => ({ default: m.AiPage })));
 const AuthCallback = lazy(() => import('./pages/AuthCallback').then((m) => ({ default: m.AuthCallback })));
 
 function EditorRoute({ id }: { id: string }) {
@@ -46,6 +49,7 @@ function EditorRoute({ id }: { id: string }) {
 
 export default function App() {
   const route = useRoute();
+  const festive = useFestive();
   useTheme();
   useEffect(() => {
     initDocs().then(migrateLegacyDraft);
@@ -66,6 +70,12 @@ export default function App() {
     case 'admin':
       page = <AdminPage />;
       break;
+    case 'about':
+      page = <AboutPage />;
+      break;
+    case 'ai':
+      page = <AiPage />;
+      break;
     case 'auth-callback':
       page = <AuthCallback />;
       break;
@@ -82,6 +92,7 @@ export default function App() {
   return (
     <div className="app-shell">
       <SystemBanners />
+      {festive && (route.name === 'landing' || route.name === 'dashboard') && <Snowfall />}
       <div className="app-page">
         <Suspense fallback={<div className="page-loading">Wird geladen …</div>}>{page}</Suspense>
       </div>

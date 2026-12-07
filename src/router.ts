@@ -10,6 +10,8 @@ export type Route =
   | { name: 'account'; tab: string }
   | { name: 'settings' }
   | { name: 'admin' }
+  | { name: 'about' }
+  | { name: 'ai' }
   | { name: 'legal'; page: 'datenschutz' | 'impressum' | 'nutzungsbedingungen' }
   | { name: 'auth-callback' };
 
@@ -34,6 +36,10 @@ export function parseHash(hash: string): Route {
       return { name: 'settings' };
     case 'admin':
       return { name: 'admin' };
+    case 'ueber':
+      return { name: 'about' };
+    case 'ai':
+      return { name: 'ai' };
     case 'datenschutz':
     case 'impressum':
     case 'nutzungsbedingungen':
@@ -83,5 +89,7 @@ export const routes = {
   account: (tab = 'profil') => `konto/${tab}`,
   settings: () => 'einstellungen',
   admin: () => 'admin',
+  about: () => 'ueber',
+  ai: () => 'ai',
   legal: (p: 'datenschutz' | 'impressum' | 'nutzungsbedingungen') => p,
 };
