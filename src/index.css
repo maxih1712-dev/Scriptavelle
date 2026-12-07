@@ -878,3 +878,6 @@ html[data-intro] .app-shell > :not(.cine-intro) { visibility: hidden; }
 .mode-narrow .topbar .btn { padding: 0 10px; }
 .mode-narrow .topbar .btn-pdf svg { display: none; }
 .mode-narrow .doc-title { padding: 6px 4px; }
+.cine-fly { position: absolute; inset: 0; transform-origin: 0 0; will-change: transform; }
+.cine-dialog-buttons .wait.hover { background: #eceef3; border-color: #b9bcc7; }
+.cine-dialog-buttons .quit.pressed { box-shadow: inset 0 2px 4px rgba(0, 0, 0, 0.25); }

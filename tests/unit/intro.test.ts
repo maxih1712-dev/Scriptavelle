@@ -22,10 +22,10 @@ describe('Eröffnungsanimation – Geometrie', () => {
   });
 
   it('Einsturz ist deterministisch und landet auf dem Boden', () => {
-    const bodies: Body[] = [{ local: [[-50, 0], [50, 0]], c0: [600, 200], r: 9, start: 0.2, tower: false }];
+    const bodies: Body[] = [{ local: [[-50, 0], [50, 0]], c0: [600, 200], r: 9, start: 0.2, tower: false, mass: 1 }];
     const opts = { duration: 2, fps: 60, floor: 600, left: 0, right: 1200, g: 2400, pivot: [466, 164] as [number, number], tilt: -0.3, tiltDur: 0.9, seed: 3 };
-    const a = simulate(bodies, opts)[0];
-    const b = simulate(bodies, opts)[0];
+    const a = simulate(bodies, opts).tracks[0];
+    const b = simulate(bodies, opts).tracks[0];
     expect(Array.from(a)).toEqual(Array.from(b));
     const lastY = a[a.length - 2];
     expect(lastY).toBeGreaterThan(540);

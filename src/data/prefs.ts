@@ -29,8 +29,9 @@ export interface FontTweak {
   wordSpacing: number;
 }
 
-export type IntroMode = 'full' | 'short' | 'first' | 'off';
-export const INTRO_MODES: IntroMode[] = ['full', 'short', 'first', 'off'];
+/** auto = beim ersten Besuch vollständig, danach kurz (Standard). first = nur beim ersten Besuch. */
+export type IntroMode = 'auto' | 'full' | 'short' | 'first' | 'off';
+export const INTRO_MODES: IntroMode[] = ['auto', 'full', 'short', 'first', 'off'];
 
 export interface Prefs {
   favoriteFonts: string[];
@@ -40,8 +41,10 @@ export interface Prefs {
   fontTweaks: Record<string, FontTweak>;
   previewText: string;
   theme: ThemePref;
-  /** Eröffnungsanimation: vollständig/kurz (je einmal pro Sitzung), nur beim ersten Besuch, aus. */
+  /** Eröffnungsanimation: automatisch, vollständig/kurz (je einmal pro Sitzung), nur beim ersten Besuch, aus. */
   introMode: IntroMode;
+  /** Version der Intro-Einstellung (2 = mit „automatisch“; ältere „full“ waren nur der Standard). */
+  introV: number;
   introSound: boolean;
   /** Technische Fehlerberichte (ohne Dokumentinhalte) senden. */
   errorReports: boolean;
@@ -58,12 +61,19 @@ export const DEFAULT_PREFS: Prefs = {
   fontTweaks: {},
   previewText: '',
   theme: 'system',
-  introMode: 'full',
+  introMode: 'auto',
+  introV: 2,
   introSound: false,
   errorReports: false,
   dashboardView: 'grid',
   updatedAt: 0,
 };
+
+function introModeOf(o: Partial<Prefs> & { intro?: unknown }): IntroMode {
+  const m = INTRO_MODES.includes(o.introMode as IntroMode) ? (o.introMode as IntroMode) : o.intro === false ? 'off' : 'auto';
+  // Früher war „vollständig“ der Standard – ohne bewusste Wahl gilt jetzt „automatisch“
+  return m === 'full' && o.introV !== 2 ? 'auto' : m;
+}
 
 const KEY = 'scriptavelle.prefs.v1';
 const listeners = new Set<() => void>();
@@ -105,7 +115,8 @@ export function sanitizePrefs(v: unknown): Prefs {
     fontTweaks: tweaks,
     previewText: typeof o.previewText === 'string' ? o.previewText.slice(0, 120) : '',
     theme: o.theme === 'light' || o.theme === 'dark' ? o.theme : 'system',
-    introMode: INTRO_MODES.includes(o.introMode as IntroMode) ? (o.introMode as IntroMode) : (o as { intro?: unknown }).intro === false ? 'off' : 'full',
+    introMode: introModeOf(o),
+    introV: 2,
     introSound: o.introSound === true,
     errorReports: o.errorReports === true,
     dashboardView: o.dashboardView === 'list' ? 'list' : 'grid',

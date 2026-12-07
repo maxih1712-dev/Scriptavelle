@@ -11,10 +11,15 @@
       p = JSON.parse(localStorage.getItem('scriptavelle.prefs.v1') || '{}') || {};
     } catch (e) {}
     var mode = p.introMode;
-    if (mode !== 'full' && mode !== 'short' && mode !== 'first' && mode !== 'off') mode = p.intro === false ? 'off' : 'full';
+    if (mode !== 'auto' && mode !== 'full' && mode !== 'short' && mode !== 'first' && mode !== 'off') mode = p.intro === false ? 'off' : 'auto';
+    // früher war „full“ nur der Standard (siehe src/data/prefs.ts)
+    if (mode === 'full' && p.introV !== 2) mode = 'auto';
     if (mode === 'off') return;
     if (sessionStorage.getItem('scriptavelle.intro.shown')) return;
-    if (mode === 'first' && localStorage.getItem('scriptavelle.intro.seen')) return;
+    var seen = localStorage.getItem('scriptavelle.intro.seen');
+    if (mode === 'first' && seen) return;
+    // automatisch: beim ersten Besuch vollständig, danach die Kurzfassung
+    if (mode === 'auto') mode = seen ? 'short' : 'full';
     sessionStorage.setItem('scriptavelle.intro.shown', '1');
     try {
       localStorage.setItem('scriptavelle.intro.seen', '1');

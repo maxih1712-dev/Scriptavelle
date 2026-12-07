@@ -59,17 +59,19 @@ export function SettingsPage() {
             value={prefs.introMode}
             onChange={(introMode) => setPrefs({ introMode })}
             options={[
+              { value: 'auto', label: 'Automatisch', title: 'Beim ersten Besuch vollständig, danach kurz' },
               { value: 'full', label: 'Vollständig', title: 'Vollständige Startanimation (einmal pro Sitzung)' },
               { value: 'short', label: 'Kurz', title: 'Kurze Startanimation (einmal pro Sitzung)' },
-              { value: 'first', label: 'Erster Besuch', title: 'Nur beim ersten Besuch auf diesem Gerät' },
+              ...(prefs.introMode === 'first' ? [{ value: 'first' as IntroMode, label: 'Erster Besuch', title: 'Nur beim ersten Besuch auf diesem Gerät' }] : []),
               { value: 'off', label: 'Aus', title: 'Animation deaktivieren' },
             ]}
           />
           <p className="hint">
             {
               {
+                auto: 'Beim ersten Besuch die vollständige Startanimation (rund 15 Sekunden), danach einmal pro Sitzung die Kurzfassung (unter 2 Sekunden). Jederzeit mit „Überspringen“ oder Esc abbrechbar.',
                 full: 'Vollständige Startanimation, einmal pro Sitzung. Jederzeit mit „Überspringen“ oder Esc abbrechbar.',
-                short: 'Kurze Startanimation (rund 6 Sekunden), einmal pro Sitzung.',
+                short: 'Kurze Startanimation (unter 2 Sekunden), einmal pro Sitzung.',
                 first: 'Die Startanimation läuft nur beim allerersten Besuch auf diesem Gerät.',
                 off: 'Keine Startanimation.',
               }[prefs.introMode]

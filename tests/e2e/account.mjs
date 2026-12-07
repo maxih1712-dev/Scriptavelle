@@ -96,7 +96,7 @@ async function skipIntro(page) {
 const devicesOpen = [];
 async function device(type, opts) {
   const browser = await type.launch();
-  const ctx = await browser.newContext(opts);
+  const ctx = await browser.newContext({ ...opts, acceptDownloads: true });
   // Intro auf Testgeräten aus (es wird separat geprüft)
   await ctx.addInitScript(() => {
     try {
@@ -346,6 +346,27 @@ await check('Profilbild hochladen', async () => {
   await p.locator('.avatar-editor input[type=file]').setInputFiles({ name: 'avatar.png', mimeType: 'image/png', buffer: Buffer.from(png, 'base64') });
   await p.getByText('Profilbild gespeichert').waitFor({ timeout: 10000 });
   assert((await p.locator('img.avatar').count()) > 0, 'Avatar-Bild fehlt');
+});
+
+await check('Kontodaten exportieren und Konto löschen', async () => {
+  const p = other.page;
+  await p.goto(BASE + '?nointro#/konto/profil');
+  const [dl] = await Promise.all([p.waitForEvent('download', { timeout: 15000 }), p.getByRole('button', { name: 'Daten exportieren (JSON)' }).click()]);
+  const { readFileSync } = await import('node:fs');
+  const data = JSON.parse(readFileSync(await dl.path(), 'utf8'));
+  for (const k of ['profile', 'settings', 'folders', 'documents', 'document_versions', 'handwritings']) assert(k in data, `Export ohne „${k}“`);
+  assert(data.profile?.avatar_path, 'Export ohne Profilbild-Verweis');
+  await p.getByRole('button', { name: 'Konto löschen …' }).click();
+  const dlg = p.getByRole('dialog');
+  const final = dlg.getByRole('button', { name: 'Endgültig löschen' });
+  assert(await final.isDisabled(), 'Löschen ohne Bestätigung möglich');
+  await dlg.getByLabel('Tippe LÖSCHEN zur Bestätigung').fill('löschen');
+  await final.click();
+  await p.waitForURL(/#\/start/, { timeout: 15000 });
+  await p.getByRole('button', { name: 'Anmelden' }).first().waitFor();
+  // Anmeldung mit dem gelöschten Konto schlägt fehl
+  const r = await fetch(`${API}/auth/v1/token?grant_type=password`, { method: 'POST', headers: { apikey: ANON, 'content-type': 'application/json' }, body: JSON.stringify({ email: userB.email, password: userB.pw2 }) });
+  assert(!r.ok, `Gelöschtes Konto kann sich noch anmelden (${r.status})`);
 });
 
 await check('Abmelden entfernt Kontodaten vom geteilten Gerät', async () => {

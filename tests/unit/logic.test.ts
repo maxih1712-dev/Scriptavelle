@@ -151,10 +151,13 @@ describe('Einstellungen', () => {
     expect(p.theme).toBe('system');
     expect(p.favoriteFonts).toEqual(['a']);
     expect(p.errorReports).toBe(false);
-    expect(p.introMode).toBe('full');
+    expect(p.introMode).toBe('auto');
     expect(sanitizePrefs({ intro: false }).introMode).toBe('off');
     expect(sanitizePrefs({ introMode: 'first' }).introMode).toBe('first');
-    expect(sanitizePrefs({ introMode: 'laut' }).introMode).toBe('full');
+    expect(sanitizePrefs({ introMode: 'laut' }).introMode).toBe('auto');
+    // alte Einstellung „Vollständig“ (vor der Kurzfassung) wird zu „Automatisch“
+    expect(sanitizePrefs({ introMode: 'full' }).introMode).toBe('auto');
+    expect(sanitizePrefs({ introMode: 'full', introV: 2 }).introMode).toBe('full');
     expect(p.fontTweaks.x).toEqual({ size: 160, wordSpacing: 50 });
     expect(sanitizePrefs(null)).toEqual({ ...DEFAULT_PREFS, updatedAt: 0 });
   });

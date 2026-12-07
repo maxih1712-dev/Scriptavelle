@@ -299,9 +299,19 @@ export function WritingSheet({
       }
     };
     document.addEventListener('visibilitychange', onVis);
+    let coveredAt = 0;
     const frame = (now: number) => {
       raf = requestAnimationFrame(frame);
       if (document.hidden) return;
+      // Während der Eröffnungsanimation (Seite verdeckt) noch nicht schreiben
+      if (document.documentElement.hasAttribute('data-intro')) {
+        if (!coveredAt) coveredAt = now;
+        return;
+      }
+      if (coveredAt) {
+        if (t0 >= 0) paused += now - coveredAt;
+        coveredAt = 0;
+      }
       if (t0 < 0) t0 = now;
       const t = (now - t0 - paused) / 1000;
       if (t >= writeDur + hold + fade) {
