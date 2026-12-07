@@ -1,0 +1,47 @@
+# Prüft jeden Push und Pull Request: Lint, Typen + Build, Unit-Tests,
+# Datenbank (Schema/RLS/RPC), Zwei-Geräte-Sync gegen echtes Postgres und E2E in Chromium.
+name: CI
+
+on:
+  push:
+  pull_request:
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_PASSWORD: postgres
+        ports: ['5432:5432']
+        options: >-
+          --health-cmd "pg_isready -U postgres"
+          --health-interval 5s --health-timeout 5s --health-retries 10
+    env:
+      PGHOST: localhost
+      PGPORT: '5432'
+      PGUSER: postgres
+      PGPASSWORD: postgres
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: npm run lint
+      - run: npm run build
+      - name: Unit- und Sync-Tests
+        run: npm test
+        env:
+          SCRIPTAVELLE_TEST_PG: '1'
+      - name: Datenbanktests
+        run: npm run test:db
+      - name: End-to-End (Chromium)
+        run: |
+          npm i --no-save playwright
+          npx playwright install --with-deps chromium
+          npm run test:e2e
+        env:
+          E2E_BROWSERS: desktop,phone

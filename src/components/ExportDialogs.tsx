@@ -1,3 +1,4 @@
+import { FORMAT_OPTIONS } from '../engine/paper';
 import { useEffect, useRef, useState } from 'react';
 import type { DocumentLayout, Settings } from '../engine/types';
 import { canShareFiles, clipboardImageSupported, copyImage, downloadFile, shareFile, shareOrDownload, type DeliverResult } from '../export/deliver';
@@ -224,8 +225,8 @@ export function ExportDialog({
         </div>
 
         <span className="slider-label">Papierformat</span>
+        <Segmented label="Format" value={settings.format} onChange={(format) => onSettings({ format })} options={FORMAT_OPTIONS} />
         <div className="two-col">
-          <Segmented label="Format" value={settings.format} onChange={(format) => onSettings({ format })} options={[{ value: 'A4', label: 'A4' }, { value: 'A5', label: 'A5' }]} />
           <Segmented
             label="Ausrichtung"
             value={settings.orientation}

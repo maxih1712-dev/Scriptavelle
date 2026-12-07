@@ -299,7 +299,7 @@ export function StudioIntro({ config, product, sound = false, onDone }: { config
       >
         Überspringen
       </button>
-      <span className="sr-only" role="status">
+      <span className="visually-hidden" role="status">
         {config.studio} {config.presents}
       </span>
     </div>

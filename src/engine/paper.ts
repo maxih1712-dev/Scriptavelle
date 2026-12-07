@@ -5,8 +5,18 @@ export const MM = 72 / 25.4;
 export const A4_W = 210 * MM;
 export const A4_H = 297 * MM;
 
+/** Papierformate in mm (Breite × Höhe, hochkant). */
+export const PAGE_FORMATS: Record<Settings['format'], { mm: [number, number]; label: string; scale: number }> = {
+  A3: { mm: [297, 420], label: 'A3', scale: 1.1 },
+  A4: { mm: [210, 297], label: 'A4', scale: 1 },
+  A5: { mm: [148, 210], label: 'A5', scale: 0.8 },
+  A6: { mm: [105, 148], label: 'A6', scale: 0.6 },
+  Letter: { mm: [215.9, 279.4], label: 'Letter', scale: 1 },
+};
+export const FORMAT_OPTIONS = (Object.keys(PAGE_FORMATS) as Settings['format'][]).map((value) => ({ value, label: PAGE_FORMATS[value].label }));
+
 export function pageSize(s: Pick<Settings, 'format' | 'orientation'>): { w: number; h: number } {
-  const [w, h] = s.format === 'A5' ? [148, 210] : [210, 297];
+  const [w, h] = (PAGE_FORMATS[s.format] ?? PAGE_FORMATS.A4).mm;
   return s.orientation === 'landscape' ? { w: h * MM, h: w * MM } : { w: w * MM, h: h * MM };
 }
 
@@ -36,8 +46,8 @@ const LIGHT = (c: [number, number, number], k: number): [number, number, number]
 
 export function buildPaper(s: Settings): PaperGeometry {
   const { w: W, h: H } = pageSize(s);
-  const small = s.format === 'A5';
-  const scale = small ? 0.8 : 1;
+  const scale = (PAGE_FORMATS[s.format] ?? PAGE_FORMATS.A4).scale;
+  const small = scale < 1;
   const pitchMm = normalizeLineSpacing(s.pattern, s.lineSpacing, s.gridSize);
   const pitch = pitchMm * MM;
   const rules: PaperRule[] = [];

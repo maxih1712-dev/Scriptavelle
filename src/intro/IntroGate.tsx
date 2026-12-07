@@ -24,16 +24,19 @@ function shouldShow(): boolean {
 }
 
 export function IntroGate() {
-  const [show, setShow] = useState(shouldShow);
+  const [show, setShow] = useState(() => {
+    const yes = shouldShow();
+    // sofort merken: auch wer während der Animation neu lädt, sieht sie in dieser Sitzung nicht noch einmal
+    if (yes)
+      try {
+        sessionStorage.setItem(KEY, '1');
+      } catch {
+        /* egal */
+      }
+    return yes;
+  });
   if (!show) return null;
-  const done = () => {
-    try {
-      sessionStorage.setItem(KEY, '1');
-    } catch {
-      /* egal */
-    }
-    setShow(false);
-  };
+  const done = () => setShow(false);
   return (
     <StudioIntro
       config={MHL_INTRO}

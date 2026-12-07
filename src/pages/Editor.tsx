@@ -489,6 +489,16 @@ export function Editor({ doc }: { doc: DocRecord }) {
     </div>
   );
 
+  const saveLabel =
+    saved === 'error'
+      ? 'Speichern fehlgeschlagen'
+      : saved === 'saving'
+        ? 'Wird gespeichert …'
+        : saved === 'saved'
+          ? 'Gespeichert'
+          : saved === 'memory'
+            ? 'Nur in dieser Sitzung gespeichert'
+            : '';
   return (
     <div className={`app mode-${mode}`}>
       <header className="topbar">
@@ -542,16 +552,8 @@ export function Editor({ doc }: { doc: DocRecord }) {
             </svg>
           </button>
         )}
-        <span className={`save-state ${saved}`} aria-live="polite">
-          {saved === 'error'
-            ? 'Speichern fehlgeschlagen'
-            : saved === 'saving'
-              ? 'Wird gespeichert …'
-              : saved === 'saved'
-                ? 'Gespeichert'
-                : saved === 'memory'
-                  ? 'Nur in dieser Sitzung gespeichert'
-                  : ''}
+        <span className={`save-state ${saved}`} aria-live="polite" title={saveLabel || undefined}>
+          {saveLabel}
         </span>
         {mode === 'narrow' && (
           <button

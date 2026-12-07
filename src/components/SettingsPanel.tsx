@@ -1,4 +1,4 @@
-import { lineSpacingOptions, normalizeLineSpacing } from '../engine/paper';
+import { lineSpacingOptions, normalizeLineSpacing, FORMAT_OPTIONS } from '../engine/paper';
 import { DEFAULT_SETTINGS, HAND_PRESETS, INK_COLORS, PAPER_KEYS, PAPER_PRESETS, PENS, PRESET_KEYS, STYLE_PRESETS } from '../engine/settings';
 import { newId, setPrefs, usePrefs } from '../data/prefs';
 import { useState } from 'react';
@@ -244,8 +244,8 @@ export function SettingsPanel({ settings: s, fonts, onChange, onFontsChanged, on
             </button>
           ))}
         </div>
+        <Segmented label="Format" value={s.format} onChange={(format) => onChange({ format })} options={FORMAT_OPTIONS} />
         <div className="two-col">
-          <Segmented label="Format" value={s.format} onChange={(format) => onChange({ format })} options={[{ value: 'A4', label: 'A4' }, { value: 'A5', label: 'A5' }]} />
           <Segmented
             label="Ausrichtung"
             value={s.orientation}

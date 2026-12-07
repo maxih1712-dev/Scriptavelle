@@ -813,7 +813,6 @@ input[type='range']::-webkit-slider-thumb { width: 26px; height: 26px; }
 }
 
 /* ---------- Eröffnungsanimation ---------- */
-.sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
 .studio-intro {
   position: fixed; inset: 0; z-index: 1000; background: #f7f4ee; color: #1f2d78;
   display: grid; place-items: center; cursor: pointer; overflow: hidden;
@@ -852,3 +851,26 @@ input[type='range']::-webkit-slider-thumb { width: 26px; height: 26px; }
 }
 .intro-skip:focus-visible { outline: 3px solid #1f2d78; outline-offset: 2px; }
 /* Die Eröffnung spielt bewusst immer auf hellem Papier – auch im dunklen Modus. */
+
+/* Smartphone-Kopfzeile: zwei Reihen (Titel + Aktionen, darunter Text/Vorschau), damit nichts überlappt */
+.mode-narrow .topbar {
+  height: auto; min-height: calc(var(--topbar) + env(safe-area-inset-top));
+  flex-wrap: wrap; row-gap: 6px; padding-top: calc(env(safe-area-inset-top) + 6px); padding-bottom: 6px;
+  padding-left: max(8px, env(safe-area-inset-left)); padding-right: max(10px, env(safe-area-inset-right));
+}
+.mode-narrow .topbar .topbar-spacer { display: none; }
+.mode-narrow .topbar .back-btn .brand-mark { display: none; }
+.mode-narrow .doc-title, .mode-narrow .title-input { flex: 1 1 0; min-width: 0; max-width: none; width: auto; }
+.mode-narrow .view-switch { order: 20; flex: 1 0 100%; min-width: 0; }
+.mode-narrow .topbar .btn { min-height: 40px; }
+
+/* Smartphone: Speicherstatus als kleines Symbol (Text bleibt für Screenreader erhalten) */
+.mode-narrow .save-state { display: inline-flex; align-items: center; justify-content: center; width: 22px; font-size: 0; flex-shrink: 0; }
+.mode-narrow .save-state::before { font-size: 15px; font-weight: 700; line-height: 1; }
+.mode-narrow .save-state.saved::before { content: '✓'; color: var(--ok, #2f8f5b); }
+.mode-narrow .save-state.saving::before { content: '•••'; font-size: 11px; color: var(--muted); }
+.mode-narrow .save-state.error::before { content: '!'; color: var(--danger); }
+.mode-narrow .save-state.memory::before { content: '!'; color: #b7791f; }
+.mode-narrow .topbar .btn { padding: 0 10px; }
+.mode-narrow .topbar .btn-pdf svg { display: none; }
+.mode-narrow .doc-title { padding: 6px 4px; }

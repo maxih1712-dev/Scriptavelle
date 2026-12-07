@@ -2,7 +2,7 @@ export type PatternKind = 'lined' | 'grid' | 'dots' | 'blank' | 'mm' | 'cornell'
 export type PageNumberPos = 'none' | 'bottom-center' | 'bottom-right' | 'top-right';
 export type MarginKind = 'none' | 'left' | 'right' | 'both';
 export type PenKind = 'kuli' | 'fueller' | 'bleistift' | 'fineliner' | 'ipad';
-export type PageFormat = 'A4' | 'A5';
+export type PageFormat = 'A3' | 'A4' | 'A5' | 'A6' | 'Letter';
 export type Orientation = 'portrait' | 'landscape';
 
 export interface Settings {

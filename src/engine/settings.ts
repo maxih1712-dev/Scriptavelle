@@ -245,7 +245,7 @@ export function migrateSettings(raw: Record<string, unknown> | null | undefined)
     };
   }
   if (Array.isArray(r.mathIgnore)) s.mathIgnore = (r.mathIgnore as unknown[]).filter((x): x is string => typeof x === 'string').slice(0, 500);
-  if (!['A4', 'A5'].includes(s.format)) s.format = 'A4';
+  if (!['A3', 'A4', 'A5', 'A6', 'Letter'].includes(s.format)) s.format = 'A4';
   if (!['portrait', 'landscape'].includes(s.orientation)) s.orientation = 'portrait';
   if (!['lined', 'grid', 'dots', 'blank', 'mm', 'cornell'].includes(s.pattern)) s.pattern = 'lined';
   if (!['none', 'bottom-center', 'bottom-right', 'top-right'].includes(s.pageNumbers)) s.pageNumbers = 'none';
