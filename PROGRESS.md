@@ -1,0 +1,134 @@
+# Scriptavelle – PROGRESS (Übergabedatei für die nächste Sitzung)
+
+> **Zuerst lesen.** Diese Datei ist der Einstiegspunkt, um nahtlos weiterzuarbeiten.
+> Stand: 07.12.2026 · Letzter Produktionsstand: `main` @ `989bd5d` (live auf https://scriptavelle.netlify.app)
+> Entwicklungszweig für Version 2.0: **`claude/scriptavelle-v2`** (von `main` abgezweigt)
+
+## 0. Arbeitsregeln (vom Auftraggeber, verbindlich)
+
+- **Nichts an der Produktionsseite veröffentlichen ohne ausdrückliche Freigabe.** Netlify baut jeden Push auf `main` automatisch → V2-Arbeit nur auf `claude/scriptavelle-v2`, Vorschau lokal (`vite preview`). Erst nach Freigabe nach `main` mergen.
+- Keine kostenpflichtigen Dienste ohne Zustimmung. Keine erfundenen persönlichen/rechtlichen Angaben (Platzhalter `<Ph>` in `src/pages/LegalPage.tsx` stehen lassen).
+- Keine erfundenen E-Mail-Adressen als technische Umgehung (gilt für die Registrierung ohne E-Mail).
+- Keine Fake-Funktionen: Login, Sync, Admin-Zahlen müssen echt sein und echt getestet werden.
+- Private Angaben des Auftraggebers nie in Code, Doku oder externe Anfragen.
+- Kein Force-Push auf `main` ohne Erlaubnis (wurde einmal abgelehnt). Commit-Trailer:
+  `Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>` und `Claude-Session: https://claude.ai/code/session_01Pfh8rmgsyn6FBcCnF47V5x`. Git: `user.name Claude`, `user.email noreply@anthropic.com`. Keine Modellbezeichnungen in Commits.
+- Netlify-CSP verbietet Inline-Skripte (deshalb `public/boot.js`).
+- Antworten an den Auftraggeber auf Deutsch, kurz, ehrlich (Tests mit Ergebnis, Einschränkungen benennen).
+
+## 1. Projekt in Kürze
+
+- Web-App/PWA: React 19 + TypeScript, Vite 8, oxlint, Vitest, Playwright. Hash-Router. Lokal-first (IndexedDB), optional Supabase (Auth, Postgres mit RLS, Storage).
+- Handschrift-Engine mit HarfBuzz (WASM): `src/engine/layout.ts` (`layoutDocument`, `drawPage`), Mathe in `src/math`, Grafiken `src/figures`, Export `src/export`.
+- Intro: GSAP-Zeitleiste `src/intro/CineIntro.tsx`, Physik/Geometrie `src/intro/introGeo.ts`, Logo-Daten `src/intro/introArt.ts`, Stiftpfade `src/intro/introPen.ts` (generiert durch `scripts/intro-pen-paths.mjs`), Steuerung `src/intro/IntroGate.tsx` + `public/boot.js`.
+- Konto/Sync: `src/backend/{config,client,auth,sync,remoteConfig,errors,session}.ts`, Seiten `src/pages/{AccountPage,AuthCallback,AdminPage,Dashboard,Editor,SettingsPage,Landing,LegalPage}.tsx`.
+- Datenbank: `supabase/migrations/20261206000001_init.sql`, `20261207000002_platform.sql`; Tests `supabase/tests/*.sql`.
+- Lokaler Supabase-Ersatz (ohne Docker): `dev/local-supabase/server.mjs` + `scripts/local-backend.sh`.
+- Doku: `README.md`, `DEPLOYMENT.md` (Abschnitt 0 = Schritt-für-Schritt Supabase Free + Netlify), `PROJECT_STATUS.md` (Funktionsübersicht, Testergebnisse, Verlauf).
+
+### Befehle
+
+```bash
+npm install
+npm run dev                                   # Gastmodus
+npm run lint && npm test && npm run build     # Lint, Unit, Build
+npm run test:e2e                              # Chromium Desktop/Smartphone + WebKit iPad (Port 4310)
+PGHOST=/tmp PGPORT=54329 PGUSER=postgres npm run test:db              # Schema/RLS (64 Prüfungen)
+PGHOST=/tmp PGPORT=54329 PGUSER=postgres SCRIPTAVELLE_TEST_PG=1 npm test   # Zwei-Geräte-Sync
+# Konto-E2E gegen den lokalen Supabase-Ersatz:
+PGHOST=/tmp PGPORT=54329 PGUSER=postgres ./scripts/local-backend.sh   # Port 54321, Mails: /__dev/mail?to=
+set -a; . ./.env.local.example; set +a; npx vite build --outDir dist-local
+npx vite preview --outDir dist-local --port 4331 --strictPort --bypass-lock &
+npm run test:e2e:account                                              # 15 Prüfungen
+```
+
+In der Cloud-Sitzung: Playwright über `NODE_PATH=/opt/node-tools/node_modules`; lokales Postgres lief auf Socket `/tmp`, Port 54329 (muss in einer neuen Sitzung ggf. neu gestartet werden). Debug: `?introdebug` macht `window.__introTl` erreichbar; `?nointro` überspringt die Intro.
+
+## 2. Abgeschlossen (alles auf `main`, live)
+
+| Stufe | Inhalt |
+| --- | --- |
+| S1–S7 | Handschrift-Engine (Variationsmodell, Stiftmodelle), 42 Schriften, Papier/Formate, Mathe (LaTeX-Teilmenge, Erkennung beim Einfügen), Export (PDF/PNG/JPG/SVG/ZIP, Teilen-Menü für Goodnotes), eigene Handschrift (Zeichnen/Scan), Bibliothek, Supabase-Backend mit RLS, Sync, Admin-RPCs, PWA, Landing, Rechtsseiten (Muster), Dunkelmodus |
+| Plattform-Update P1–P9 | Konten (Registrierung mit Bestätigung, Login, Reset, Angemeldet bleiben, Profilbild, Anzeigename, E-Mail/Passwort ändern, Export, Löschung), Gastdaten-Übernahme ohne Duplikate, Speicherstatus (5 Zustände), Bibliothek mit Ordnerbaum/Farben/Symbolen/Drag-and-drop/Anheften/Mehrfachauswahl/Suche/Versionen, iPad-Optimierungen (810×1080, 1080×810, einklappbare Seitenleisten, Fokusmodus), Startseite (5 Fachbeispiele, Kontovorteile), Datenschutztexte präzisiert |
+| Intro (aktuell live) | Schullogo zeichnet sich, „Hausaufgaben.exe“-Dialog, Physik-Einsturz, metallisches MHL, Stift schreibt „Scriptavelle“, Flug in die Navi. Voll 13,9 s, kurz 1,6 s (live gemessen: Ende nach 14,9 s bzw. 1,9–2,0 s). Modi: Automatisch/Vollständig/Kurz/Aus |
+| Version | `package.json` 1.1.0 |
+
+### Testergebnisse (letzter Lauf, 07.12.2026, simulierte Bildschirmgrößen, keine echten Geräte)
+
+Unit 50/50 (inkl. Postgres-Sync) · DB 64/64 · E2E 30/30 (3× in Folge) · Konto-E2E 15/15 · Lint 0 Fehler · Intro per Video/Frames geprüft (Desktop, 810×1080, 1080×810) · Live-Messung der Intro-Dauer auf Netlify.
+
+## 3. Ursache „keine Anmeldung sichtbar“ auf der Live-Seite (bereits geklärt)
+
+`src/backend/config.ts`: `backendConfigured` ist nur wahr, wenn beim **Build** `VITE_SUPABASE_URL` und `VITE_SUPABASE_ANON_KEY` gesetzt sind. In Netlify sind sie nicht gesetzt (Live-Bundle enthält keine `*.supabase.co`-Adresse) → App zeigt ehrlich „Diese Installation läuft ohne Konto-Server“, Login-Buttons sind ausgeblendet. Der Code ist fertig und gegen den lokalen Ersatz getestet. **Benötigt externe Einrichtung durch den Auftraggeber** (Supabase-Projekt Free, beide Migrationen, SMTP, Redirect-URLs, Netlify-Variablen) → `DEPLOYMENT.md` Abschnitt 0. Danach echter Test gegen echtes Supabase nötig (noch nie geschehen!).
+
+## 4. Offene Anforderungen
+
+### 4.1 NEU, höchste Priorität: Registrierung ohne E-Mail-Pflicht
+
+**Anforderung:** Bei normalen Benutzerkonten ist die E-Mail **optional**. Registrierung ausschließlich mit Benutzername + Passwort muss möglich sein.
+
+- Pflicht: eindeutiger Benutzername, Passwort, Passwort wiederholen. Optional: E-Mail, Anzeigename, Profilbild.
+- Login mit Benutzername **oder** hinterlegter E-Mail.
+- Konten ohne E-Mail: voller Funktionsumfang inkl. Cloud und Sync.
+- Verfügbarkeitsprüfung Benutzername (live, entprellt; Regeln: 3–24 Zeichen `a-z0-9._-`, Groß/Klein egal, reservierte Namen wie admin/owner/support/scriptavelle/mhl sperren).
+- Passwortstärke-Anzeige, Passwort anzeigen/verbergen (44-px-Touchziel, iPad-tauglich, `autocomplete="new-password"`/`username`).
+- **Wiederherstellungscode** bei Registrierung ohne E-Mail (einmal anzeigen, kopieren/als Datei sichern, deutlicher Hinweis „sicher aufbewahren“; serverseitig nur als Hash; Einmalverwendung, danach neuer Code).
+- E-Mail nachträglich hinzufügen (mit Bestätigung).
+- Sichere Passwortwiederherstellung: per E-Mail-Link **oder** Benutzername + Wiederherstellungscode.
+- Schutz vor automatisierten Registrierungen (Turnstile/hCaptcha – kostenlos, Schlüssel nötig – plus Ratenbegrenzung pro IP/Benutzername; bestehende Tabelle `rate_limits` nutzen).
+- Serverseitige Authentifizierung, sichere Speicherung (Passwörter und Codes nur als Argon2id- oder bcrypt-Hash, nie im Klartext).
+- Owner/Admin: bestätigte E-Mail **und** 2FA (TOTP) Pflicht → `is_admin()` zusätzlich an `aal2` und bestätigte E-Mail binden.
+
+**Technische Entscheidung (noch zu verifizieren, bevor gebaut wird):** Supabase-Auth-Passwortanmeldung verlangt E-Mail oder Telefon. Erfundene E-Mails sind verboten. Optionen:
+1. *Bevorzugt prüfen:* Supabase Edge Function `account` (serverseitig, `service_role` nur dort): legt Nutzer ohne E-Mail an (prüfen, ob `auth.admin.createUser` ohne E-Mail/Telefon erlaubt ist; alternativ anonymer Nutzer, `is_anonymous` → dauerhaft), speichert Benutzername + Passwort-Hash + Code-Hash in eigener, per RLS gesperrter Tabelle (`private.credentials`), und stellt beim Login eine Supabase-Sitzung aus. Knackpunkt: Sitzungsausgabe für einen bestehenden Nutzer ohne E-Mail (Admin-API bietet das nicht direkt; eigenes JWT mit Projekt-Signaturschlüssel prüfen – bei neuen asymmetrischen Schlüsseln evtl. nicht möglich).
+2. *Fallback:* Eigener Auth-Dienst (Netlify Function oder Edge Function) mit eigenem JWT (Supabase „Third-party Auth“ bzw. JWT-Secret), RLS weiter über `auth.uid()`; Tabellen referenzieren dann statt `auth.users` eine eigene `accounts`-Tabelle → Migration der Fremdschlüssel nötig.
+Entscheidung dokumentieren, im lokalen Ersatz (`dev/local-supabase/server.mjs`) nachbilden, E2E erweitern (Registrierung ohne E-Mail, Login per Name/E-Mail, Code-Reset, E-Mail nachtragen).
+
+### 4.2 Version 2.0 – Auftrag (Prioritäten laut Auftraggeber)
+
+**P1**
+- [ ] 01 Analyse der Live-Seite mit Playwright (Intro 1./2. Besuch, alle Bereiche, Konsole, Netzwerk, Ladezeiten, SW/Cache, Breakpoints), Vorher-Screenshots nach `docs/screenshots/v1/`.
+- [ ] 04 Echtes Kontosystem: inkl. 4.1; Positionen: Startseite oben rechts [Anmelden][Kostenlos registrieren], Editor Profilsymbol oben rechts, Einstellungen „Mein Konto“, Bibliothek Cloud-Hinweis. Gastmodus bleibt vollständig. Übernahme-Dialog „Möchtest du deine bisherigen Dokumente und Favoriten in dein Konto übernehmen?“ (existiert, Text prüfen). Nicht als „fertig“ melden ohne echten Test gegen echtes Supabase.
+- [ ] 02/03 iPad-First + Schriftauswahl neu: Hochformat **Bottom Sheet** mit 3 Zuständen (≈30/55/88 %), Griff + Buttons, feste Kopfzeile, Suche, Kategorien ohne Abschneiden, **ein** Scrollbereich, bleibt beim Auswählen offen, Vorschau aktualisiert sofort, Seitennavigation passt sich an. Querformat: ein-/ausblendbare, vergrößerbare Seitenleiste, ggf. 2 Spalten. Schriftkarten (Name, echte Vorschau, Herz unabhängig von Auswahl, blauer Rahmen + Haken). Kategorien: Alle, Favoriten, Zuletzt, Natürlich, iPad-Handschrift, Apple-Pencil-Stil, Schülerhandschrift, Schnelle Mitschrift, Ordentlich, Unordentlich, Schreibschrift, Druckschrift, Klein und eng, Groß und locker, Mathematik. Favoriten sortierbar, zuletzt verwendete Schrift wiederherstellen. Vorschautext wählbar (Standard, eigener Dokumenttext, Alphabet, Zahlen/Mathe, eigener Text). Testgrößen je hoch/quer: 768×1024, 810×1080, 820×1180, 834×1194, 1024×1366, Split View, ab 375 px, Tastatur ein/aus, Home-Bildschirm. Touchziele ≥ 44 px, keine Hover-only-Funktionen, Safe Areas, `dvh`, Zustand beim Drehen erhalten.
+- [ ] Datensicherheit: bestehende lokale Dokumente bei allen Migrationen erhalten.
+
+**P2**
+- [ ] 05 Cloud: zusätzlich Vorlagen, Farben, zuletzt verwendete Dokumente, Darstellungsoptionen syncen; Statusmeldungen inkl. „Synchronisierung fehlgeschlagen“ (prüfen, was schon da ist: `SyncBadge.tsx`).
+- [ ] 06 Bibliothek: Bereiche Zuletzt/Alle/Favoriten/Ordner/Vorlagen/Papierkorb, Sortierung Datum/Name, Raster/Liste, Miniaturen (vorhanden), Metazeile „Heute, 14:32 · 3 Seiten“, Long-Press-Kontextmenü auf dem iPad.
+- [ ] 07 Admin `/admin`: Rollen OWNER/ADMIN/SUPPORT/USER/GUEST serverseitig (Rollen-Tabelle + RLS + RPCs mit Protokoll), Benutzerverwaltung, sperren/entsperren, Sitzungen widerrufen (Edge Function mit service_role), Wartungsmodus/Ankündigungen/Feature-Flags (teils vorhanden), Weihnachtsmodus, Intro-Einstellungen, Supportanfragen, Fehlerberichte, Audit-Log, Systemstatus; nur echte Zahlen. Support-Freigabe einzelner Dokumente: zeitlich begrenzt, widerrufbar, protokolliert. Erster Owner nur per SQL/CLI (Anleitung), 2FA + bestätigte E-Mail Pflicht.
+- [ ] 08 **Intro neu:** Schullogo, MVCG, Schulname, Schulparodie („Hausaufgaben.exe“) **vollständig entfernen**. Erster Besuch 5–6 s: eleganter Einstieg → MHL Interactive → Stift schreibt „Scriptavelle“ (Stiftspitze exakt auf dem Pfad, vorhandene `introPen.ts` weiterverwenden) → Pause → Claim „Your words. / Your style.“ → weicher Übergang (vorhandener Flug in die Navi). Kurz 2,4–2,7 s (ruhiger, Schriftzug vollständig wahrnehmbar, kurzer Halt). Einstellungen: Vollständig/Kurz/Aus/Erneut abspielen; reduced motion; nicht bei Dokument-/Tabwechsel neu starten. Danach `introArt.ts`, Physik-Code und Logo-Hinweise in Doku entfernen bzw. aufräumen; Unit-Tests anpassen.
+
+**P3**
+- [ ] 09 Handschrift: Regler Natürlichkeit, Schreibtempo, Neigung, Druck, Strichstärke, Wort-/Buchstabenabstand, Grundlinienschwankung; Presets (Saubere iPad-Mitschrift, Normaler Schultag, Schnelle Unterrichtsnotizen, Hektische Mitschrift, Klein kompakt, Lockere Schülerhandschrift, Ordentliche Mathematik, Persönliche Notizen); reproduzierbarer Seed je Dokument (vorhanden – prüfen); Glyphenprüfung äöüÄÖÜß, Zahlen, Satzzeichen, Mathe.
+- [ ] 10 Mathe: `\pm \cdot \times \leq \geq \pi \alpha \Delta`, `x_{1,2}`, Mitternachtsformel als Testfall, Markdown/Unicode-Mathe, Gleichungssysteme, Log, Vektoren, Integrale, Summen; keine Zeilenüberschneidung (kariert/liniert); Erkennung abschaltbar; fehlerhafte Eingaben zerstören Text nicht.
+- [ ] 11 Export/Goodnotes iPad: Formate prüfen inkl. „Bearbeitbares Scriptavelle-Projekt“ (Import/Export-Datei), Ablauf Goodnotes über Web Share, Fallback-Download, Speicher bei langen Dokumenten.
+- [ ] 15 Performance/PWA: Ladezeit (Hauptbundle ~800 kB aufteilen), Schriften, Splashscreen, sichere Updates ohne Datenverlust.
+
+**P4**
+- [ ] 12 „Scriptavelle AI – Think it. Write it. – Demnächst verfügbar“: dezenter Eintrag Startseite + Editor, Infoansicht (Text siehe Auftrag), vorgefertigte, klar gekennzeichnete Demo („Erkläre mir exponentielles Wachstum“), keine echten KI-Aufrufe; Architekturkonzept `docs/AI_ARCHITECTURE.md` (OpenAI/Anthropic/Gemini, eigene API, MCP, Dokumente aus externen KI-Apps erstellen).
+- [ ] 13 Weihnachtsmodus: zentrale Konfiguration Auto (1.12.–6.1.)/An/Aus, Owner-Steuerung im Admin, Nutzer kann abschalten; dezent (Schnee in Intro, goldene Lichtpunkte, kleine Schneeflocke), nie im Editor/Export (außer optionaler Weihnachtsvorlage), leistungsschonend.
+- [ ] 14 Designsystem, Microinteractions, „Über Scriptavelle“ (Version 2.0, © 2026 MHL Interactive), Dark Mode prüfen.
+
+**P5**
+- [ ] 16 Tests 1–7 (Gast, Konto, geräteübergreifend, iPad, Mathe, Admin, Stabilität 1/5/10/20 Seiten), Chromium + Firefox + WebKit, Screenshots je Größe visuell prüfen; klar „simuliert“ vs. „echtes Gerät“ kennzeichnen.
+- [ ] 18 Abschluss: Quellcode, `.env.example` ohne Geheimnisse, Migrationen, Setup- und Owner-Anleitung, Funktions- und Fehlerübersicht, Screenshots, ehrlicher Testbericht, manuelle Schritte, Projekt-ZIP, lokale Vorschau. **Keine Veröffentlichung ohne Freigabe.**
+
+### 4.3 Sonstiges offen
+
+- Zwei alte Commits (`aaf2770`, `6585575`) haben Autor `dev@localhost` → GitHub „Unverified“. Beheben nur per Historien-Neuschreibung + Force-Push auf `main` → **Entscheidung des Auftraggebers ausstehend**.
+- Rechtstexte: Platzhalter ausfüllen (Auftraggeber), rechtliche Prüfung, AV-Verträge.
+- Auth noch nie gegen echtes Supabase getestet (nur lokaler Ersatz).
+
+## 5. Technische Entscheidungen (bisher)
+
+- Lokal-first: IndexedDB ist die Quelle der Wahrheit auf dem Gerät; Sync lädt hoch/herunter, Konflikte erzeugen Konfliktkopien statt Überschreiben. Abmelden entfernt Kontodaten vom Gerät (geteilte iPads).
+- Supabase nur mit anon-Schlüssel im Frontend; Sicherheit über RLS. `service_role` nie im Frontend.
+- Kontolöschung: RPC `delete_my_account()` (security definer, löscht `auth.users`, Kaskade); Profilbild vorher per Storage-API entfernt.
+- Intro: Modus wird in `public/boot.js` vor dem ersten Bild entschieden (`data-intro` am `<html>`), Intro ohne Suspense geladen (React-Suspense-Drosselung ~300 ms), Schlussflug richtet sich an Textbreite/Grundlinie des Navi-Schriftzugs aus.
+- Netlify: `netlify.toml` mit CSP (`connect-src` erlaubt `*.supabase.co`), `no-cache` für `sw.js`/`index.html`/Manifest.
+
+## 6. Aktuelle Aufgabe / nächster Schritt
+
+1. Branch `claude/scriptavelle-v2` auschecken, `npm install`, Tests einmal laufen lassen.
+2. Abschnitt 01 (Analyse + Vorher-Screenshots), dann 4.1 Registrierung ohne E-Mail (Entscheidung verifizieren) und 03 Schriftauswahl-Bottom-Sheet.
+3. Diese Datei nach jedem größeren Schritt aktualisieren und committen/pushen (nur auf den V2-Branch).
