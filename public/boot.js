@@ -14,6 +14,13 @@
     if (mode !== 'auto' && mode !== 'full' && mode !== 'short' && mode !== 'first' && mode !== 'off') mode = p.intro === false ? 'off' : 'auto';
     // früher war „full“ nur der Standard (siehe src/data/prefs.ts)
     if (mode === 'full' && p.introV !== 2) mode = 'auto';
+    // ohne eigene Wahl gilt die Vorgabe des Owners (zuletzt geladene Betriebskonfiguration)
+    if (!p.introSet) {
+      try {
+        var rc = JSON.parse(localStorage.getItem('scriptavelle.remoteConfig.v1') || '{}') || {};
+        if (rc.introDefault === 'full' || rc.introDefault === 'short' || rc.introDefault === 'off') mode = rc.introDefault;
+      } catch (e) {}
+    }
     if (mode === 'off') return;
     if (sessionStorage.getItem('scriptavelle.intro.shown')) return;
     var seen = localStorage.getItem('scriptavelle.intro.seen');

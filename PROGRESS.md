@@ -138,10 +138,11 @@ Unit 50/50 (inkl. Postgres-Sync) · DB 64/64 · E2E 30/30 (3× in Folge) · Kont
 | 04 + 4.1 Kontosystem (Benutzername ohne E-Mail, Login Name/E-Mail, Wiederherstellungscode, E-Mail nachtragen, Geräte/Sitzungen, 2FA, Turnstile-Anbindung, Honigtopf) | erledigt, Konto-E2E 34/34, DB-Tests (3 Suiten) grün |
 | 07 Verwaltung `/admin` (Überblick/Benutzer/Support/Betrieb/Fehler/Protokoll, Rollen, Sperren, Sitzungen, Weihnachts- und Intro-Vorgabe, Audit) | erledigt, im Konto-E2E geprüft (Owner + TOTP, Sperren/Entsperren, Audit) |
 | 03 Schriftauswahl: iPad hoch/schmal = Bottom Sheet (30/55/88 %, Griff ziehen/antippen, Pfeiltasten, Wischen schließt, über der Tastatur), quer ≥ 900 px = Seitenleiste (300–680 px ziehbar, ab 560 px zweispaltig, ersetzt die rechte Leiste); Karten mit echter Vorschau, Herz unabhängig, blauer Rahmen + Haken, bleibt bei Auswahl offen, „↺ vorherige Schrift“; 15 Kategorien + weitere, Favoriten sortierbar, Zuletzt verwendet; Vorschautext Standard/Dokument/Alphabet/Zahlen-Mathe/eigener Text; neue Dokumente starten mit der zuletzt genutzten Schrift; Zustand bleibt bei Drehung | erledigt. Geprüft (WebKit, simuliert, keine echten Geräte): 768×1024, 810×1080, 820×1180, 834×1194, 1024×1366 je hoch und quer, Split View 375/507 px, Dunkelmodus, simulierte Bildschirmtastatur, Ziehen mit Maus. Neuer Gast-E2E-Test (Kategorie, Auswahl, Favorit, Neuladen) auf Desktop, Smartphone, iPad grün |
-| 08 Intro neu | als Nächstes |
-| 09–15, 16 Tests, 18 Abschluss | offen |
+| 08 Intro neu ohne Schulbezug: MHL-Monogramm (silber, Lichtreflex) → Stift schreibt „Scriptavelle“ → „Your words. / Your style.“ → Wortmarke fliegt in die Navigation. Voll 5,55 s, kurz 2,55 s, reduzierte Bewegung nur Überblendungen (≈ 3 s / 1,7 s), Modi Automatisch/Vollständig/Kurz/Aus + „Erneut abspielen“, Owner-Vorgabe gilt ohne eigene Wahl (`introSet`), Schnee im Weihnachtsmodus. Schullogo-Daten (`introArt.ts`), Dialog und Einsturz-Physik entfernt | erledigt. Geprüft per Einzelbildern (WebKit, simuliert) 810×1080, 1194×834, 390×844, reduzierte Bewegung; Unit-Test prüft Dauer und Reihenfolge |
+| 13 Weihnachtsmodus, 12 Scriptavelle AI, 14 Über-Ansicht | als Nächstes |
+| 05/06/09–11/15, 16 Tests, 18 Abschluss | offen |
 
 Bekannt: Favoriten werden beim Zusammenführen vereinigt – ein auf zwei Geräten gleichzeitig entfernter Favorit kann zurückkehren (wird mit 05 Sync behoben). Intro-E2E auf WebKit unter Last einmal zeitabhängig fehlgeschlagen, einzeln grün (Intro wird ohnehin neu gebaut).
 
-Nächster Schritt: Intro (08), danach 13/12/14, Bibliothek (06), Handschrift (09), Mathe (10), Export (11).
+Nächster Schritt: Weihnachtsmodus (13), Scriptavelle AI (12), Über-Ansicht (14), dann Bibliothek (06), Handschrift (09), Mathe (10), Export (11).
 Diese Datei nach jedem größeren Schritt aktualisieren und committen/pushen (nur auf den V2-Branch).

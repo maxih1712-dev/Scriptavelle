@@ -4,6 +4,8 @@
 
 import { Component, useEffect, useRef, useState, type ReactNode } from 'react';
 import { getPrefs } from '../data/prefs';
+import { getRemoteConfig } from '../backend/remoteConfig';
+import { festiveActive } from '../data/seasonal';
 import { INTRO_REPLAY_EVENT } from './introControl';
 import type { IntroPlayMode } from './CineIntro';
 
@@ -84,6 +86,7 @@ export function IntroGate() {
       <Cine
         mode={mode}
         sound={getPrefs().introSound}
+        festive={festiveActive(getRemoteConfig().seasonal, getPrefs().seasonalOff)}
         onStart={() => {
           started.current = true;
         }}

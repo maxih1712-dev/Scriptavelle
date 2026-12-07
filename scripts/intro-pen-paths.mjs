@@ -7,9 +7,9 @@ import { createRequire } from 'node:module';
 
 const require = createRequire(import.meta.url);
 const { chromium } = require('playwright');
-const src = readFileSync(new URL('../src/intro/introArt.ts', import.meta.url), 'utf8');
-const ART = JSON.parse(src.slice(src.indexOf('= {') + 2, src.lastIndexOf('};') + 1));
-const glyphs = ART.word.glyphs;
+const src = readFileSync(new URL('../src/intro/introWord.ts', import.meta.url), 'utf8');
+const WORD = JSON.parse(src.slice(src.indexOf('= {') + 2, src.lastIndexOf('};') + 1));
+const glyphs = WORD.glyphs;
 
 // Startpunkt je Buchstabe (Anteil der Glyphenbox: x von links, y von oben)
 const HINTS = [

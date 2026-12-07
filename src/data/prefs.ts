@@ -50,7 +50,11 @@ export interface Prefs {
   introMode: IntroMode;
   /** Version der Intro-Einstellung (2 = mit „automatisch“; ältere „full“ waren nur der Standard). */
   introV: number;
+  /** Intro bewusst gewählt – sonst gilt die Vorgabe des Owners (remoteConfig.introDefault). */
+  introSet: boolean;
   introSound: boolean;
+  /** Weihnachtsmodus für sich selbst ausschalten. */
+  seasonalOff: boolean;
   /** Technische Fehlerberichte (ohne Dokumentinhalte) senden. */
   errorReports: boolean;
   dashboardView: 'grid' | 'list';
@@ -69,7 +73,9 @@ export const DEFAULT_PREFS: Prefs = {
   theme: 'system',
   introMode: 'auto',
   introV: 2,
+  introSet: false,
   introSound: false,
+  seasonalOff: false,
   errorReports: false,
   dashboardView: 'grid',
   updatedAt: 0,
@@ -124,7 +130,9 @@ export function sanitizePrefs(v: unknown): Prefs {
     theme: o.theme === 'light' || o.theme === 'dark' ? o.theme : 'system',
     introMode: introModeOf(o),
     introV: 2,
+    introSet: o.introSet === true,
     introSound: o.introSound === true,
+    seasonalOff: o.seasonalOff === true,
     errorReports: o.errorReports === true,
     dashboardView: o.dashboardView === 'list' ? 'list' : 'grid',
     updatedAt: typeof o.updatedAt === 'number' ? o.updatedAt : 0,

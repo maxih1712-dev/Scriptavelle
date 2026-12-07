@@ -54,7 +54,7 @@ src/
   data/        lokale Bibliothek (IndexedDB), Einstellungen, Vorlagen
   backend/     Supabase: Auth, Sync, Fernkonfiguration, Fehlerberichte (optional, lazy geladen)
   pages/       Landingpage, Bibliothek, Editor, Konto, Einstellungen, Admin, Rechtsseiten
-  intro/       Eröffnungsanimation (GSAP-Zeitleiste, vektorisiertes Schullogo, Physik)
+  intro/       Eröffnungsanimation (GSAP-Zeitleiste: MHL-Monogramm, Stift schreibt „Scriptavelle“, Slogan)
   pwa/         Service Worker (Vorlage) und Installationslogik
 supabase/      Migrationen und Datenbanktests
 tests/         Unit-, Sync- und E2E-Tests
@@ -164,4 +164,4 @@ Lizenztexte liegen in `public/fonts/licenses/` und sind in der App unter „Lize
 
 ## Marke
 
-„Scriptavelle“ und „MHL Interactive“ sind in `src/branding/brand.ts` zentral konfiguriert. Die Eröffnungsanimation verwendet das **echte Logo des Martin-von-Cochem-Gymnasiums** (vektorisiert in `src/intro/introArt.ts`). Die Rechte am Logo liegen bei der Schule: Vor einer öffentlichen Bewerbung von Scriptavelle sollte ihre Zustimmung eingeholt werden.
+„Scriptavelle“ und „MHL Interactive“ sind in `src/branding/brand.ts` zentral konfiguriert. Die Eröffnungsanimation (ab 2.0) enthält keine Schulbezüge mehr: MHL-Monogramm → ein Stift schreibt die Wortmarke „Scriptavelle“ (Instrument Serif, SIL OFL, als Pfade in `src/intro/introWord.ts`) → „Your words. / Your style.“ Vollständig ca. 5,6 s beim ersten Besuch, danach ca. 2,6 s; Modi Automatisch / Vollständig / Kurz / Aus und „Erneut abspielen“ in den Einstellungen; der Owner legt den Standard für Nutzer ohne eigene Wahl fest.

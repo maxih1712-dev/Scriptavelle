@@ -821,29 +821,9 @@ html[data-intro] .app-shell > :not(.cine-intro) { visibility: hidden; }
   visibility: visible; user-select: none; -webkit-user-select: none; -webkit-tap-highlight-color: transparent;
   touch-action: none; contain: strict;
 }
-.cine-cam { position: absolute; inset: 0; transform-origin: 50% 50%; will-change: transform; }
 .cine-stage { display: block; width: 100%; height: 100%; overflow: visible; }
 .cine-studio { font: 500 30px var(--font-ui); }
-.cine-claim { font: italic 400 40px var(--font-display); }
-.cine-dialog {
-  position: absolute; left: 50%; top: 50%; width: min(372px, 88vw); margin: -78px 0 0 calc(min(372px, 88vw) / -2);
-  background: #f4f4f6; color: #1b1c22; border-radius: 12px; overflow: hidden;
-  box-shadow: 0 24px 70px rgba(0, 0, 0, 0.55), 0 0 0 1px rgba(255, 255, 255, 0.08);
-  font: 13px/1.4 var(--font-ui); will-change: transform, opacity;
-}
-.cine-dialog-title { display: flex; justify-content: space-between; align-items: center; padding: 8px 12px; background: #e4e5ea; font-weight: 600; font-size: 12.5px; color: #3c3f4a; }
-.cine-dialog-x { font-size: 17px; line-height: 1; color: #6a6e7c; }
-.cine-dialog-body { display: flex; gap: 14px; padding: 16px 16px 6px; align-items: flex-start; }
-.cine-dialog-body svg { flex: none; }
-.cine-dialog-body strong { display: block; font-size: 14.5px; margin-bottom: 4px; }
-.cine-dialog-body p { margin: 0; color: #5a5e6b; font-size: 12.5px; }
-.cine-dialog-buttons { display: flex; justify-content: flex-end; gap: 8px; padding: 12px 16px 16px; }
-.cine-dialog-buttons span { min-width: 84px; padding: 7px 14px; border-radius: 7px; text-align: center; font-weight: 600; background: #fff; border: 1px solid #c9cbd3; color: #30323a; transition: background 0.12s, transform 0.08s; }
-.cine-dialog-buttons .quit { background: #2f6fe4; border-color: #2a62c9; color: #fff; }
-.cine-dialog-buttons .quit.hover { background: #2760cc; }
-.cine-dialog-buttons .quit.pressed { background: #1f4fa8; transform: scale(0.96); }
-.cine-cursor { position: absolute; left: 0; top: 0; width: 26px; height: 34px; will-change: transform; filter: drop-shadow(0 2px 3px rgba(0, 0, 0, 0.5)); pointer-events: none; }
-.cine-ripple { position: absolute; left: -22px; top: -22px; width: 44px; height: 44px; border-radius: 50%; border: 2px solid rgba(255, 255, 255, 0.8); pointer-events: none; }
+.cine-claim { font: italic 400 50px var(--font-display); }
 .cine-skip {
   position: absolute; right: max(18px, env(safe-area-inset-right)); bottom: max(18px, env(safe-area-inset-bottom));
   min-height: 36px; padding: 0 16px; border-radius: 999px; border: 1px solid rgba(255, 255, 255, 0.16);
@@ -854,7 +834,6 @@ html[data-intro] .app-shell > :not(.cine-intro) { visibility: hidden; }
 .cine-skip:hover, .cine-skip:focus-visible { color: #fff; background: rgba(255, 255, 255, 0.12); }
 .cine-skip:focus-visible { outline: 2px solid rgba(255, 255, 255, 0.7); outline-offset: 2px; }
 .intro-mode { flex-wrap: wrap; }
-@media (orientation: portrait) and (max-width: 700px) { .cine-dialog { top: 50%; margin-top: 70px; } }
 
 /* Smartphone-Kopfzeile: zwei Reihen (Titel + Aktionen, darunter Text/Vorschau), damit nichts überlappt */
 .mode-narrow .topbar {
@@ -879,8 +858,6 @@ html[data-intro] .app-shell > :not(.cine-intro) { visibility: hidden; }
 .mode-narrow .topbar .btn-pdf svg { display: none; }
 .mode-narrow .doc-title { padding: 6px 4px; }
 .cine-fly { position: absolute; inset: 0; transform-origin: 0 0; will-change: transform; }
-.cine-dialog-buttons .wait.hover { background: #eceef3; border-color: #b9bcc7; }
-.cine-dialog-buttons .quit.pressed { box-shadow: inset 0 2px 4px rgba(0, 0, 0, 0.25); }
 
 /* ---------------------------------------------------------------- Konto 2.0 */
 .sub-form { display: flex; flex-direction: column; gap: 10px; padding-top: 14px; border-top: 1px solid var(--line); }
