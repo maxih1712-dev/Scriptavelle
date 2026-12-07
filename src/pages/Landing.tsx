@@ -5,7 +5,7 @@ import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { BRAND } from '../branding/brand';
 import { BrandLogo } from '../components/Brand';
 import { openNewDoc } from '../data/actions';
-import { useLibrary } from '../data/docs';
+import { allDocs, initDocs, useLibrary } from '../data/docs';
 import { STARTERS, paper } from '../data/starters';
 import { DEFAULT_SETTINGS, STYLE_PRESETS } from '../engine/settings';
 import type { Settings } from '../engine/types';
@@ -34,7 +34,14 @@ const PREVIEW_FONTS = [
 const COMPARE = ['clean', 'everyday', 'quick', 'fountain', 'pencil'];
 const COMPARE_TEXT = 'Die Würde des Menschen ist unantastbar.';
 
-function startWriting() {
+async function startWriting() {
+  await initDocs();
+  // Vorhandenes, noch unverändertes Beispiel wiederverwenden statt immer neue Kopien anzulegen
+  const existing = allDocs().find((d) => d.sample && !d.deletedAt);
+  if (existing) {
+    navigate(routes.doc(existing.id));
+    return existing;
+  }
   return openNewDoc({ text: SAMPLE_TEXT, title: 'Mein erstes Blatt', sample: true, settings: { ...DEFAULT_SETTINGS, ...STARTERS[0].settings } as Settings });
 }
 

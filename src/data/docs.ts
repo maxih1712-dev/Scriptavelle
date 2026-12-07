@@ -22,6 +22,10 @@ export interface DocRecord {
   /** Beispieldokument: Einfügen ersetzt den Inhalt */
   sample: boolean;
   currentPage: number;
+  /** oben angeheftet */
+  pinned: boolean;
+  /** eigene Reihenfolge (Drag-and-drop); null = nach Datum */
+  position: number | null;
   createdAt: number;
   updatedAt: number;
   deletedAt: number | null;
@@ -36,9 +40,19 @@ export interface DocRecord {
   ownerId: string | null;
 }
 
+export const FOLDER_COLORS = ['ink', 'sky', 'teal', 'green', 'amber', 'coral', 'rose', 'violet', 'slate'] as const;
+export type FolderColor = (typeof FOLDER_COLORS)[number];
+export const FOLDER_ICONS = ['folder', 'book', 'math', 'flask', 'globe', 'pen', 'music', 'star', 'heart', 'leaf', 'code', 'clock'] as const;
+export type FolderIcon = (typeof FOLDER_ICONS)[number];
+
 export interface FolderRecord {
   id: string;
   name: string;
+  /** übergeordneter Ordner (null = oberste Ebene) */
+  parentId: string | null;
+  color: FolderColor;
+  icon: FolderIcon;
+  position: number | null;
   createdAt: number;
   updatedAt: number;
   deletedAt: number | null;
@@ -63,7 +77,7 @@ const listeners = new Set<() => void>();
 function emit() {
   snapshot = {
     docs: [...docs.values()].filter(visible).sort((a, b) => b.updatedAt - a.updatedAt),
-    folders: [...folders.values()].filter(visible).sort((a, b) => a.name.localeCompare(b.name, 'de')),
+    folders: [...folders.values()].filter(visible).sort((a, b) => (a.position ?? 1e12) - (b.position ?? 1e12) || a.name.localeCompare(b.name, 'de')),
     loaded: true,
     persistent,
   };
@@ -82,10 +96,30 @@ export function sanitizeDoc(raw: Partial<DocRecord> & { id: string }): DocRecord
     favorite: raw.favorite === true,
     sample: raw.sample === true,
     currentPage: typeof raw.currentPage === 'number' ? raw.currentPage : 0,
+    pinned: raw.pinned === true,
+    position: typeof raw.position === 'number' && Number.isFinite(raw.position) ? raw.position : null,
     createdAt: typeof raw.createdAt === 'number' ? raw.createdAt : now,
     updatedAt: typeof raw.updatedAt === 'number' ? raw.updatedAt : now,
     deletedAt: typeof raw.deletedAt === 'number' ? raw.deletedAt : null,
     thumb: typeof raw.thumb === 'string' && raw.thumb.length < 400_000 ? raw.thumb : undefined,
+    remoteVersion: typeof raw.remoteVersion === 'number' ? raw.remoteVersion : null,
+    dirty: raw.dirty !== false,
+    ownerId: typeof raw.ownerId === 'string' ? raw.ownerId : null,
+  };
+}
+
+export function sanitizeFolder(raw: Partial<FolderRecord> & { id: string }): FolderRecord {
+  const now = Date.now();
+  return {
+    id: String(raw.id),
+    name: typeof raw.name === 'string' && raw.name.trim() ? raw.name.slice(0, 80) : 'Ordner',
+    parentId: typeof raw.parentId === 'string' && raw.parentId !== raw.id ? raw.parentId : null,
+    color: (FOLDER_COLORS as readonly string[]).includes(raw.color as string) ? (raw.color as FolderColor) : 'ink',
+    icon: (FOLDER_ICONS as readonly string[]).includes(raw.icon as string) ? (raw.icon as FolderIcon) : 'folder',
+    position: typeof raw.position === 'number' && Number.isFinite(raw.position) ? raw.position : null,
+    createdAt: typeof raw.createdAt === 'number' ? raw.createdAt : now,
+    updatedAt: typeof raw.updatedAt === 'number' ? raw.updatedAt : now,
+    deletedAt: typeof raw.deletedAt === 'number' ? raw.deletedAt : null,
     remoteVersion: typeof raw.remoteVersion === 'number' ? raw.remoteVersion : null,
     dirty: raw.dirty !== false,
     ownerId: typeof raw.ownerId === 'string' ? raw.ownerId : null,
@@ -111,7 +145,7 @@ export function initDocs(): Promise<void> {
         tx<FolderRecord[]>(FOLDERS, 'readonly', (s) => s.getAll() as IDBRequest<FolderRecord[]>),
       ]);
       docs = new Map(d.map((x) => [x.id, sanitizeDoc(x)]));
-      folders = new Map(f.map((x) => [x.id, x]));
+      folders = new Map(f.map((x) => [x.id, sanitizeFolder(x)]));
     } catch {
       persistent = false;
     }
@@ -293,7 +327,7 @@ export async function putRemoteDoc(d: DocRecord) {
 export async function duplicateDoc(id: string): Promise<DocRecord | null> {
   const d = docs.get(id);
   if (!d) return null;
-  return createDoc({ ...d, title: `${d.title} (Kopie)`, titleLocked: true, favorite: false, sample: false, ownerId: d.ownerId, settings: { ...d.settings } });
+  return createDoc({ ...d, title: `${d.title} (Kopie)`, titleLocked: true, favorite: false, pinned: false, position: null, sample: false, ownerId: d.ownerId, settings: { ...d.settings } });
 }
 
 export const trashDoc = (id: string) => updateDoc(id, { deletedAt: Date.now() });
@@ -326,10 +360,10 @@ export async function emptyTrash() {
 
 // ---------- Ordner ----------
 
-export async function createFolder(name: string): Promise<FolderRecord> {
+export async function createFolder(name: string, init: Partial<Pick<FolderRecord, 'parentId' | 'color' | 'icon'>> = {}): Promise<FolderRecord> {
   await initDocs();
   const now = Date.now();
-  const f: FolderRecord = { id: newId(), name: name.trim().slice(0, 60) || 'Neuer Ordner', createdAt: now, updatedAt: now, deletedAt: null, remoteVersion: null, dirty: true, ownerId: activeUser };
+  const f = sanitizeFolder({ ...init, id: newId(), name: name.trim().slice(0, 60) || 'Neuer Ordner', createdAt: now, updatedAt: now, deletedAt: null, remoteVersion: null, dirty: true, ownerId: activeUser });
   folders.set(f.id, f);
   await writeFolder(f).catch(() => undefined);
   emit();
@@ -339,7 +373,8 @@ export async function createFolder(name: string): Promise<FolderRecord> {
 export async function updateFolder(id: string, patch: Partial<FolderRecord>, fromSync = false) {
   const cur = folders.get(id);
   if (!cur) return;
-  const next = { ...cur, ...patch, id, updatedAt: fromSync ? (patch.updatedAt ?? cur.updatedAt) : Date.now(), dirty: fromSync ? false : true };
+  if (patch.parentId && wouldCycle(id, patch.parentId)) return;
+  const next = sanitizeFolder({ ...cur, ...patch, id, updatedAt: fromSync ? (patch.updatedAt ?? cur.updatedAt) : Date.now(), dirty: fromSync ? false : true });
   folders.set(id, next);
   await writeFolder(next).catch(() => undefined);
   emit();
@@ -362,10 +397,33 @@ export async function removeFolderLocal(id: string, notify = true) {
   if (notify) emit();
 }
 
-/** Ordner löschen: Dokumente darin bleiben erhalten (ohne Ordner). */
+/** Würde `parent` als Elternordner von `id` einen Kreis erzeugen? */
+export function wouldCycle(id: string, parent: string | null): boolean {
+  let cur = parent;
+  for (let i = 0; cur && i < 20; i++) {
+    if (cur === id) return true;
+    cur = folders.get(cur)?.parentId ?? null;
+  }
+  return false;
+}
+
+/** Pfad vom obersten Ordner bis `id` (für Brotkrumen). */
+export function folderPath(id: string | null): FolderRecord[] {
+  const out: FolderRecord[] = [];
+  let cur = id ? folders.get(id) : undefined;
+  for (let i = 0; cur && i < 20; i++) {
+    out.unshift(cur);
+    cur = cur.parentId ? folders.get(cur.parentId) : undefined;
+  }
+  return out;
+}
+
+/** Ordner löschen: Dokumente und Unterordner wandern eine Ebene nach oben. */
 export async function deleteFolder(id: string) {
   const f = folders.get(id);
-  for (const d of [...docs.values()]) if (d.folderId === id) await updateDoc(d.id, { folderId: null });
+  const up = f?.parentId ?? null;
+  for (const d of [...docs.values()]) if (d.folderId === id) await updateDoc(d.id, { folderId: up });
+  for (const sub of [...folders.values()]) if (sub.parentId === id) await updateFolder(sub.id, { parentId: up });
   folders.delete(id);
   if (f && f.remoteVersion !== null && f.ownerId) pendingDeletes.add(`folder:${f.ownerId}:${id}`);
   savePendingDeletes();

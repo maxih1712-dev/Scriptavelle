@@ -14,9 +14,12 @@ export interface AuthState {
   /** Rückkehr über „Passwort vergessen“-Link: neues Passwort setzen */
   recovery: boolean;
   isAdmin: boolean;
+  /** Profilbild als lokale Bild-URL (oder leer) */
+  avatarUrl: string;
+  avatarPath: string | null;
 }
 
-let state: AuthState = { status: backendConfigured ? 'loading' : 'disabled', user: null, displayName: '', recovery: false, isAdmin: false };
+let state: AuthState = { status: backendConfigured ? 'loading' : 'disabled', user: null, displayName: '', recovery: false, isAdmin: false, avatarUrl: '', avatarPath: null };
 const listeners = new Set<() => void>();
 const userListeners = new Set<(user: User | null) => void>();
 
@@ -49,23 +52,119 @@ export function onUserChange(fn: (user: User | null) => void) {
   return () => userListeners.delete(fn);
 }
 
+const AVATAR_CACHE = 'scriptavelle.avatar.v1';
+
+function cachedAvatar(uid: string): { path: string; url: string } | null {
+  try {
+    const c = JSON.parse(localStorage.getItem(AVATAR_CACHE) || 'null');
+    return c && c.uid === uid && typeof c.url === 'string' ? c : null;
+  } catch {
+    return null;
+  }
+}
+function cacheAvatar(uid: string, path: string | null, url: string) {
+  try {
+    if (!path) localStorage.removeItem(AVATAR_CACHE);
+    else localStorage.setItem(AVATAR_CACHE, JSON.stringify({ uid, path, url }));
+  } catch {
+    /* Speicher voll – egal */
+  }
+}
+const blobToDataUrl = (b: Blob) =>
+  new Promise<string>((resolve, reject) => {
+    const r = new FileReader();
+    r.onload = () => resolve(String(r.result));
+    r.onerror = () => reject(r.error);
+    r.readAsDataURL(b);
+  });
+
 async function loadProfile(user: User) {
   const sb = await getSupabase();
   if (!sb) return;
   const [{ data: profile }, { data: admin }] = await Promise.all([
-    sb.from('profiles').select('display_name').eq('id', user.id).maybeSingle(),
+    sb.from('profiles').select('display_name, avatar_path').eq('id', user.id).maybeSingle(),
     sb.rpc('is_admin'),
   ]);
   if (state.user?.id !== user.id) return;
-  set({ displayName: profile?.display_name ?? '', isAdmin: admin === true });
+  const path = (profile?.avatar_path as string | null) ?? null;
+  set({ displayName: profile?.display_name ?? '', isAdmin: admin === true, avatarPath: path });
+  const cached = cachedAvatar(user.id);
+  if (!path) {
+    cacheAvatar(user.id, null, '');
+    set({ avatarUrl: '' });
+  } else if (cached?.path === path) {
+    set({ avatarUrl: cached.url });
+  } else {
+    const { data } = await sb.storage.from('avatars').download(path);
+    if (data && state.user?.id === user.id) {
+      const url = await blobToDataUrl(data);
+      cacheAvatar(user.id, path, url);
+      set({ avatarUrl: url });
+    }
+  }
+}
+
+/** Bild auf 256 × 256 zuschneiden und verkleinern (WebP, sonst JPEG). */
+async function squareImage(file: Blob): Promise<Blob> {
+  const bmp = await createImageBitmap(file);
+  const side = Math.min(bmp.width, bmp.height);
+  const c = document.createElement('canvas');
+  c.width = c.height = 256;
+  const g = c.getContext('2d')!;
+  g.imageSmoothingQuality = 'high';
+  g.drawImage(bmp, (bmp.width - side) / 2, (bmp.height - side) / 2, side, side, 0, 0, 256, 256);
+  bmp.close?.();
+  const as = (type: string) => new Promise<Blob | null>((r) => c.toBlob(r, type, 0.86));
+  const webp = await as('image/webp');
+  if (webp && webp.type === 'image/webp') return webp;
+  const jpg = await as('image/jpeg');
+  if (!jpg) throw new Error('Das Bild konnte nicht verarbeitet werden.');
+  return jpg;
+}
+
+export async function uploadAvatar(file: Blob) {
+  const sb = await client();
+  const uid = state.user?.id;
+  if (!uid) throw new Error('Nicht angemeldet');
+  if (!/^image\//.test(file.type)) throw new Error('Bitte wähle ein Bild (JPG, PNG, HEIC oder WebP).');
+  const img = await squareImage(file);
+  const ext = img.type === 'image/webp' ? 'webp' : 'jpg';
+  const path = `${uid}/avatar-${Date.now().toString(36)}.${ext}`;
+  const { error } = await sb.storage.from('avatars').upload(path, await img.arrayBuffer(), { contentType: img.type, upsert: true });
+  if (error) throw error;
+  const { error: e2 } = await sb.from('profiles').update({ avatar_path: path }).eq('id', uid);
+  if (e2) throw e2;
+  const old = state.avatarPath;
+  if (old && old !== path) await sb.storage.from('avatars').remove([old]).catch(() => undefined);
+  const url = await blobToDataUrl(img);
+  cacheAvatar(uid, path, url);
+  set({ avatarPath: path, avatarUrl: url });
+}
+
+export async function removeAvatar() {
+  const sb = await client();
+  const uid = state.user?.id;
+  if (!uid) return;
+  const old = state.avatarPath;
+  const { error } = await sb.from('profiles').update({ avatar_path: null }).eq('id', uid);
+  if (error) throw error;
+  if (old) await sb.storage.from('avatars').remove([old]).catch(() => undefined);
+  cacheAvatar(uid, null, '');
+  set({ avatarPath: null, avatarUrl: '' });
 }
 
 function applySession(session: Session | null) {
   const user = session?.user ?? null;
   if (user) {
-    set({ status: 'signed-in', user, displayName: state.user?.id === user.id ? state.displayName : String(user.user_metadata?.display_name ?? '') });
+    const same = state.user?.id === user.id;
+    set({
+      status: 'signed-in',
+      user,
+      displayName: same ? state.displayName : String(user.user_metadata?.display_name ?? ''),
+      avatarUrl: same ? state.avatarUrl : (cachedAvatar(user.id)?.url ?? ''),
+    });
     loadProfile(user).catch(() => undefined);
-  } else set({ status: 'signed-out', user: null, displayName: '', isAdmin: false });
+  } else set({ status: 'signed-out', user: null, displayName: '', isAdmin: false, avatarUrl: '', avatarPath: null });
 }
 
 let started: Promise<void> | null = null;
@@ -162,6 +261,9 @@ export async function updateDisplayName(name: string) {
 
 export async function deleteAccount() {
   const sb = await client();
+  // Dateien im Speicher zuerst entfernen (Supabase löscht sie nicht über die Datenbank)
+  if (state.avatarPath) await sb.storage.from('avatars').remove([state.avatarPath]).catch(() => undefined);
+  cacheAvatar('', null, '');
   const { error } = await sb.rpc('delete_my_account');
   if (error) throw error;
   await sb.auth.signOut({ scope: 'local' }).catch(() => undefined);

@@ -25,6 +25,8 @@ const font = (id: string) => {
 export interface HandRenderer {
   snippet(canvas: HTMLCanvasElement, text: string, patch?: Partial<Settings>, opts?: { align?: 'left' | 'center'; pad?: number; maxScale?: number }): void;
   page(canvas: HTMLCanvasElement, text: string, patch: Partial<Settings>, cssWidth: number): void;
+  /** Papier und Handschrift getrennt (für Schreibanimationen) */
+  layers(text: string, patch: Partial<Settings>, cssWidth: number): { paper: HTMLCanvasElement; ink: HTMLCanvasElement; cssWidth: number; cssHeight: number };
 }
 
 /** Liefert einen Renderer, sobald die Schriften geladen sind (sonst null). */
@@ -80,6 +82,24 @@ export function useHandRenderer(fontIds: string[], enabled = true): HandRenderer
       canvas.style.width = `${cssWidth}px`;
       canvas.style.height = `${Math.round((cssWidth * layout.paper.height) / layout.paper.width)}px`;
       drawPage(canvas.getContext('2d')!, layout, 0, scale, { background: 'paper' });
+    },
+    layers(text, patch, cssWidth) {
+      const s: Settings = { ...DEFAULT_SETTINGS, ...patch };
+      const layout = layoutFor(text, s);
+      const empty = layoutFor('', s);
+      const dpr = Math.min(2, window.devicePixelRatio || 1);
+      const scale = (cssWidth * dpr) / layout.paper.width;
+      const mk = () => {
+        const c = document.createElement('canvas');
+        c.width = Math.round(layout.paper.width * scale);
+        c.height = Math.round(layout.paper.height * scale);
+        return c;
+      };
+      const paper = mk();
+      const ink = mk();
+      drawPage(paper.getContext('2d')!, empty, 0, scale, { background: 'paper' });
+      drawPage(ink.getContext('2d')!, layout, 0, scale, { background: 'transparent' });
+      return { paper, ink, cssWidth, cssHeight: Math.round((cssWidth * layout.paper.height) / layout.paper.width) };
     },
   };
 }

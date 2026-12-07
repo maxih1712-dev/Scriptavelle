@@ -24,6 +24,7 @@ import {
   putRemoteFolder,
   removeFolderLocal,
   sanitizeDoc,
+  sanitizeFolder,
   savePendingDeletes,
   subscribeDocs,
   updateDoc,
@@ -116,6 +117,8 @@ interface DocRow {
   title_locked: boolean;
   favorite: boolean;
   current_page: number;
+  pinned?: boolean;
+  position?: number | null;
   version: number;
   client_created_at: string | null;
   created_at: string;
@@ -127,6 +130,10 @@ interface FolderRow {
   id: string;
   user_id: string;
   name: string;
+  parent_id?: string | null;
+  color?: string;
+  icon?: string;
+  position?: number | null;
   version: number;
   created_at: string;
   updated_at: string;
@@ -158,6 +165,8 @@ export function docFromRow(r: DocRow, keep?: DocRecord): DocRecord {
     favorite: r.favorite,
     sample: false,
     currentPage: r.current_page,
+    pinned: r.pinned === true,
+    position: typeof r.position === 'number' ? r.position : null,
     createdAt: ms(r.client_created_at) ?? ms(r.created_at) ?? Date.now(),
     updatedAt: ms(r.updated_at) ?? Date.now(),
     deletedAt: ms(r.deleted_at),
@@ -274,7 +283,7 @@ async function pushDeletes() {
     if (kind === 'doc') {
       const res = await sb.rpc('save_document', {
         p_id: id, p_base_version: 0, p_title: '', p_body: '', p_settings: {}, p_folder_id: null, p_title_locked: false,
-        p_favorite: false, p_current_page: 0, p_deleted_at: new Date().toISOString(), p_client_created_at: null, p_purged: true,
+        p_favorite: false, p_current_page: 0, p_deleted_at: new Date().toISOString(), p_client_created_at: null, p_purged: true, p_snapshot: false, p_pinned: false, p_position: null,
       });
       error = res.error;
     } else if (kind === 'folder') {
@@ -299,14 +308,37 @@ async function syncFolders(c: Cursor) {
     }
     if (local && local.remoteVersion !== null && r.version <= local.remoteVersion) continue;
     // Ordnernamen: bei gleichzeitiger Änderung gewinnt der Server (Ordner enthalten keine Inhalte)
-    const next: FolderRecord = { id: r.id, name: r.name, createdAt: ms(r.created_at) ?? Date.now(), updatedAt: ms(r.updated_at) ?? Date.now(), deletedAt: null, remoteVersion: r.version, dirty: false, ownerId: r.user_id };
+    const next: FolderRecord = sanitizeFolder({
+      id: r.id,
+      name: r.name,
+      parentId: r.parent_id ?? null,
+      color: r.color as FolderRecord['color'],
+      icon: r.icon as FolderRecord['icon'],
+      position: r.position ?? null,
+      createdAt: ms(r.created_at) ?? Date.now(),
+      updatedAt: ms(r.updated_at) ?? Date.now(),
+      deletedAt: null,
+      remoteVersion: r.version,
+      dirty: false,
+      ownerId: r.user_id,
+    });
     await putRemoteFolder(next);
   }
   c.folders = maxStamp(c.folders, rows);
-  for (const f of ownedFolders(uid)) {
+  // Elternordner zuerst hochladen, damit die Verknüpfung auf dem Server gültig ist
+  const depth = (f: FolderRecord) => {
+    let n = 0;
+    for (let p = f.parentId; p && n < 20; n++) p = peekFolder(p)?.parentId ?? null;
+    return n;
+  };
+  for (const f of ownedFolders(uid).sort((a, b) => depth(a) - depth(b))) {
     if (!f.dirty) continue;
     const startedAt = f.updatedAt;
-    const { data, error } = await sb.from('folders').upsert({ id: f.id, user_id: uid, name: f.name, deleted_at: null }).select('version').single();
+    const { data, error } = await sb
+      .from('folders')
+      .upsert({ id: f.id, user_id: uid, name: f.name, parent_id: f.parentId, color: f.color, icon: f.icon, position: f.position, deleted_at: null })
+      .select('version')
+      .single();
     if (error) throw error;
     const cur = peekFolder(f.id);
     if (cur) {
@@ -338,6 +370,8 @@ async function syncDocs(c: Cursor) {
       p_client_created_at: iso(d.createdAt),
       p_purged: false,
       p_snapshot: restoreSnapshots.delete(d.id),
+      p_pinned: d.pinned,
+      p_position: d.position,
     });
     if (error) throw error;
     const res = data as { status: string; version?: number; remote?: DocRow };
