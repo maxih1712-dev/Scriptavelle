@@ -1,13 +1,32 @@
 // Bausteine der Bibliothek: Menü, Vorschaubild, Ordner-Dialog, Namensdialog.
 
-import { useEffect, useRef, useState, type ReactNode } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import { FOLDER_COLORS, FOLDER_ICONS, wouldCycle, type DocRecord, type FolderColor, type FolderIcon, type FolderRecord } from '../data/docs';
 import { docThumb } from '../render/docThumb';
 import { FOLDER_COLOR_HEX, FOLDER_COLOR_LABEL, FOLDER_ICON_LABEL, FolderGlyph } from './FolderIcon';
 import { Dialog } from './ui';
 
-export function Menu({ label, children, icon }: { label: string; children: (close: () => void) => ReactNode; icon?: ReactNode }) {
-  const [open, setOpen] = useState(false);
+export function Menu({
+  label,
+  children,
+  icon,
+  open: openProp,
+  onOpenChange,
+}: {
+  label: string;
+  children: (close: () => void) => ReactNode;
+  icon?: ReactNode;
+  /** von außen gesteuert (z. B. langes Drücken auf eine Karte) */
+  open?: boolean;
+  onOpenChange?: (open: boolean) => void;
+}) {
+  const [openState, setOpenState] = useState(false);
+  const open = openProp ?? openState;
+  const setOpen = (v: boolean | ((o: boolean) => boolean)) => {
+    const next = typeof v === 'function' ? v(open) : v;
+    setOpenState(next);
+    onOpenChange?.(next);
+  };
   const ref = useRef<HTMLDivElement>(null);
   useEffect(() => {
     if (!open) return;
@@ -23,6 +42,16 @@ export function Menu({ label, children, icon }: { label: string; children: (clos
       window.removeEventListener('keydown', esc);
     };
   }, [open]);
+  // im sichtbaren Bereich halten: bei Platzmangel links ausrichten bzw. nach oben öffnen
+  const [flip, setFlip] = useState<{ x: boolean; v: '' | 'up' | 'down' }>({ x: false, v: '' });
+  useLayoutEffect(() => {
+    if (!open) return setFlip({ x: false, v: '' });
+    const m = ref.current?.querySelector<HTMLElement>('.menu');
+    if (!m) return;
+    const r = m.getBoundingClientRect();
+    const vh = window.visualViewport?.height ?? window.innerHeight;
+    setFlip({ x: r.left < 8, v: r.top < 8 ? 'down' : r.bottom > vh - 8 ? 'up' : '' });
+  }, [open]);
   return (
     <div className="menu-wrap" ref={ref}>
       <button type="button" className="icon-btn" aria-label={label} aria-haspopup="menu" aria-expanded={open} onClick={(e) => (e.stopPropagation(), setOpen((o) => !o))}>
@@ -35,7 +64,7 @@ export function Menu({ label, children, icon }: { label: string; children: (clos
         )}
       </button>
       {open && (
-        <div className="menu" role="menu" onClick={(e) => e.stopPropagation()}>
+        <div className={`menu${flip.x ? ' flip-x' : ''}${flip.v ? ` ${flip.v}` : ''}`} role="menu" onClick={(e) => e.stopPropagation()}>
           {children(() => setOpen(false))}
         </div>
       )}

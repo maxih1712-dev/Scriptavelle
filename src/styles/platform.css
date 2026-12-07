@@ -308,3 +308,17 @@ img.avatar { object-fit: cover; display: block; background: var(--chip); }
 .ai-answer pre { margin: 0; white-space: pre-wrap; font: 14.5px/1.55 var(--font-mono, ui-monospace, Menlo, monospace); color: var(--text-2); }
 .ai-facts h2 { font-size: 18px; margin: 26px 0 8px; }
 .ai-facts ul { padding-left: 20px; display: flex; flex-direction: column; gap: 8px; line-height: 1.55; color: var(--text-2); }
+
+/* ---------- Bibliothek 2.0 ---------- */
+.doc-card { -webkit-touch-callout: none; }
+.doc-card img { -webkit-user-drag: none; }
+@media (pointer: coarse) { .doc-card { -webkit-user-select: none; user-select: none; } }
+.recent-group + .recent-group { margin-top: 18px; }
+.recent-label { margin: 0 0 10px; font-size: 13px; font-weight: 700; letter-spacing: 0.04em; text-transform: uppercase; color: var(--muted); }
+.template-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 6px; }
+.template-list li { display: flex; align-items: center; justify-content: space-between; gap: 10px; min-height: 48px; padding: 6px 8px 6px 14px; border: 1px solid var(--line); border-radius: 12px; background: var(--surface); }
+.menu.flip-x { right: auto; left: 0; }
+.menu.down { bottom: auto; top: calc(100% + 4px); }
+.menu.up { top: auto; bottom: calc(100% + 4px); }
+/* Meta-Zeile („Heute, 14:32 · 3 Seiten“) darf in schmalen Karten umbrechen statt abgeschnitten zu werden */
+.doc-card:not(.row) .doc-sub { white-space: normal; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; }

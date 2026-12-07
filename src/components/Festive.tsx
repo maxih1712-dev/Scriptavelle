@@ -53,13 +53,14 @@ export function Snowfall() {
       const n = Math.round(Math.min(90, Math.max(24, w / 16)));
       flakes = Array.from({ length: n }, () => make(true));
     };
-    const color = () => (document.documentElement.dataset.theme === 'dark' ? '255,255,255' : '120,140,190');
+    const dark = () => document.documentElement.dataset.theme === 'dark';
+    const color = () => (dark() ? '255,255,255' : '150,168,212');
     const draw = (t: number) => {
       ctx.clearRect(0, 0, w, h);
       const c = color();
       for (const f of flakes) {
         const x = f.x + Math.sin(t / 1600 + f.phase) * f.drift;
-        ctx.globalAlpha = f.a;
+        ctx.globalAlpha = dark() ? f.a : f.a * 0.55;
         ctx.fillStyle = `rgb(${c})`;
         ctx.beginPath();
         ctx.arc(x, f.y, f.r, 0, Math.PI * 2);

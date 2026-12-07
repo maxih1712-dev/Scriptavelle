@@ -172,6 +172,7 @@ export function docFromRow(r: DocRow, keep?: DocRecord): DocRecord {
     updatedAt: ms(r.updated_at) ?? Date.now(),
     deletedAt: ms(r.deleted_at),
     thumb: keep && keep.text === r.body ? keep.thumb : undefined,
+    pageCount: keep && keep.text === r.body ? keep.pageCount : undefined,
     remoteVersion: r.version,
     dirty: false,
     ownerId: r.user_id,

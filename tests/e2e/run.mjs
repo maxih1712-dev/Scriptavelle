@@ -168,6 +168,25 @@ async function suite(label, browserType, ctxOpts) {
     }
   });
 
+  await check('Bibliothek: Kontextmenü, Zuletzt, Vorlagen, Meta-Zeile', async () => {
+    await page.goto(BASE + '#/start/zuletzt');
+    const search = page.getByRole('searchbox').first();
+    if (await search.count()) await search.fill(''); // Suche aus der vorigen Prüfung leeren
+    await page.locator('.recent-label').first().waitFor({ timeout: 8000 }); // Datumsgruppen (Heute, Gestern …)
+    const card = page.locator('.recent-group .doc-card').first();
+    await card.locator('.doc-open').click({ button: 'right' });
+    await page.locator('.menu[role="menu"]').waitFor({ timeout: 3000 });
+    const r = await page.locator('.menu[role="menu"]').boundingBox();
+    const vp = page.viewportSize();
+    assert(r.x >= 0 && r.x + r.width <= vp.width + 1, 'Menü ragt aus dem Bild');
+    await page.keyboard.press('Escape');
+    await page.locator('.menu[role="menu"]').waitFor({ state: 'detached', timeout: 3000 });
+    assert(/Heute|Gestern|\d/.test(await page.locator('.doc-sub').first().textContent()), 'Meta-Zeile fehlt');
+    await page.goto(BASE + '#/start/vorlagen');
+    await page.getByRole('heading', { name: 'Vorlagen' }).waitFor({ timeout: 5000 });
+    assert((await page.locator('.starter').count()) >= 4, 'Vorlagen fehlen');
+  });
+
   await check('Konto ohne Server: ehrlicher Hinweis statt Schein-Login', async () => {
     await page.goto(BASE + '#/konto');
     await page.getByText('kein Konto-Server eingerichtet').waitFor({ timeout: 5000 });

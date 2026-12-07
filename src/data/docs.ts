@@ -32,6 +32,8 @@ export interface DocRecord {
   deletedAt: number | null;
   /** Vorschaubild der ersten Seite (nur lokal) */
   thumb?: string;
+  /** Seitenzahl der letzten Darstellung (nur lokal, wie das Vorschaubild) */
+  pageCount?: number;
   // Synchronisierung
   /** Version auf dem Server (null = noch nie hochgeladen) */
   remoteVersion: number | null;
@@ -103,6 +105,7 @@ export function sanitizeDoc(raw: Partial<DocRecord> & { id: string }): DocRecord
     updatedAt: typeof raw.updatedAt === 'number' ? raw.updatedAt : now,
     deletedAt: typeof raw.deletedAt === 'number' ? raw.deletedAt : null,
     thumb: typeof raw.thumb === 'string' && raw.thumb.length < 400_000 ? raw.thumb : undefined,
+    pageCount: typeof raw.pageCount === 'number' && raw.pageCount > 0 && raw.pageCount < 10_000 ? Math.round(raw.pageCount) : undefined,
     remoteVersion: typeof raw.remoteVersion === 'number' ? raw.remoteVersion : null,
     dirty: raw.dirty !== false,
     ownerId: typeof raw.ownerId === 'string' ? raw.ownerId : null,
@@ -323,8 +326,8 @@ export const docRev = (id: string) => revs.get(id) ?? 0;
 export async function updateDoc(id: string, patch: Partial<DocRecord>, opts: { touch?: boolean; fromSync?: boolean } = {}): Promise<boolean> {
   const cur = docs.get(id);
   if (!cur) return false;
-  // Nur das Vorschaubild ist rein lokal; alles andere (auch Favorit, Ordner, Anheften) wird synchronisiert.
-  const localOnly = Object.keys(patch).every((k) => k === 'thumb');
+  // Nur Vorschaubild und Seitenzahl sind rein lokal; alles andere (auch Favorit, Ordner, Anheften) wird synchronisiert.
+  const localOnly = Object.keys(patch).every((k) => k === 'thumb' || k === 'pageCount');
   const dirty = opts.fromSync ? (patch.dirty ?? false) : localOnly ? cur.dirty : true;
   if (!opts.fromSync && !localOnly) revs.set(id, docRev(id) + 1);
   const next: DocRecord = {

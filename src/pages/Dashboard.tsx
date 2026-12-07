@@ -4,7 +4,7 @@
 // oder in Ordner ziehen, mehrfach auswählen und über den Versionsverlauf
 // zurücksetzen.
 
-import { useEffect, useMemo, useRef, useState, type CSSProperties, type DragEvent, type MouseEvent } from 'react';
+import { useEffect, useMemo, useRef, useState, type CSSProperties, type DragEvent, type MouseEvent, type PointerEvent as ReactPointerEvent } from 'react';
 import { useAuth } from '../backend/auth';
 import { markRestore } from '../backend/sync';
 import { BRAND } from '../branding/brand';
@@ -58,6 +58,27 @@ function when(ts: number): string {
   const y = new Date(today.getTime() - 86400000);
   if (d.toDateString() === y.toDateString()) return `Gestern, ${timeFmt.format(d)}`;
   return dateFmt.format(d);
+}
+
+/** „Zuletzt verwendet“: Heute / Gestern / Letzte 7 Tage / Letzte 30 Tage / Älter */
+function recentGroups(list: DocRecord[]): [string, DocRecord[]][] {
+  const start = new Date();
+  start.setHours(0, 0, 0, 0);
+  const t0 = start.getTime();
+  const day = 86400000;
+  const groups: [string, (ts: number) => boolean][] = [
+    ['Heute', (ts) => ts >= t0],
+    ['Gestern', (ts) => ts >= t0 - day],
+    ['Letzte 7 Tage', (ts) => ts >= t0 - 6 * day],
+    ['Letzte 30 Tage', (ts) => ts >= t0 - 29 * day],
+    ['Älter', () => true],
+  ];
+  const out = new Map<string, DocRecord[]>();
+  for (const d of list) {
+    const g = groups.find(([, test]) => test(d.updatedAt))![0];
+    out.set(g, [...(out.get(g) ?? []), d]);
+  }
+  return groups.map(([l]) => [l, out.get(l) ?? []] as [string, DocRecord[]]).filter(([, l]) => l.length > 0);
 }
 
 type Sort = 'updated' | 'name' | 'created' | 'manual';
@@ -180,6 +201,9 @@ export function Dashboard({ view }: { view: string }) {
   const isTrash = view === 'papierkorb';
   const isFav = view === 'favoriten';
   const isHome = view === 'alle';
+  const isRecent = view === 'zuletzt';
+  const isAllDocs = view === 'dokumente';
+  const isTemplates = view === 'vorlagen';
   const folderId = view.startsWith('ordner:') ? view.slice(7) : null;
   const folder = folderId ? folderById.get(folderId) : null;
   const trashCount = lib.docs.length - live.length;
@@ -188,10 +212,12 @@ export function Dashboard({ view }: { view: string }) {
     const needle = q.trim().toLowerCase();
     let list = isTrash ? lib.docs.filter((d) => !!d.deletedAt) : live;
     if (isFav) list = list.filter((d) => d.favorite);
+    if (isRecent) return [...list].sort((a, b) => b.updatedAt - a.updatedAt).filter((d, i) => i < 12 || d.updatedAt > Date.now() - 30 * 86400000).slice(0, 60);
+    if (isTemplates) return [];
     if (folderId) list = list.filter((d) => d.folderId === folderId);
     if (needle) list = (isTrash ? list : live).filter((d) => d.title.toLowerCase().includes(needle) || d.text.toLowerCase().includes(needle));
     return sortDocs(list, isTrash ? 'updated' : sort);
-  }, [lib.docs, live, q, isTrash, isFav, folderId, sort]);
+  }, [lib.docs, live, q, isTrash, isFav, isRecent, isTemplates, folderId, sort]);
 
   const recent = useMemo(() => [...live].sort((a, b) => b.updatedAt - a.updatedAt).slice(0, 6), [live]);
   const pinned = useMemo(() => live.filter((d) => d.pinned), [live]);
@@ -336,8 +362,55 @@ export function Dashboard({ view }: { view: string }) {
       .join(' › ');
   };
 
+  // Langes Drücken (Finger/Stift) bzw. Rechtsklick öffnet das Aktionsmenü der Karte
+  const [menuFor, setMenuFor] = useState<string | null>(null);
+  const press = useRef<{ id: string; x: number; y: number; timer: number } | null>(null);
+  const suppressClick = useRef(false);
+  const cancelPress = () => {
+    if (press.current) window.clearTimeout(press.current.timer);
+    press.current = null;
+  };
+  const pressProps = (d: DocRecord) => ({
+    onPointerDown: (e: ReactPointerEvent) => {
+      if (e.pointerType === 'mouse' || selecting) return;
+      cancelPress();
+      const x = e.clientX;
+      const y = e.clientY;
+      press.current = {
+        id: d.id,
+        x,
+        y,
+        timer: window.setTimeout(() => {
+          press.current = null;
+          suppressClick.current = true;
+          window.setTimeout(() => (suppressClick.current = false), 700);
+          navigator.vibrate?.(8);
+          setMenuFor(d.id);
+        }, 480),
+      };
+    },
+    onPointerMove: (e: ReactPointerEvent) => {
+      const p = press.current;
+      if (p && Math.hypot(e.clientX - p.x, e.clientY - p.y) > 10) cancelPress();
+    },
+    onPointerUp: cancelPress,
+    onPointerCancel: cancelPress,
+    onContextMenu: (e: MouseEvent) => {
+      if (selecting) return;
+      e.preventDefault();
+      cancelPress();
+      setMenuFor(d.id);
+    },
+    onClickCapture: (e: MouseEvent) => {
+      if (!suppressClick.current) return;
+      suppressClick.current = false;
+      e.preventDefault();
+      e.stopPropagation();
+    },
+  });
+
   const docMenu = (d: DocRecord) => (
-    <Menu label={`Aktionen für ${d.title}`}>
+    <Menu label={`Aktionen für ${d.title}`} open={menuFor === d.id ? true : undefined} onOpenChange={(o) => !o && setMenuFor(null)}>
       {(close) =>
         isTrash ? (
           <>
@@ -405,7 +478,8 @@ export function Dashboard({ view }: { view: string }) {
         key={d.id}
         className={`doc-card${layoutMode === 'list' && !opts.compact ? ' row' : ''}${isSel ? ' selected' : ''}${drag?.id === d.id ? ' dragging' : ''}${marker}`}
         draggable={!isTrash}
-        onDragStart={(e) => onDocDragStart(e, d)}
+        {...pressProps(d)}
+        onDragStart={(e) => (cancelPress(), setMenuFor(null), onDocDragStart(e, d))}
         onDragEnd={endDrag}
         onDragOver={(e) => {
           if (!canReorder || drag?.kind !== 'doc' || drag.id === d.id) return;
@@ -453,6 +527,7 @@ export function Dashboard({ view }: { view: string }) {
             </strong>
             <span className="doc-sub">
               {isTrash && d.deletedAt ? `Gelöscht ${when(d.deletedAt)}` : when(d.updatedAt)}
+              {d.pageCount ? ` · ${d.pageCount} ${d.pageCount === 1 ? 'Seite' : 'Seiten'}` : ''}
               {d.folderId && folderById.has(d.folderId) && d.folderId !== folderId ? ` · ${folderLabel(d.folderId)}` : ''}
             </span>
           </span>
@@ -561,10 +636,45 @@ export function Dashboard({ view }: { view: string }) {
     );
   };
 
+  const starterRow = (
+    <div className="starter-row" role="list">
+      {STARTERS.map((st) => (
+        <button
+          key={st.id}
+          type="button"
+          role="listitem"
+          className={`starter${st.id === 'blank' ? ' primary' : ''}`}
+          onClick={() => openNewDoc({ text: st.text, settings: { ...DEFAULT_SETTINGS, ...st.settings } as Settings })}
+          data-starter={st.id}
+        >
+          <strong>{st.id === 'blank' ? '+ Neues Blatt' : st.label}</strong>
+          <span>{st.hint}</span>
+        </button>
+      ))}
+      {prefs.paperTemplates.map((t) => (
+        <button key={t.id} type="button" role="listitem" className="starter" onClick={() => openNewDoc({ settings: { ...DEFAULT_SETTINGS, ...t.values, paperPreset: 'eigen' } as Settings })}>
+          <strong>{t.name}</strong>
+          <span>Eigene Papiervorlage</span>
+        </button>
+      ))}
+      <button type="button" role="listitem" className="starter ghost" onClick={() => importRef.current?.click()}>
+        <strong>Importieren</strong>
+        <span>.txt, .md oder Sicherung</span>
+      </button>
+      <input ref={importRef} type="file" accept=".txt,.md,.markdown,.json,text/plain,text/markdown,application/json" multiple hidden onChange={(e) => importFiles(e.target.files)} />
+    </div>
+  );
+
   const nav = (
     <nav className="dash-nav" aria-label="Bibliothek">
       <button type="button" className={`nav-item${isHome ? ' active' : ''}${dropFolder === '__root' ? ' drop' : ''}`} onClick={() => (navigate(routes.dashboard()), setNavOpen(false))} {...folderDropProps(null)}>
         <span>Übersicht</span>
+      </button>
+      <button type="button" className={`nav-item${isRecent ? ' active' : ''}`} onClick={() => (navigate(routes.dashboard('zuletzt')), setNavOpen(false))}>
+        <span>Zuletzt verwendet</span>
+      </button>
+      <button type="button" className={`nav-item${isAllDocs ? ' active' : ''}`} onClick={() => (navigate(routes.dashboard('dokumente')), setNavOpen(false))}>
+        <span>Alle Dokumente</span>
         <span className="nav-count">{live.length}</span>
       </button>
       <button type="button" className={`nav-item${isFav ? ' active' : ''}`} onClick={() => (navigate(routes.dashboard('favoriten')), setNavOpen(false))}>
@@ -581,6 +691,10 @@ export function Dashboard({ view }: { view: string }) {
         {(childrenOf.get(null) ?? []).map((f) => navFolder(f, 0))}
       </div>
       {!lib.folders.length && <span className="nav-hint">Noch keine Ordner</span>}
+      <button type="button" className={`nav-item${isTemplates ? ' active' : ''}`} onClick={() => (navigate(routes.dashboard('vorlagen')), setNavOpen(false))}>
+        <span>Vorlagen</span>
+        <span className="nav-count">{STARTERS.length + prefs.paperTemplates.length}</span>
+      </button>
       <button type="button" className={`nav-item trash${isTrash ? ' active' : ''}`} onClick={() => (navigate(routes.dashboard('papierkorb')), setNavOpen(false))}>
         <span>Papierkorb</span>
         <span className="nav-count">{trashCount}</span>
@@ -600,7 +714,7 @@ export function Dashboard({ view }: { view: string }) {
     </nav>
   );
 
-  const title = isTrash ? 'Papierkorb' : isFav ? 'Favoriten' : folder ? folder.name : 'Alle Dokumente';
+  const title = isTrash ? 'Papierkorb' : isFav ? 'Favoriten' : isRecent ? 'Zuletzt verwendet' : folder ? folder.name : 'Alle Dokumente';
   const selIds = [...selected];
   const selDocs = lib.docs.filter((d) => selected.has(d.id));
   const subfolders = folderId ? (childrenOf.get(folderId) ?? []) : [];
@@ -620,7 +734,7 @@ export function Dashboard({ view }: { view: string }) {
               {selecting ? 'Fertig' : 'Auswählen'}
             </button>
           )}
-          {!isTrash && (
+          {!isTrash && !isRecent && (
             <select className="select small" value={sort} onChange={(e) => setSort(e.target.value as Sort)} aria-label="Sortieren">
               <option value="updated">Zuletzt geändert</option>
               <option value="name">Name</option>
@@ -639,11 +753,20 @@ export function Dashboard({ view }: { view: string }) {
         </div>
       </div>
       {isTrash && <p className="hint">Dokumente im Papierkorb werden nach 30 Tagen endgültig gelöscht. Bis dahin kannst du sie wiederherstellen.</p>}
-      {!isTrash && !q && shown.length > 1 && <p className="hint drag-hint">Tipp: Ziehe Dokumente, um sie zu sortieren, oder auf einen Ordner, um sie zu verschieben.</p>}
+      {!isTrash && !isRecent && !q && shown.length > 1 && <p className="hint drag-hint">Tipp: Ziehe Dokumente, um sie zu sortieren, oder auf einen Ordner, um sie zu verschieben.</p>}
       {!lib.loaded ? (
         <p className="hint">Bibliothek wird geladen …</p>
       ) : shown.length ? (
-        <div className={layoutMode === 'list' ? 'doc-list' : 'doc-grid'}>{shown.map((d) => card(d, { reorder: true }))}</div>
+        isRecent && !q ? (
+          recentGroups(shown).map(([label, docs]) => (
+            <div key={label} className="recent-group">
+              <h3 className="recent-label">{label}</h3>
+              <div className={layoutMode === 'list' ? 'doc-list' : 'doc-grid'}>{docs.map((d) => card(d))}</div>
+            </div>
+          ))
+        ) : (
+          <div className={layoutMode === 'list' ? 'doc-list' : 'doc-grid'}>{shown.map((d) => card(d, { reorder: true }))}</div>
+        )
       ) : (
         <div className="empty-state">
           <p>{q ? 'Nichts gefunden.' : isTrash ? 'Der Papierkorb ist leer.' : isFav ? 'Markiere Dokumente mit dem Herz, um sie hier zu sammeln.' : 'Hier ist noch nichts.'}</p>
@@ -698,32 +821,7 @@ export function Dashboard({ view }: { view: string }) {
                 <h2 id="h-new" className="dash-title">
                   Neues Dokument
                 </h2>
-                <div className="starter-row" role="list">
-                  {STARTERS.map((st) => (
-                    <button
-                      key={st.id}
-                      type="button"
-                      role="listitem"
-                      className={`starter${st.id === 'blank' ? ' primary' : ''}`}
-                      onClick={() => openNewDoc({ text: st.text, settings: { ...DEFAULT_SETTINGS, ...st.settings } as Settings })}
-                      data-starter={st.id}
-                    >
-                      <strong>{st.id === 'blank' ? '+ Neues Blatt' : st.label}</strong>
-                      <span>{st.hint}</span>
-                    </button>
-                  ))}
-                  {prefs.paperTemplates.map((t) => (
-                    <button key={t.id} type="button" role="listitem" className="starter" onClick={() => openNewDoc({ settings: { ...DEFAULT_SETTINGS, ...t.values, paperPreset: 'eigen' } as Settings })}>
-                      <strong>{t.name}</strong>
-                      <span>Eigene Papiervorlage</span>
-                    </button>
-                  ))}
-                  <button type="button" role="listitem" className="starter ghost" onClick={() => importRef.current?.click()}>
-                    <strong>Importieren</strong>
-                    <span>.txt, .md oder Sicherung</span>
-                  </button>
-                  <input ref={importRef} type="file" accept=".txt,.md,.markdown,.json,text/plain,text/markdown,application/json" multiple hidden onChange={(e) => importFiles(e.target.files)} />
-                </div>
+                {starterRow}
               </section>
 
               {pinned.length > 0 && (
@@ -860,7 +958,33 @@ export function Dashboard({ view }: { view: string }) {
             </>
           )}
 
-          {docsSection}
+          {isTemplates && !q && (
+            <section className="dash-section" aria-labelledby="h-templates">
+              <h1 id="h-templates">Vorlagen</h1>
+              <p className="hint">Tippe eine Vorlage an, um damit ein neues Dokument zu beginnen. Eigene Papiervorlagen speicherst du im Editor unter „Schrift &amp; Papier“ → Papier.</p>
+              {starterRow}
+              {prefs.paperTemplates.length > 0 && (
+                <>
+                  <h2 className="dash-title">Eigene Papiervorlagen</h2>
+                  <ul className="template-list">
+                    {prefs.paperTemplates.map((t) => (
+                      <li key={t.id}>
+                        <span>
+                          <strong>{t.name}</strong>
+                          <span className="hint"> · erstellt {when(t.createdAt)}</span>
+                        </span>
+                        <button type="button" className="btn btn-ghost btn-small danger-text" onClick={() => setPrefs((p) => ({ paperTemplates: p.paperTemplates.filter((x) => x.id !== t.id) }))}>
+                          Löschen
+                        </button>
+                      </li>
+                    ))}
+                  </ul>
+                </>
+              )}
+            </section>
+          )}
+
+          {(!isTemplates || q) && docsSection}
 
           {isHome && !q && trashCount > 0 && (
             <button type="button" className="trash-row" onClick={() => navigate(routes.dashboard('papierkorb'))}>

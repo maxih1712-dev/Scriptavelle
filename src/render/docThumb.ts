@@ -34,7 +34,7 @@ async function render(d: DocRecord): Promise<string | null> {
   drawPage(c.getContext('2d')!, layout, 0, WIDTH / layout.paper.width, { background: 'paper' });
   const url = c.toDataURL('image/jpeg', 0.78);
   // Nur lokal: das Vorschaubild wird nicht synchronisiert
-  await updateDoc(d.id, { thumb: url }, { touch: false });
+  await updateDoc(d.id, { thumb: url, pageCount: layout.pages.length }, { touch: false });
   return url;
 }
 

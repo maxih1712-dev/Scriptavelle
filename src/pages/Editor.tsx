@@ -274,7 +274,7 @@ export function Editor({ doc }: { doc: DocRecord }) {
         c.width = w;
         c.height = Math.round((w * layout.paper.height) / layout.paper.width);
         drawPage(c.getContext('2d')!, layout, 0, w / layout.paper.width, { background: 'paper' });
-        updateDoc(doc.id, { thumb: c.toDataURL('image/jpeg', 0.78) }, { touch: false });
+        updateDoc(doc.id, { thumb: c.toDataURL('image/jpeg', 0.78), pageCount: layout.pages.length }, { touch: false });
       } catch {
         /* ignorieren */
       }

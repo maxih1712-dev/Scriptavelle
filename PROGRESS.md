@@ -142,7 +142,8 @@ Unit 50/50 (inkl. Postgres-Sync) · DB 64/64 · E2E 30/30 (3× in Folge) · Kont
 | 13 Weihnachtsmodus: Owner Auto (1.12.–6.1.)/An/Aus, persönlich abschaltbar (Einstellungen), Schnee oben auf Startseite und Bibliothek (Canvas, klickdurchlässig, pausiert im Hintergrund, bei reduzierter Bewegung stehend), Gruß passend zum Datum, Schnee im Intro; nie im Editor/Export | erledigt, im Browser geprüft (Editor ohne Schnee) |
 | 12 Scriptavelle AI: `#/ai` „Think it. Write it. – Demnächst verfügbar“, gekennzeichnete Demo mit vorbereiteten Texten (keine KI-Aufrufe), „Beispiel in Handschrift öffnen“, Schalter `ai_teaser` (Migration 3), `docs/AI_ARCHITECTURE.md` | erledigt |
 | 14 Über Scriptavelle: `#/ueber` (Version aus package.json = 2.0.0, © 2026 MHL Interactive, Schriften-/Lizenzübersicht, Open-Source-Liste), Links in Bibliothek, Einstellungen, Startseite; Dunkelmodus | erledigt |
-| 06 Bibliothek, 09 Handschrift, 10 Mathe, 11 Export | als Nächstes |
+| 06 Bibliothek: Navigation Übersicht / Zuletzt verwendet (gruppiert Heute, Gestern, 7 Tage, 30 Tage) / Alle Dokumente / Favoriten / Ordner / Vorlagen (Starter + eigene Papiervorlagen, löschbar) / Papierkorb; Sortierung Datum/Name/Erstellt/Eigene; Raster/Liste; Meta-Zeile „Heute, 14:32 · 3 Seiten“ (Seitenzahl lokal wie Vorschaubild); langes Drücken (Finger/Pencil) und Rechtsklick öffnen das Aktionsmenü, Menü bleibt im Bild | erledigt, E2E-Prüfung auf Desktop/Smartphone/iPad, langes Drücken per Touch (Chromium) geprüft |
+| 09 Handschrift, 10 Mathe, 11 Export | als Nächstes |
 | 05 Sync-Ergänzungen, 15 Performance, 16 Tests, 18 Abschluss | offen |
 
 Bekannt: Favoriten werden beim Zusammenführen vereinigt – ein auf zwei Geräten gleichzeitig entfernter Favorit kann zurückkehren (wird mit 05 Sync behoben). Intro-E2E auf WebKit unter Last einmal zeitabhängig fehlgeschlagen, einzeln grün (Intro wird ohnehin neu gebaut).
