@@ -3,6 +3,57 @@
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { backendConfigured, SUPABASE_ANON_KEY, SUPABASE_URL } from './config';
 
+const REMEMBER_KEY = 'scriptavelle.remember';
+
+/** „Angemeldet bleiben“: aus → Sitzung nur bis zum Schließen des Browsers (sessionStorage). */
+export function setRememberMe(on: boolean) {
+  try {
+    if (on) localStorage.removeItem(REMEMBER_KEY);
+    else localStorage.setItem(REMEMBER_KEY, '0');
+  } catch {
+    /* privater Modus */
+  }
+}
+
+const remember = () => {
+  try {
+    return localStorage.getItem(REMEMBER_KEY) !== '0';
+  } catch {
+    return true;
+  }
+};
+
+const authStorage = {
+  getItem(key: string) {
+    try {
+      return sessionStorage.getItem(key) ?? localStorage.getItem(key);
+    } catch {
+      return null;
+    }
+  },
+  setItem(key: string, value: string) {
+    try {
+      if (remember()) {
+        localStorage.setItem(key, value);
+        sessionStorage.removeItem(key);
+      } else {
+        sessionStorage.setItem(key, value);
+        localStorage.removeItem(key);
+      }
+    } catch {
+      /* Speicher voll oder gesperrt */
+    }
+  },
+  removeItem(key: string) {
+    try {
+      localStorage.removeItem(key);
+      sessionStorage.removeItem(key);
+    } catch {
+      /* egal */
+    }
+  },
+};
+
 let clientPromise: Promise<SupabaseClient | null> | null = null;
 
 export function getSupabase(): Promise<SupabaseClient | null> {
@@ -17,6 +68,7 @@ export function getSupabase(): Promise<SupabaseClient | null> {
           // Rückleitung als #access_token=… auf die Startadresse (Hash-Routing)
           flowType: 'implicit',
           storageKey: 'scriptavelle.auth',
+          storage: authStorage,
         },
         global: { headers: { 'x-client-info': `scriptavelle/${__APP_VERSION__}` } },
       }),

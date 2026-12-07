@@ -2,15 +2,19 @@
 // Abmelden und Konto löschen. Ohne konfiguriertes Backend wird ehrlich erklärt,
 // dass diese Installation ohne Konten läuft.
 
-import { useEffect, useState, type FormEvent, type ReactNode } from 'react';
+import { useEffect, useRef, useState, type FormEvent, type ReactNode } from 'react';
 import { BRAND } from '../branding/brand';
 import { BrandLogo } from '../components/Brand';
+import { Avatar } from '../components/AccountButton';
 import { Dialog } from '../components/ui';
+import { WritingSheet } from '../components/WritingSheet';
 import { downloadFile } from '../export/deliver';
 import { navigate, routes } from '../router';
 import {
   deleteAccount,
   exportAccountData,
+  removeAvatar,
+  uploadAvatar,
   requestPasswordReset,
   resendConfirmation,
   signIn,
@@ -50,6 +54,65 @@ function Shell({ title, children }: { title: string; children: ReactNode }) {
         {children}
       </main>
     </div>
+  );
+}
+
+function AuthLayout({ title, lead, children }: { title: string; lead?: ReactNode; children: ReactNode }) {
+  return (
+    <div className="auth-page">
+      <aside className="auth-art">
+        <div className="auth-art-inner">
+          <WritingSheet showTabs={false} className="auth-sheet" label="Heftseite, die gerade von Hand beschrieben wird" />
+          <p className="auth-claim">
+            Deine Worte. <em>Deine Handschrift.</em>
+          </p>
+        </div>
+      </aside>
+      <main className="auth-main">
+        <header className="auth-top">
+          <a href="#/" className="auth-logo" aria-label={`${BRAND.product} – Startseite`}>
+            <BrandLogo size={28} />
+          </a>
+          <button type="button" className="btn btn-ghost btn-small" onClick={() => navigate(routes.dashboard())}>
+            Ohne Konto weiter ›
+          </button>
+        </header>
+        <div className="auth-form-wrap">
+          <h1>{title}</h1>
+          {lead && <p className="lead">{lead}</p>}
+          {children}
+        </div>
+        <footer className="auth-foot">
+          <a href={`#/${routes.legal('datenschutz')}`}>Datenschutz</a>
+          <a href={`#/${routes.legal('impressum')}`}>Impressum</a>
+          <a href={`#/${routes.legal('nutzungsbedingungen')}`}>Nutzungsbedingungen</a>
+        </footer>
+      </main>
+    </div>
+  );
+}
+
+function PasswordField({ label, value, onChange, autoComplete, describedBy, minLength }: { label: string; value: string; onChange: (v: string) => void; autoComplete: string; describedBy?: string; minLength?: number }) {
+  const [show, setShow] = useState(false);
+  return (
+    <label className="field">
+      <span>{label}</span>
+      <span className="pw-wrap">
+        <input
+          className="text-field"
+          type={show ? 'text' : 'password'}
+          autoComplete={autoComplete}
+          required
+          minLength={minLength}
+          value={value}
+          onChange={(e) => onChange(e.target.value)}
+          aria-describedby={describedBy}
+        />
+        <button type="button" className="pw-toggle" onClick={() => setShow((v) => !v)} aria-label={show ? 'Passwort verbergen' : 'Passwort anzeigen'} aria-pressed={show}>
+          {show ? 'Verbergen' : 'Anzeigen'}
+        </button>
+      </span>
+    </label>
   );
 }
 
@@ -116,12 +179,13 @@ function Login() {
   const [email, setEmail] = useState('');
   const [pw, setPw] = useState('');
   const [unconfirmed, setUnconfirmed] = useState(false);
+  const [remember, setRemember] = useState(true);
   const f = useForm();
   const submit = (e: FormEvent) => {
     e.preventDefault();
     f.run(async () => {
       try {
-        await signIn(email, pw);
+        await signIn(email, pw, remember);
         navigate(routes.dashboard());
       } catch (err) {
         setUnconfirmed(/not confirmed/i.test(String((err as Error).message)));
@@ -136,10 +200,14 @@ function Login() {
         <span>E-Mail-Adresse</span>
         <input className="text-field" type="email" autoComplete="email" required value={email} onChange={(e) => setEmail(e.target.value)} />
       </label>
-      <label className="field">
-        <span>Passwort</span>
-        <input className="text-field" type="password" autoComplete="current-password" required value={pw} onChange={(e) => setPw(e.target.value)} />
-      </label>
+      <PasswordField label="Passwort" autoComplete="current-password" value={pw} onChange={setPw} />
+      <div className="auth-row">
+        <label className="check">
+          <input type="checkbox" checked={remember} onChange={(e) => setRemember(e.target.checked)} />
+          <span>Angemeldet bleiben</span>
+        </label>
+        <a href={`#/${routes.account('passwort-vergessen')}`}>Passwort vergessen?</a>
+      </div>
       <Status error={f.error} ok={f.ok} />
       {unconfirmed && (
         <button type="button" className="btn btn-ghost" disabled={f.busy} onClick={() => f.run(async () => (await resendConfirmation(email), 'Bestätigungsmail wurde erneut gesendet.'))}>
@@ -149,10 +217,9 @@ function Login() {
       <button type="submit" className="btn btn-primary wide" disabled={f.busy}>
         {f.busy ? 'Anmelden …' : 'Anmelden'}
       </button>
-      <div className="auth-links">
-        <a href={`#/${routes.account('passwort-vergessen')}`}>Passwort vergessen?</a>
-        <a href={`#/${routes.account('registrieren')}`}>Neues Konto erstellen</a>
-      </div>
+      <p className="auth-switch">
+        Noch kein Konto? <a href={`#/${routes.account('registrieren')}`}>Kostenlos registrieren</a>
+      </p>
     </form>
   );
 }
@@ -218,13 +285,10 @@ function Register() {
         <span>E-Mail-Adresse</span>
         <input className="text-field" type="email" autoComplete="email" required value={email} onChange={(e) => setEmail(e.target.value)} />
       </label>
-      <label className="field">
-        <span>Passwort</span>
-        <input className="text-field" type="password" autoComplete="new-password" required minLength={MIN_PW} value={pw} onChange={(e) => setPw(e.target.value)} aria-describedby="pw-hint" />
-        <small id="pw-hint" className={problem ? 'hint warn' : 'hint'}>
-          {problem ?? `Mindestens ${MIN_PW} Zeichen mit Buchstaben und Ziffern.`}
-        </small>
-      </label>
+      <PasswordField label="Passwort" autoComplete="new-password" minLength={MIN_PW} value={pw} onChange={setPw} describedBy="pw-hint" />
+      <small id="pw-hint" className={`pw-hint ${problem ? 'hint warn' : 'hint'}`}>
+        {problem ?? `Mindestens ${MIN_PW} Zeichen mit Buchstaben und Ziffern.`}
+      </small>
       <label className="check">
         <input type="checkbox" checked={privacy} onChange={(e) => setPrivacy(e.target.checked)} />
         <span>
@@ -237,14 +301,14 @@ function Register() {
       </label>
       <Status error={f.error} />
       <button type="submit" className="btn btn-primary wide" disabled={f.busy}>
-        {f.busy ? 'Konto wird erstellt …' : 'Konto erstellen'}
+        {f.busy ? 'Konto wird erstellt …' : 'Kostenlos registrieren'}
       </button>
       <p className="hint">
         Wir speichern nur, was für dein Konto nötig ist: E-Mail-Adresse, optionalen Anzeigenamen und die Inhalte, die du synchronisierst. Keine Werbung, kein Tracking.
       </p>
-      <div className="auth-links">
-        <a href={`#/${routes.account('anmelden')}`}>Ich habe schon ein Konto</a>
-      </div>
+      <p className="auth-switch">
+        Schon registriert? <a href={`#/${routes.account('anmelden')}`}>Anmelden</a>
+      </p>
     </form>
   );
 }
@@ -300,14 +364,8 @@ function NewPassword({ afterReset }: { afterReset?: boolean }) {
       }}
     >
       {afterReset ? <h2>Neues Passwort festlegen</h2> : <h2>Passwort ändern</h2>}
-      <label className="field">
-        <span>Neues Passwort</span>
-        <input className="text-field" type="password" autoComplete="new-password" required value={pw} onChange={(e) => setPw(e.target.value)} />
-      </label>
-      <label className="field">
-        <span>Wiederholen</span>
-        <input className="text-field" type="password" autoComplete="new-password" required value={pw2} onChange={(e) => setPw2(e.target.value)} />
-      </label>
+      <PasswordField label="Neues Passwort" autoComplete="new-password" value={pw} onChange={setPw} />
+      <PasswordField label="Wiederholen" autoComplete="new-password" value={pw2} onChange={setPw2} />
       <Status error={f.error} ok={f.ok} />
       <button type="submit" className="btn btn-primary" disabled={f.busy}>
         Passwort speichern
@@ -316,14 +374,50 @@ function NewPassword({ afterReset }: { afterReset?: boolean }) {
   );
 }
 
-function Profile() {
+function AvatarEditor() {
+  const auth = useAuth();
+  const input = useRef<HTMLInputElement>(null);
+  const f = useForm();
+  return (
+    <div className="avatar-editor">
+      <Avatar size={88} className="avatar-xl" />
+      <div>
+        <div className="button-row">
+          <button type="button" className="btn btn-secondary btn-small" disabled={f.busy} onClick={() => input.current?.click()}>
+            {f.busy ? 'Wird hochgeladen …' : auth.avatarUrl ? 'Bild ändern' : 'Profilbild hochladen'}
+          </button>
+          {auth.avatarPath && (
+            <button type="button" className="btn btn-ghost btn-small" disabled={f.busy} onClick={() => f.run(async () => (await removeAvatar(), 'Profilbild entfernt.'))}>
+              Entfernen
+            </button>
+          )}
+        </div>
+        <small className="hint">JPG, PNG oder WebP. Wird quadratisch zugeschnitten und ist nur für dich sichtbar.</small>
+        <Status error={f.error} ok={f.ok} />
+      </div>
+      <input
+        ref={input}
+        type="file"
+        accept="image/png,image/jpeg,image/webp,image/heic"
+        hidden
+        onChange={(e) => {
+          const file = e.target.files?.[0];
+          e.target.value = '';
+          if (file) f.run(async () => (await uploadAvatar(file), 'Profilbild gespeichert.'));
+        }}
+      />
+    </div>
+  );
+}
+
+function Profile({ askLogout = false }: { askLogout?: boolean }) {
   const auth = useAuth();
   const sync = useSync();
   const [name, setName] = useState(auth.displayName);
   const [email, setEmail] = useState('');
   const [confirmDelete, setConfirmDelete] = useState(false);
   const [deleteText, setDeleteText] = useState('');
-  const [unsynced, setUnsynced] = useState(false);
+  const [unsynced, setUnsynced] = useState(askLogout);
   const nameForm = useForm();
   const emailForm = useForm();
   const dataForm = useForm();
@@ -342,6 +436,7 @@ function Profile() {
       {auth.recovery && <NewPassword afterReset />}
       <section className="card-section">
         <h2>Profil</h2>
+        <AvatarEditor />
         <p className="muted">
           Angemeldet als <strong>{auth.user?.email}</strong>
         </p>
@@ -531,27 +626,25 @@ export function AccountPage({ tab }: { tab: string }) {
       </Shell>
     );
   if (auth.status === 'loading') return <div className="page-loading">Konto wird geladen …</div>;
-  if (auth.status === 'signed-in') return <Shell title={auth.displayName ? `Hallo, ${auth.displayName}` : 'Dein Konto'}>{<Profile />}</Shell>;
+  if (auth.status === 'signed-in') return <Shell title={auth.displayName ? `Hallo, ${auth.displayName}` : 'Dein Konto'}>{<Profile askLogout={tab === 'abmelden'} />}</Shell>;
   switch (tab) {
     case 'registrieren':
       return (
-        <Shell title="Konto erstellen">
-          <p className="lead">Mit Konto sind deine Dokumente, Handschriften und Einstellungen auf allen Geräten dabei.</p>
+        <AuthLayout title="Kostenloses Konto erstellen" lead="Deine Dokumente, Handschriften und Einstellungen auf iPad, Mac und jedem anderen Gerät. Ohne Abo, ohne Werbung.">
           <Register />
-        </Shell>
+        </AuthLayout>
       );
     case 'passwort-vergessen':
       return (
-        <Shell title="Passwort vergessen">
+        <AuthLayout title="Passwort vergessen">
           <ForgotPassword />
-        </Shell>
+        </AuthLayout>
       );
     default:
       return (
-        <Shell title="Anmelden">
-          <p className="lead">Melde dich an, um deine Dokumente auf allen Geräten zu synchronisieren. Ohne Konto bleibt alles auf diesem Gerät.</p>
+        <AuthLayout title="Willkommen zurück" lead="Melde dich an, um dort weiterzuschreiben, wo du aufgehört hast.">
           <Login />
-        </Shell>
+        </AuthLayout>
       );
   }
 }

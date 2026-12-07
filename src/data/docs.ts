@@ -166,9 +166,29 @@ export function initDocs(): Promise<void> {
     // Papierkorb nach 30 Tagen leeren
     const limit = Date.now() - TRASH_DAYS * 86400_000;
     for (const d of [...docs.values()]) if (d.deletedAt && d.deletedAt < limit && d.remoteVersion === null) await purgeDoc(d.id, false);
+    await dedupeSamples();
     emit();
   })();
   return ready;
+}
+
+/**
+ * Unveränderte Beispiel-Dokumente (frühere Versionen legten bei jedem Klick auf
+ * „Jetzt losschreiben“ eine neue Kopie an) auf eines zusammenführen.
+ */
+async function dedupeSamples() {
+  const norm = (t: string) => t.replace(/\s+/g, ' ').trim();
+  const groups = new Map<string, DocRecord[]>();
+  for (const d of docs.values()) {
+    if (!d.sample || d.deletedAt || d.favorite || d.pinned) continue;
+    const k = `${d.ownerId ?? ''}|${norm(d.text)}`;
+    groups.set(k, [...(groups.get(k) ?? []), d]);
+  }
+  for (const list of groups.values()) {
+    if (list.length < 2) continue;
+    list.sort((a, b) => b.updatedAt - a.updatedAt);
+    for (const extra of list.slice(1)) await purgeDoc(extra.id, false);
+  }
 }
 
 export function subscribeDocs(l: () => void): () => void {
@@ -292,15 +312,23 @@ export async function createDoc(init: Partial<DocRecord> = {}): Promise<DocRecor
  * Änderungen speichern. Gibt `false` zurück, wenn nur im Arbeitsspeicher
  * gespeichert werden konnte.
  */
+const revs = new Map<string, number>();
+/** Zähler lokaler Änderungen je Dokument (der Sync erkennt damit Änderungen während des Hochladens). */
+export const docRev = (id: string) => revs.get(id) ?? 0;
+
 export async function updateDoc(id: string, patch: Partial<DocRecord>, opts: { touch?: boolean; fromSync?: boolean } = {}): Promise<boolean> {
   const cur = docs.get(id);
   if (!cur) return false;
+  // Nur das Vorschaubild ist rein lokal; alles andere (auch Favorit, Ordner, Anheften) wird synchronisiert.
+  const localOnly = Object.keys(patch).every((k) => k === 'thumb');
+  const dirty = opts.fromSync ? (patch.dirty ?? false) : localOnly ? cur.dirty : true;
+  if (!opts.fromSync && !localOnly) revs.set(id, docRev(id) + 1);
   const next: DocRecord = {
     ...cur,
     ...patch,
     id,
     updatedAt: opts.touch === false ? cur.updatedAt : (patch.updatedAt ?? Date.now()),
-    dirty: opts.fromSync ? (patch.dirty ?? false) : opts.touch === false ? cur.dirty : true,
+    dirty,
   };
   if (!next.titleLocked && patch.text !== undefined) next.title = titleFromText(next.text);
   docs.set(id, next);

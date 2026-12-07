@@ -1,7 +1,20 @@
-import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+// Bibliothek: Begrüßung, Neues Dokument, Zuletzt bearbeitet, Ordner (mit
+// Farben, Symbolen und Unterordnern), Favoriten, Handschriften, Schreibprofile
+// und Papierkorb. Dokumente lassen sich anheften, per Drag-and-drop sortieren
+// oder in Ordner ziehen, mehrfach auswählen und über den Versionsverlauf
+// zurücksetzen.
+
+import { useEffect, useMemo, useRef, useState, type CSSProperties, type DragEvent, type MouseEvent } from 'react';
+import { useAuth } from '../backend/auth';
+import { markRestore } from '../backend/sync';
 import { BRAND } from '../branding/brand';
+import { AccountButton } from '../components/AccountButton';
 import { BrandLogo } from '../components/Brand';
+import { FOLDER_COLOR_HEX, FolderGlyph } from '../components/FolderIcon';
+import { DocThumb, FolderDialog, Menu, NameDialog, folderOptions, type FolderDraft } from '../components/LibraryParts';
+import { SyncBadge } from '../components/SyncBadge';
 import { Dialog } from '../components/ui';
+import { VersionsDialog } from '../components/VersionsDialog';
 import { openNewDoc } from '../data/actions';
 import {
   createDoc,
@@ -9,6 +22,7 @@ import {
   deleteFolder,
   duplicateDoc,
   emptyTrash,
+  folderPath,
   purgeDoc,
   restoreDoc,
   trashDoc,
@@ -16,19 +30,21 @@ import {
   updateFolder,
   useLibrary,
   type DocRecord,
+  type FolderRecord,
 } from '../data/docs';
 import { setPrefs, usePrefs } from '../data/prefs';
-import { DEFAULT_SETTINGS } from '../engine/settings';
+import { STARTERS } from '../data/starters';
+import { DEFAULT_SETTINGS, migrateSettings } from '../engine/settings';
 import type { Settings } from '../engine/types';
+import { FONTS_CHANGED, HANDS_CHANGED, listCustomFonts, type FontEntry } from '../fonts/manager';
 import { BUILTIN_FONTS } from '../fonts/registry';
 import { navigate, routes } from '../router';
-import { AccountButton } from '../components/AccountButton';
-import { STARTERS } from '../data/starters';
-import { SyncBadge } from '../components/SyncBadge';
 
-function greeting(): string {
+function greeting(name: string): string {
   const h = new Date().getHours();
-  return h < 11 ? 'Guten Morgen' : h < 18 ? 'Hallo' : 'Guten Abend';
+  const g = h >= 5 && h < 11 ? 'Guten Morgen' : h >= 11 && h < 18 ? 'Guten Tag' : 'Guten Abend';
+  const first = name.trim().split(/\s+/)[0];
+  return first ? `${g}, ${first}.` : `${g}.`;
 }
 
 const dateFmt = new Intl.DateTimeFormat('de-DE', { day: 'numeric', month: 'short', year: 'numeric' });
@@ -42,52 +58,73 @@ function when(ts: number): string {
   return dateFmt.format(d);
 }
 
-function Menu({ label, children }: { label: string; children: (close: () => void) => ReactNode }) {
-  const [open, setOpen] = useState(false);
-  const ref = useRef<HTMLDivElement>(null);
-  useEffect(() => {
-    if (!open) return;
-    const off = (e: PointerEvent) => {
-      if (!ref.current?.contains(e.target as Node)) setOpen(false);
-    };
-    const esc = (e: KeyboardEvent) => e.key === 'Escape' && setOpen(false);
-    window.addEventListener('pointerdown', off);
-    window.addEventListener('keydown', esc);
-    return () => {
-      window.removeEventListener('pointerdown', off);
-      window.removeEventListener('keydown', esc);
-    };
-  }, [open]);
-  return (
-    <div className="menu-wrap" ref={ref}>
-      <button type="button" className="icon-btn" aria-label={label} aria-haspopup="menu" aria-expanded={open} onClick={(e) => (e.stopPropagation(), setOpen((o) => !o))}>
-        <svg width="18" height="18" viewBox="0 0 24 24" aria-hidden>
-          <circle cx="5" cy="12" r="1.8" fill="currentColor" />
-          <circle cx="12" cy="12" r="1.8" fill="currentColor" />
-          <circle cx="19" cy="12" r="1.8" fill="currentColor" />
-        </svg>
-      </button>
-      {open && (
-        <div className="menu" role="menu" onClick={(e) => e.stopPropagation()}>
-          {children(() => setOpen(false))}
-        </div>
-      )}
-    </div>
-  );
+type Sort = 'updated' | 'name' | 'created' | 'manual';
+const SORT_KEY = 'scriptavelle.dashSort';
+const OPEN_KEY = 'scriptavelle.folderOpen';
+const DRAG_DOC = 'application/x-scriptavelle-doc';
+const DRAG_FOLDER = 'application/x-scriptavelle-folder';
+
+type Prompt =
+  | { kind: 'rename-doc'; doc: DocRecord }
+  | { kind: 'folder'; folder?: FolderRecord; parentId?: string | null }
+  | { kind: 'delete-folder'; id: string; name: string }
+  | { kind: 'empty-trash' }
+  | { kind: 'purge-selected'; ids: string[] }
+  | { kind: 'versions'; doc: DocRecord }
+  | null;
+
+function readSort(): Sort {
+  const v = localStorage.getItem(SORT_KEY);
+  return v === 'name' || v === 'created' || v === 'manual' ? v : 'updated';
 }
 
-type Prompt = { kind: 'rename-doc'; doc: DocRecord } | { kind: 'new-folder' } | { kind: 'rename-folder'; id: string; name: string } | { kind: 'delete-folder'; id: string; name: string } | { kind: 'empty-trash' } | null;
+function sortDocs(list: DocRecord[], sort: Sort): DocRecord[] {
+  const by = [...list];
+  if (sort === 'name') by.sort((a, b) => a.title.localeCompare(b.title, 'de'));
+  else if (sort === 'created') by.sort((a, b) => b.createdAt - a.createdAt);
+  else if (sort === 'manual') by.sort((a, b) => (a.position ?? Infinity) - (b.position ?? Infinity) || b.updatedAt - a.updatedAt);
+  else by.sort((a, b) => b.updatedAt - a.updatedAt);
+  // Angeheftete stehen immer vorne
+  return [...by.filter((d) => d.pinned), ...by.filter((d) => !d.pinned)];
+}
+
+const PinIcon = ({ size = 16 }: { size?: number }) => (
+  <svg width={size} height={size} viewBox="0 0 24 24" aria-hidden>
+    <path d="M9 4h6l-1 5 3.5 3.5v1.5h-11v-1.5L10 9zM12 14v6" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinejoin="round" strokeLinecap="round" />
+  </svg>
+);
 
 export function Dashboard({ view }: { view: string }) {
   const lib = useLibrary();
   const prefs = usePrefs();
+  const auth = useAuth();
+  const signedIn = auth.status === 'signed-in';
   const [q, setQ] = useState('');
-  const [sort, setSort] = useState<'updated' | 'name' | 'created'>('updated');
+  const [sort, setSortState] = useState<Sort>(readSort);
   const [prompt, setPrompt] = useState<Prompt>(null);
   const [toast, setToast] = useState<{ text: string; undo?: () => void } | null>(null);
   const [navOpen, setNavOpen] = useState(false);
+  const [selecting, setSelecting] = useState(false);
+  const [selected, setSelected] = useState<Set<string>>(new Set());
+  const [drag, setDrag] = useState<{ kind: 'doc' | 'folder'; id: string } | null>(null);
+  const [dropAt, setDropAt] = useState<{ id: string; after: boolean } | null>(null);
+  const [dropFolder, setDropFolder] = useState<string | null>(null);
+  const [hands, setHands] = useState<FontEntry[]>([]);
+  const [openFolders, setOpenFolders] = useState<Set<string>>(() => {
+    try {
+      return new Set(JSON.parse(localStorage.getItem(OPEN_KEY) ?? '[]'));
+    } catch {
+      return new Set();
+    }
+  });
   const importRef = useRef<HTMLInputElement>(null);
   const layoutMode = prefs.dashboardView;
+
+  const setSort = (s: Sort) => {
+    setSortState(s);
+    localStorage.setItem(SORT_KEY, s);
+  };
+
   useEffect(() => {
     if (/[?&]neu=1/.test(location.hash)) {
       history.replaceState(null, '', '#/start');
@@ -96,37 +133,116 @@ export function Dashboard({ view }: { view: string }) {
   }, []);
 
   useEffect(() => {
+    let alive = true;
+    const load = () => listCustomFonts().then((l) => alive && setHands(l));
+    load();
+    window.addEventListener(HANDS_CHANGED, load);
+    window.addEventListener(FONTS_CHANGED, load);
+    return () => {
+      alive = false;
+      window.removeEventListener(HANDS_CHANGED, load);
+      window.removeEventListener(FONTS_CHANGED, load);
+    };
+  }, [auth.user?.id]);
+
+  useEffect(() => {
     if (!toast) return;
     const t = window.setTimeout(() => setToast(null), 6000);
     return () => window.clearTimeout(t);
   }, [toast]);
 
-  const folderName = useMemo(() => new Map(lib.folders.map((f) => [f.id, f.name])), [lib.folders]);
+  // Auswahl beim Ansichtswechsel aufheben
+  useEffect(() => {
+    setSelected(new Set());
+    setSelecting(false);
+  }, [view]);
+
+  const folderById = useMemo(() => new Map(lib.folders.map((f) => [f.id, f])), [lib.folders]);
+  const childrenOf = useMemo(() => {
+    const m = new Map<string | null, FolderRecord[]>();
+    for (const f of lib.folders) {
+      const p = f.parentId && folderById.has(f.parentId) ? f.parentId : null;
+      m.set(p, [...(m.get(p) ?? []), f]);
+    }
+    return m;
+  }, [lib.folders, folderById]);
+  const live = useMemo(() => lib.docs.filter((d) => !d.deletedAt), [lib.docs]);
+  const countIn = useMemo(() => {
+    const m = new Map<string, number>();
+    for (const d of live) if (d.folderId) m.set(d.folderId, (m.get(d.folderId) ?? 0) + 1);
+    return m;
+  }, [live]);
+
   const isTrash = view === 'papierkorb';
   const isFav = view === 'favoriten';
+  const isHome = view === 'alle';
   const folderId = view.startsWith('ordner:') ? view.slice(7) : null;
-  const folder = folderId ? lib.folders.find((f) => f.id === folderId) : null;
+  const folder = folderId ? folderById.get(folderId) : null;
+  const trashCount = lib.docs.length - live.length;
 
   const shown = useMemo(() => {
     const needle = q.trim().toLowerCase();
-    let list = lib.docs.filter((d) => (isTrash ? !!d.deletedAt : !d.deletedAt));
+    let list = isTrash ? lib.docs.filter((d) => !!d.deletedAt) : live;
     if (isFav) list = list.filter((d) => d.favorite);
     if (folderId) list = list.filter((d) => d.folderId === folderId);
-    if (needle) list = list.filter((d) => d.title.toLowerCase().includes(needle) || d.text.toLowerCase().includes(needle));
-    const by = [...list];
-    if (sort === 'name') by.sort((a, b) => a.title.localeCompare(b.title, 'de'));
-    else if (sort === 'created') by.sort((a, b) => b.createdAt - a.createdAt);
-    else by.sort((a, b) => b.updatedAt - a.updatedAt);
-    return by;
-  }, [lib.docs, q, isTrash, isFav, folderId, sort]);
+    if (needle) list = (isTrash ? list : live).filter((d) => d.title.toLowerCase().includes(needle) || d.text.toLowerCase().includes(needle));
+    return sortDocs(list, isTrash ? 'updated' : sort);
+  }, [lib.docs, live, q, isTrash, isFav, folderId, sort]);
 
-  const recent = useMemo(() => lib.docs.filter((d) => !d.deletedAt).slice(0, 4), [lib.docs]);
-  const trashCount = lib.docs.filter((d) => d.deletedAt).length;
+  const recent = useMemo(() => [...live].sort((a, b) => b.updatedAt - a.updatedAt).slice(0, 6), [live]);
+  const pinned = useMemo(() => live.filter((d) => d.pinned), [live]);
+  const favorites = useMemo(() => live.filter((d) => d.favorite).sort((a, b) => b.updatedAt - a.updatedAt), [live]);
   const favFonts = prefs.favoriteFonts.map((id) => BUILTIN_FONTS.find((f) => f.id === id)).filter((f): f is (typeof BUILTIN_FONTS)[number] => !!f);
+  const ownHands = hands.filter((h) => h.drawn !== undefined);
 
-  const remove = async (d: DocRecord) => {
-    await trashDoc(d.id);
-    setToast({ text: `„${d.title}“ liegt im Papierkorb.`, undo: () => restoreDoc(d.id) });
+  const toggleOpen = (id: string, force?: boolean) =>
+    setOpenFolders((s) => {
+      const n = new Set(s);
+      if (force ?? !n.has(id)) n.add(id);
+      else n.delete(id);
+      localStorage.setItem(OPEN_KEY, JSON.stringify([...n]));
+      return n;
+    });
+
+  // ---------- Aktionen ----------
+  const remove = async (ids: string[]) => {
+    for (const id of ids) await trashDoc(id);
+    const first = lib.docs.find((d) => d.id === ids[0]);
+    setToast({
+      text: ids.length === 1 ? `„${first?.title ?? 'Dokument'}“ liegt im Papierkorb.` : `${ids.length} Dokumente liegen im Papierkorb.`,
+      undo: () => ids.forEach((id) => restoreDoc(id)),
+    });
+  };
+  const moveTo = async (ids: string[], target: string | null) => {
+    for (const id of ids) await updateDoc(id, { folderId: target }, { touch: false });
+    const name = target ? folderById.get(target)?.name : null;
+    setToast({ text: `${ids.length === 1 ? 'Dokument' : `${ids.length} Dokumente`} verschoben${name ? ` nach „${name}“` : ''}.` });
+  };
+  const duplicate = async (ids: string[]) => {
+    let last: DocRecord | null = null;
+    for (const id of ids) last = await duplicateDoc(id);
+    if (last) setToast({ text: ids.length === 1 ? `„${last.title}“ erstellt.` : `${ids.length} Kopien erstellt.` });
+  };
+  const setPinned = async (ids: string[], on: boolean) => {
+    for (const id of ids) await updateDoc(id, { pinned: on }, { touch: false });
+  };
+  const setFavorite = async (ids: string[], on: boolean) => {
+    for (const id of ids) await updateDoc(id, { favorite: on }, { touch: false });
+  };
+
+  /** Neue Reihenfolge: gezogenes Dokument vor/hinter `targetId`. */
+  const reorder = async (dragId: string, targetId: string, after: boolean) => {
+    const order = shown.filter((d) => d.id !== dragId).map((d) => d.id);
+    let i = order.indexOf(targetId);
+    if (i < 0) return;
+    if (after) i++;
+    order.splice(i, 0, dragId);
+    if (sort !== 'manual') setSort('manual');
+    for (let k = 0; k < order.length; k++) {
+      const d = lib.docs.find((x) => x.id === order[k]);
+      const pos = (k + 1) * 1024;
+      if (d && d.position !== pos) await updateDoc(d.id, { position: pos }, { touch: false });
+    }
   };
 
   const importFiles = async (files: FileList | null) => {
@@ -158,127 +274,308 @@ export function Dashboard({ view }: { view: string }) {
     if (importRef.current) importRef.current.value = '';
   };
 
-  const title = isTrash ? 'Papierkorb' : isFav ? 'Favoriten' : folder ? folder.name : 'Alle Dokumente';
+  // ---------- Drag-and-drop ----------
+  const dragIds = (id: string) => (selected.has(id) ? [...selected] : [id]);
+  const onDocDragStart = (e: DragEvent, d: DocRecord) => {
+    e.dataTransfer.setData(DRAG_DOC, d.id);
+    e.dataTransfer.setData('text/plain', d.title);
+    e.dataTransfer.effectAllowed = 'move';
+    setDrag({ kind: 'doc', id: d.id });
+  };
+  const endDrag = () => {
+    setDrag(null);
+    setDropAt(null);
+    setDropFolder(null);
+  };
+  const folderDropProps = (target: string | null) => ({
+    onDragOver: (e: DragEvent) => {
+      if (!drag) return;
+      if (drag.kind === 'folder' && (drag.id === target || (target && folderPath(target).some((f) => f.id === drag.id)))) return;
+      e.preventDefault();
+      e.dataTransfer.dropEffect = 'move';
+      setDropFolder(target ?? '__root');
+    },
+    onDragLeave: () => setDropFolder((cur) => (cur === (target ?? '__root') ? null : cur)),
+    onDrop: async (e: DragEvent) => {
+      e.preventDefault();
+      const cur = drag;
+      endDrag();
+      if (!cur) return;
+      if (cur.kind === 'doc') await moveTo(dragIds(cur.id), target);
+      else if (cur.id !== target) {
+        await updateFolder(cur.id, { parentId: target });
+        if (target) toggleOpen(target, true);
+      }
+    },
+  });
 
-  const card = (d: DocRecord) => (
-    <article key={d.id} className={`doc-card${layoutMode === 'list' ? ' row' : ''}`}>
-      <button type="button" className="doc-open" onClick={() => (isTrash ? undefined : navigate(routes.doc(d.id)))} disabled={isTrash} aria-label={`${d.title} öffnen`}>
-        <span className="doc-thumb">{d.thumb ? <img src={d.thumb} alt="" loading="lazy" /> : <span className="doc-thumb-empty"><span>{d.text.slice(0, 160)}</span></span>}</span>
-        <span className="doc-meta">
-          <strong className="doc-name">{d.title}</strong>
-          <span className="doc-sub">
-            {isTrash && d.deletedAt ? `Gelöscht ${when(d.deletedAt)}` : when(d.updatedAt)}
-            {d.folderId && folderName.get(d.folderId) && !folderId ? ` · ${folderName.get(d.folderId)}` : ''}
-          </span>
-        </span>
-      </button>
-      {!isTrash && (
-        <button
-          type="button"
-          className={`icon-btn heart${d.favorite ? ' on' : ''}`}
-          aria-pressed={d.favorite}
-          aria-label={d.favorite ? 'Aus Favoriten entfernen' : 'Zu Favoriten hinzufügen'}
-          onClick={() => updateDoc(d.id, { favorite: !d.favorite }, { touch: false })}
-        >
-          <svg viewBox="0 0 24 24" width="18" height="18" aria-hidden>
-            <path d="M12 20.5s-7.5-4.6-7.5-10.2A4.3 4.3 0 0 1 12 7.6a4.3 4.3 0 0 1 7.5 2.7c0 5.6-7.5 10.2-7.5 10.2z" />
-          </svg>
-        </button>
-      )}
-      <Menu label={`Aktionen für ${d.title}`}>
-        {(close) =>
-          isTrash ? (
-            <>
-              <button type="button" role="menuitem" onClick={() => (close(), restoreDoc(d.id))}>
-                Wiederherstellen
+  const clickCard = (e: MouseEvent, d: DocRecord) => {
+    if (selecting || e.metaKey || e.ctrlKey || e.shiftKey) {
+      e.preventDefault();
+      setSelecting(true);
+      setSelected((s) => {
+        const n = new Set(s);
+        if (n.has(d.id)) n.delete(d.id);
+        else n.add(d.id);
+        return n;
+      });
+      return;
+    }
+    if (!isTrash) navigate(routes.doc(d.id));
+  };
+
+  // ---------- Darstellung ----------
+  const folderLabel = (id: string | null) => {
+    if (!id) return '';
+    return folderPath(id)
+      .map((f) => f.name)
+      .join(' › ');
+  };
+
+  const docMenu = (d: DocRecord) => (
+    <Menu label={`Aktionen für ${d.title}`}>
+      {(close) =>
+        isTrash ? (
+          <>
+            <button type="button" role="menuitem" onClick={() => (close(), restoreDoc(d.id))}>
+              Wiederherstellen
+            </button>
+            <button type="button" role="menuitem" className="danger" onClick={() => (close(), setPrompt({ kind: 'purge-selected', ids: [d.id] }))}>
+              Endgültig löschen
+            </button>
+          </>
+        ) : (
+          <>
+            <button type="button" role="menuitem" onClick={() => (close(), navigate(routes.doc(d.id)))}>
+              Öffnen
+            </button>
+            <button type="button" role="menuitem" onClick={() => (close(), setPrompt({ kind: 'rename-doc', doc: d }))}>
+              Umbenennen
+            </button>
+            <button type="button" role="menuitem" onClick={() => (close(), setPinned([d.id], !d.pinned))}>
+              {d.pinned ? 'Nicht mehr anheften' : 'Anheften'}
+            </button>
+            <button type="button" role="menuitem" onClick={() => (close(), duplicate([d.id]))}>
+              Duplizieren
+            </button>
+            {signedIn && d.remoteVersion !== null && (
+              <button type="button" role="menuitem" onClick={() => (close(), setPrompt({ kind: 'versions', doc: d }))}>
+                Versionsverlauf
               </button>
-              <button type="button" role="menuitem" className="danger" onClick={() => (close(), purgeDoc(d.id))}>
-                Endgültig löschen
-              </button>
-            </>
-          ) : (
-            <>
-              <button type="button" role="menuitem" onClick={() => (close(), navigate(routes.doc(d.id)))}>
-                Öffnen
-              </button>
-              <button type="button" role="menuitem" onClick={() => (close(), setPrompt({ kind: 'rename-doc', doc: d }))}>
-                Umbenennen
-              </button>
-              <button
-                type="button"
-                role="menuitem"
-                onClick={async () => {
+            )}
+            <label className="menu-select">
+              <span>Verschieben nach</span>
+              <select
+                value={d.folderId ?? ''}
+                onChange={(e) => {
                   close();
-                  const c = await duplicateDoc(d.id);
-                  if (c) setToast({ text: `„${c.title}“ erstellt.` });
+                  void moveTo([d.id], e.target.value || null);
                 }}
               >
-                Duplizieren
+                <option value="">Kein Ordner</option>
+                {folderOptions(lib.folders).map((o) => (
+                  <option key={o.id} value={o.id}>
+                    {o.label}
+                  </option>
+                ))}
+              </select>
+            </label>
+            <button type="button" role="menuitem" onClick={() => (close(), setSelecting(true), setSelected(new Set([d.id])))}>
+              Auswählen
+            </button>
+            <button type="button" role="menuitem" className="danger" onClick={() => (close(), remove([d.id]))}>
+              In den Papierkorb
+            </button>
+          </>
+        )
+      }
+    </Menu>
+  );
+
+  const card = (d: DocRecord, opts: { reorder?: boolean; compact?: boolean } = {}) => {
+    const isSel = selected.has(d.id);
+    const marker = dropAt?.id === d.id ? (dropAt.after ? ' drop-after' : ' drop-before') : '';
+    const canReorder = opts.reorder && !isTrash && !q;
+    return (
+      <article
+        key={d.id}
+        className={`doc-card${layoutMode === 'list' && !opts.compact ? ' row' : ''}${isSel ? ' selected' : ''}${drag?.id === d.id ? ' dragging' : ''}${marker}`}
+        draggable={!isTrash}
+        onDragStart={(e) => onDocDragStart(e, d)}
+        onDragEnd={endDrag}
+        onDragOver={(e) => {
+          if (!canReorder || drag?.kind !== 'doc' || drag.id === d.id) return;
+          e.preventDefault();
+          const r = (e.currentTarget as HTMLElement).getBoundingClientRect();
+          const after = layoutMode === 'list' ? e.clientY > r.top + r.height / 2 : e.clientX > r.left + r.width / 2;
+          if (dropAt?.id !== d.id || dropAt.after !== after) setDropAt({ id: d.id, after });
+        }}
+        onDrop={(e) => {
+          if (!canReorder || drag?.kind !== 'doc') return;
+          e.preventDefault();
+          const cur = drag;
+          const at = dropAt;
+          endDrag();
+          if (cur.id !== d.id) void reorder(cur.id, d.id, at?.after ?? false);
+        }}
+      >
+        {(selecting || isSel) && (
+          <label className="doc-check" onClick={(e) => e.stopPropagation()}>
+            <input
+              type="checkbox"
+              checked={isSel}
+              aria-label={`${d.title} auswählen`}
+              onChange={() =>
+                setSelected((s) => {
+                  const n = new Set(s);
+                  if (n.has(d.id)) n.delete(d.id);
+                  else n.add(d.id);
+                  return n;
+                })
+              }
+            />
+          </label>
+        )}
+        <button type="button" className="doc-open" onClick={(e) => clickCard(e, d)} aria-label={selecting ? `${d.title} auswählen` : `${d.title} öffnen`} aria-pressed={selecting ? isSel : undefined}>
+          <DocThumb doc={d} small={layoutMode === 'list' && !opts.compact} />
+          <span className="doc-meta">
+            <strong className="doc-name">
+              {d.pinned && (
+                <span className="pin-mark" title="Angeheftet">
+                  <PinIcon size={13} />
+                </span>
+              )}
+              {d.title}
+            </strong>
+            <span className="doc-sub">
+              {isTrash && d.deletedAt ? `Gelöscht ${when(d.deletedAt)}` : when(d.updatedAt)}
+              {d.folderId && folderById.has(d.folderId) && d.folderId !== folderId ? ` · ${folderLabel(d.folderId)}` : ''}
+            </span>
+          </span>
+        </button>
+        {!isTrash && (
+          <button
+            type="button"
+            className={`icon-btn heart${d.favorite ? ' on' : ''}`}
+            aria-pressed={d.favorite}
+            aria-label={d.favorite ? 'Aus Favoriten entfernen' : 'Zu Favoriten hinzufügen'}
+            onClick={() => setFavorite([d.id], !d.favorite)}
+          >
+            <svg viewBox="0 0 24 24" width="18" height="18" aria-hidden>
+              <path d="M12 20.5s-7.5-4.6-7.5-10.2A4.3 4.3 0 0 1 12 7.6a4.3 4.3 0 0 1 7.5 2.7c0 5.6-7.5 10.2-7.5 10.2z" />
+            </svg>
+          </button>
+        )}
+        {docMenu(d)}
+      </article>
+    );
+  };
+
+  const folderTile = (f: FolderRecord) => {
+    const subs = childrenOf.get(f.id)?.length ?? 0;
+    const n = countIn.get(f.id) ?? 0;
+    return (
+      <div
+        key={f.id}
+        className={`folder-tile${dropFolder === f.id ? ' drop' : ''}`}
+        style={{ '--fc': FOLDER_COLOR_HEX[f.color] } as CSSProperties}
+        draggable
+        onDragStart={(e) => {
+          e.dataTransfer.setData(DRAG_FOLDER, f.id);
+          e.dataTransfer.effectAllowed = 'move';
+          setDrag({ kind: 'folder', id: f.id });
+        }}
+        onDragEnd={endDrag}
+        {...folderDropProps(f.id)}
+      >
+        <button type="button" className="folder-open" onClick={() => navigate(routes.dashboard(`ordner:${f.id}`))}>
+          <span className="folder-badge">
+            <FolderGlyph icon={f.icon} size={22} />
+          </span>
+          <span className="folder-text">
+            <strong>{f.name}</strong>
+            <span>
+              {n} {n === 1 ? 'Dokument' : 'Dokumente'}
+              {subs ? ` · ${subs} ${subs === 1 ? 'Unterordner' : 'Unterordner'}` : ''}
+            </span>
+          </span>
+        </button>
+        <Menu label={`Ordner ${f.name}`}>
+          {(close) => (
+            <>
+              <button type="button" role="menuitem" onClick={() => (close(), setPrompt({ kind: 'folder', folder: f }))}>
+                Bearbeiten
               </button>
-              <label className="menu-select">
-                <span>Verschieben nach</span>
-                <select
-                  value={d.folderId ?? ''}
-                  onChange={(e) => {
-                    close();
-                    updateDoc(d.id, { folderId: e.target.value || null }, { touch: false });
-                  }}
-                >
-                  <option value="">Kein Ordner</option>
-                  {lib.folders.map((f) => (
-                    <option key={f.id} value={f.id}>
-                      {f.name}
-                    </option>
-                  ))}
-                </select>
-              </label>
-              <button type="button" role="menuitem" className="danger" onClick={() => (close(), remove(d))}>
-                In den Papierkorb
+              <button type="button" role="menuitem" onClick={() => (close(), setPrompt({ kind: 'folder', parentId: f.id }))}>
+                Unterordner anlegen
+              </button>
+              <button type="button" role="menuitem" className="danger" onClick={() => (close(), setPrompt({ kind: 'delete-folder', id: f.id, name: f.name }))}>
+                Ordner löschen
               </button>
             </>
-          )
-        }
-      </Menu>
-    </article>
-  );
+          )}
+        </Menu>
+      </div>
+    );
+  };
+
+  const navFolder = (f: FolderRecord, depth: number): React.ReactNode => {
+    const kids = childrenOf.get(f.id) ?? [];
+    const open = openFolders.has(f.id) || (!!folderId && folderPath(folderId).some((p) => p.id === f.id) && f.id !== folderId);
+    return (
+      <div key={f.id} role="treeitem" aria-expanded={kids.length ? open : undefined} aria-selected={view === `ordner:${f.id}`}>
+        <div
+          className={`nav-item folder${view === `ordner:${f.id}` ? ' active' : ''}${dropFolder === f.id ? ' drop' : ''}`}
+          style={{ '--fc': FOLDER_COLOR_HEX[f.color], paddingLeft: depth * 14 } as CSSProperties}
+          draggable
+          onDragStart={(e) => {
+            e.dataTransfer.setData(DRAG_FOLDER, f.id);
+            setDrag({ kind: 'folder', id: f.id });
+          }}
+          onDragEnd={endDrag}
+          {...folderDropProps(f.id)}
+        >
+          {kids.length ? (
+            <button type="button" className={`tree-toggle${open ? ' open' : ''}`} aria-label={open ? `${f.name} zuklappen` : `${f.name} aufklappen`} onClick={() => toggleOpen(f.id)}>
+              <svg width="12" height="12" viewBox="0 0 24 24" aria-hidden>
+                <path d="M9 6l6 6-6 6" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round" />
+              </svg>
+            </button>
+          ) : (
+            <span className="tree-toggle" aria-hidden />
+          )}
+          <button type="button" className="nav-folder" onClick={() => (navigate(routes.dashboard(`ordner:${f.id}`)), setNavOpen(false))}>
+            <span className="nav-folder-icon">
+              <FolderGlyph icon={f.icon} size={16} />
+            </span>
+            <span className="nav-folder-name">{f.name}</span>
+            <span className="nav-count">{countIn.get(f.id) ?? 0}</span>
+          </button>
+        </div>
+        {open && kids.length > 0 && <div role="group">{kids.map((k) => navFolder(k, depth + 1))}</div>}
+      </div>
+    );
+  };
 
   const nav = (
     <nav className="dash-nav" aria-label="Bibliothek">
-      {[
-        { v: 'alle', label: 'Alle Dokumente', n: lib.docs.filter((d) => !d.deletedAt).length },
-        { v: 'favoriten', label: 'Favoriten', n: lib.docs.filter((d) => !d.deletedAt && d.favorite).length },
-      ].map((it) => (
-        <button key={it.v} type="button" className={`nav-item${view === it.v ? ' active' : ''}`} onClick={() => (navigate(routes.dashboard(it.v)), setNavOpen(false))}>
-          <span>{it.label}</span>
-          <span className="nav-count">{it.n}</span>
-        </button>
-      ))}
+      <button type="button" className={`nav-item${isHome ? ' active' : ''}${dropFolder === '__root' ? ' drop' : ''}`} onClick={() => (navigate(routes.dashboard()), setNavOpen(false))} {...folderDropProps(null)}>
+        <span>Übersicht</span>
+        <span className="nav-count">{live.length}</span>
+      </button>
+      <button type="button" className={`nav-item${isFav ? ' active' : ''}`} onClick={() => (navigate(routes.dashboard('favoriten')), setNavOpen(false))}>
+        <span>Favoriten</span>
+        <span className="nav-count">{favorites.length}</span>
+      </button>
       <div className="nav-group">
-        <span className="nav-label">Ordner</span>
-        <button type="button" className="icon-btn small" aria-label="Neuer Ordner" title="Neuer Ordner" onClick={() => setPrompt({ kind: 'new-folder' })}>
+        <span className="nav-label">Meine Ordner</span>
+        <button type="button" className="icon-btn small" aria-label="Neuer Ordner" title="Neuer Ordner" onClick={() => setPrompt({ kind: 'folder', parentId: folderId })}>
           +
         </button>
       </div>
-      {lib.folders.map((f) => (
-        <div key={f.id} className={`nav-item folder${view === `ordner:${f.id}` ? ' active' : ''}`}>
-          <button type="button" className="nav-folder" onClick={() => (navigate(routes.dashboard(`ordner:${f.id}`)), setNavOpen(false))}>
-            <span>{f.name}</span>
-            <span className="nav-count">{lib.docs.filter((d) => !d.deletedAt && d.folderId === f.id).length}</span>
-          </button>
-          <Menu label={`Ordner ${f.name}`}>
-            {(close) => (
-              <>
-                <button type="button" role="menuitem" onClick={() => (close(), setPrompt({ kind: 'rename-folder', id: f.id, name: f.name }))}>
-                  Umbenennen
-                </button>
-                <button type="button" role="menuitem" className="danger" onClick={() => (close(), setPrompt({ kind: 'delete-folder', id: f.id, name: f.name }))}>
-                  Ordner löschen
-                </button>
-              </>
-            )}
-          </Menu>
-        </div>
-      ))}
+      <div role="tree" aria-label="Ordner">
+        {(childrenOf.get(null) ?? []).map((f) => navFolder(f, 0))}
+      </div>
       {!lib.folders.length && <span className="nav-hint">Noch keine Ordner</span>}
       <button type="button" className={`nav-item trash${isTrash ? ' active' : ''}`} onClick={() => (navigate(routes.dashboard('papierkorb')), setNavOpen(false))}>
         <span>Papierkorb</span>
@@ -288,6 +585,63 @@ export function Dashboard({ view }: { view: string }) {
         <span>Einstellungen</span>
       </button>
     </nav>
+  );
+
+  const title = isTrash ? 'Papierkorb' : isFav ? 'Favoriten' : folder ? folder.name : 'Alle Dokumente';
+  const selIds = [...selected];
+  const selDocs = lib.docs.filter((d) => selected.has(d.id));
+  const subfolders = folderId ? (childrenOf.get(folderId) ?? []) : [];
+
+  const docsSection = (
+    <section className="dash-docs" aria-label={title}>
+      <div className="dash-docs-head">
+        <h2>{q ? `Suche: „${q}“` : title}</h2>
+        <div className="dash-tools">
+          {isTrash && trashCount > 0 && (
+            <button type="button" className="btn btn-ghost btn-small danger-text" onClick={() => setPrompt({ kind: 'empty-trash' })}>
+              Papierkorb leeren
+            </button>
+          )}
+          {shown.length > 0 && (
+            <button type="button" className={`btn btn-small ${selecting ? 'btn-secondary' : 'btn-ghost'}`} aria-pressed={selecting} onClick={() => (setSelecting((s) => !s), setSelected(new Set()))}>
+              {selecting ? 'Fertig' : 'Auswählen'}
+            </button>
+          )}
+          {!isTrash && (
+            <select className="select small" value={sort} onChange={(e) => setSort(e.target.value as Sort)} aria-label="Sortieren">
+              <option value="updated">Zuletzt geändert</option>
+              <option value="name">Name</option>
+              <option value="created">Erstellt</option>
+              <option value="manual">Eigene Reihenfolge</option>
+            </select>
+          )}
+          <div className="segmented small" role="group" aria-label="Ansicht">
+            <button type="button" className={layoutMode === 'grid' ? 'active' : ''} aria-pressed={layoutMode === 'grid'} onClick={() => setPrefs({ dashboardView: 'grid' })}>
+              Raster
+            </button>
+            <button type="button" className={layoutMode === 'list' ? 'active' : ''} aria-pressed={layoutMode === 'list'} onClick={() => setPrefs({ dashboardView: 'list' })}>
+              Liste
+            </button>
+          </div>
+        </div>
+      </div>
+      {isTrash && <p className="hint">Dokumente im Papierkorb werden nach 30 Tagen endgültig gelöscht. Bis dahin kannst du sie wiederherstellen.</p>}
+      {!isTrash && !q && shown.length > 1 && <p className="hint drag-hint">Tipp: Ziehe Dokumente, um sie zu sortieren, oder auf einen Ordner, um sie zu verschieben.</p>}
+      {!lib.loaded ? (
+        <p className="hint">Bibliothek wird geladen …</p>
+      ) : shown.length ? (
+        <div className={layoutMode === 'list' ? 'doc-list' : 'doc-grid'}>{shown.map((d) => card(d, { reorder: true }))}</div>
+      ) : (
+        <div className="empty-state">
+          <p>{q ? 'Nichts gefunden.' : isTrash ? 'Der Papierkorb ist leer.' : isFav ? 'Markiere Dokumente mit dem Herz, um sie hier zu sammeln.' : 'Hier ist noch nichts.'}</p>
+          {!isTrash && !q && (
+            <button type="button" className="btn btn-primary" onClick={() => openNewDoc({ folderId })}>
+              Neues Dokument
+            </button>
+          )}
+        </div>
+      )}
+    </section>
   );
 
   return (
@@ -309,135 +663,259 @@ export function Dashboard({ view }: { view: string }) {
           <input type="search" value={q} onChange={(e) => setQ(e.target.value)} placeholder="Dokumente durchsuchen" aria-label="Dokumente durchsuchen" />
         </label>
         <SyncBadge />
-        <AccountButton />
+        <AccountButton guestCta="login" />
       </header>
       <div className="dash-body">
+        {navOpen && <div className="dash-scrim" onClick={() => setNavOpen(false)} aria-hidden />}
         <aside className={`dash-side${navOpen ? ' open' : ''}`}>{nav}</aside>
         <main className="dash-main">
-          {view === 'alle' && !q && (
-            <section className="dash-hero">
-              <h1>{greeting()}.</h1>
-              <p className="lead">{BRAND.claim} Was schreibst du heute?</p>
-              <div className="starter-row" role="list">
-                {STARTERS.map((st) => (
-                  <button
-                    key={st.id}
-                    type="button"
-                    role="listitem"
-                    className={`starter${st.id === 'blank' ? ' primary' : ''}`}
-                    onClick={() => openNewDoc({ text: st.text, settings: { ...DEFAULT_SETTINGS, ...st.settings } as Settings })}
-                    data-starter={st.id}
-                  >
-                    <strong>{st.id === 'blank' ? '+ Neues Blatt' : st.label}</strong>
-                    <span>{st.hint}</span>
+          {isHome && !q && (
+            <>
+              <section className="dash-hero">
+                <h1>{greeting(signedIn ? auth.displayName : '')}</h1>
+                <p className="lead">
+                  {live.length ? `${live.length} ${live.length === 1 ? 'Dokument' : 'Dokumente'}${lib.folders.length ? ` in ${lib.folders.length} ${lib.folders.length === 1 ? 'Ordner' : 'Ordnern'}` : ''}. ` : ''}
+                  Was schreibst du heute?
+                </p>
+              </section>
+
+              <section className="dash-section" aria-labelledby="h-new">
+                <h2 id="h-new" className="dash-title">
+                  Neues Dokument
+                </h2>
+                <div className="starter-row" role="list">
+                  {STARTERS.map((st) => (
+                    <button
+                      key={st.id}
+                      type="button"
+                      role="listitem"
+                      className={`starter${st.id === 'blank' ? ' primary' : ''}`}
+                      onClick={() => openNewDoc({ text: st.text, settings: { ...DEFAULT_SETTINGS, ...st.settings } as Settings })}
+                      data-starter={st.id}
+                    >
+                      <strong>{st.id === 'blank' ? '+ Neues Blatt' : st.label}</strong>
+                      <span>{st.hint}</span>
+                    </button>
+                  ))}
+                  {prefs.paperTemplates.map((t) => (
+                    <button key={t.id} type="button" role="listitem" className="starter" onClick={() => openNewDoc({ settings: { ...DEFAULT_SETTINGS, ...t.values, paperPreset: 'eigen' } as Settings })}>
+                      <strong>{t.name}</strong>
+                      <span>Eigene Papiervorlage</span>
+                    </button>
+                  ))}
+                  <button type="button" role="listitem" className="starter ghost" onClick={() => importRef.current?.click()}>
+                    <strong>Importieren</strong>
+                    <span>.txt, .md oder Sicherung</span>
                   </button>
-                ))}
-                {prefs.paperTemplates.map((t) => (
-                  <button key={t.id} type="button" role="listitem" className="starter" onClick={() => openNewDoc({ settings: { ...DEFAULT_SETTINGS, ...t.values, paperPreset: 'eigen' } as Settings })}>
-                    <strong>{t.name}</strong>
-                    <span>Eigene Papiervorlage</span>
-                  </button>
-                ))}
-                <button type="button" role="listitem" className="starter ghost" onClick={() => importRef.current?.click()}>
-                  <strong>Importieren</strong>
-                  <span>.txt, .md oder Sicherung</span>
-                </button>
-                <input ref={importRef} type="file" accept=".txt,.md,.markdown,.json,text/plain,text/markdown,application/json" multiple hidden onChange={(e) => importFiles(e.target.files)} />
-              </div>
-              {(favFonts.length > 0 || prefs.handPresets.length > 0) && (
-                <div className="quick-row">
-                  {favFonts.length > 0 && (
-                    <div className="quick-group">
-                      <span className="group-label">Lieblingsschriften</span>
-                      <div className="chips wrap">
-                        {favFonts.map((f) => (
-                          <button key={f.id} type="button" className="chip" onClick={() => openNewDoc({ settings: { ...DEFAULT_SETTINGS, fontId: f.id } })}>
-                            ♥ {f.name}
-                          </button>
-                        ))}
-                      </div>
-                    </div>
-                  )}
-                  {prefs.handPresets.length > 0 && (
-                    <div className="quick-group">
-                      <span className="group-label">Meine Presets</span>
-                      <div className="chips wrap">
-                        {prefs.handPresets.map((p) => (
-                          <button key={p.id} type="button" className="chip" onClick={() => openNewDoc({ settings: { ...DEFAULT_SETTINGS, ...p.values, handPreset: 'eigen' } as Settings })}>
-                            {p.name}
-                          </button>
-                        ))}
-                      </div>
-                    </div>
-                  )}
+                  <input ref={importRef} type="file" accept=".txt,.md,.markdown,.json,text/plain,text/markdown,application/json" multiple hidden onChange={(e) => importFiles(e.target.files)} />
                 </div>
+              </section>
+
+              {pinned.length > 0 && (
+                <section className="dash-section" aria-labelledby="h-pin">
+                  <h2 id="h-pin" className="dash-title">
+                    <PinIcon /> Angeheftet
+                  </h2>
+                  <div className="doc-strip">{pinned.map((d) => card(d, { compact: true }))}</div>
+                </section>
               )}
+
               {recent.length > 0 && (
-                <div className="recent">
-                  <span className="group-label">Zuletzt bearbeitet</span>
-                  <div className="recent-row">
-                    {recent.map((d) => (
-                      <button key={d.id} type="button" className="recent-item" onClick={() => navigate(routes.doc(d.id))}>
-                        <span className="doc-thumb small">{d.thumb ? <img src={d.thumb} alt="" /> : <span className="doc-thumb-empty" />}</span>
-                        <span>
-                          <strong>{d.title}</strong>
-                          <span className="doc-sub">{when(d.updatedAt)}</span>
-                        </span>
-                      </button>
-                    ))}
-                  </div>
-                </div>
+                <section className="dash-section" aria-labelledby="h-recent">
+                  <h2 id="h-recent" className="dash-title">
+                    Zuletzt bearbeitet
+                  </h2>
+                  <div className="doc-strip">{recent.map((d) => card(d, { compact: true }))}</div>
+                </section>
               )}
-            </section>
+
+              <section className="dash-section" aria-labelledby="h-folders">
+                <div className="dash-head">
+                  <h2 id="h-folders" className="dash-title">
+                    Meine Ordner
+                  </h2>
+                  <button type="button" className="btn btn-ghost btn-small" onClick={() => setPrompt({ kind: 'folder' })}>
+                    + Neuer Ordner
+                  </button>
+                </div>
+                {lib.folders.length ? (
+                  <div className="folder-grid">{(childrenOf.get(null) ?? []).map(folderTile)}</div>
+                ) : (
+                  <button type="button" className="folder-empty" onClick={() => setPrompt({ kind: 'folder' })}>
+                    Lege Ordner für deine Fächer an – mit Farbe, Symbol und Unterordnern.
+                  </button>
+                )}
+              </section>
+
+              {favorites.length > 0 && (
+                <section className="dash-section" aria-labelledby="h-fav">
+                  <div className="dash-head">
+                    <h2 id="h-fav" className="dash-title">
+                      Favoriten
+                    </h2>
+                    {favorites.length > 6 && (
+                      <button type="button" className="btn btn-ghost btn-small" onClick={() => navigate(routes.dashboard('favoriten'))}>
+                        Alle {favorites.length} anzeigen
+                      </button>
+                    )}
+                  </div>
+                  <div className="doc-strip">{favorites.slice(0, 6).map((d) => card(d, { compact: true }))}</div>
+                </section>
+              )}
+
+              <div className="dash-pair">
+                <section className="dash-section panel" aria-labelledby="h-hands">
+                  <h2 id="h-hands" className="dash-title">
+                    Handschriften
+                  </h2>
+                  {favFonts.length || ownHands.length ? (
+                    <div className="chips wrap">
+                      {ownHands.map((h) => (
+                        <button key={h.id} type="button" className="chip" onClick={() => openNewDoc({ settings: { ...DEFAULT_SETTINGS, fontId: h.id } })}>
+                          ✎ {h.name}
+                        </button>
+                      ))}
+                      {favFonts.map((f) => (
+                        <button key={f.id} type="button" className="chip" onClick={() => openNewDoc({ settings: { ...DEFAULT_SETTINGS, fontId: f.id } })}>
+                          ♥ {f.name}
+                        </button>
+                      ))}
+                    </div>
+                  ) : (
+                    <p className="hint">Markiere im Editor Lieblingsschriften mit ♥ oder schreibe mit dem Apple Pencil deine eigene Handschrift – sie erscheinen dann hier.</p>
+                  )}
+                </section>
+                <section className="dash-section panel" aria-labelledby="h-profiles">
+                  <h2 id="h-profiles" className="dash-title">
+                    Schreibprofile
+                  </h2>
+                  {prefs.handPresets.length ? (
+                    <div className="chips wrap">
+                      {prefs.handPresets.map((p) => (
+                        <button key={p.id} type="button" className="chip" onClick={() => openNewDoc({ settings: { ...DEFAULT_SETTINGS, ...p.values, handPreset: 'eigen' } as Settings })}>
+                          {p.name}
+                        </button>
+                      ))}
+                    </div>
+                  ) : (
+                    <p className="hint">Speichere im Editor unter „Stil“ deine Einstellungen als Profil – zum Beispiel „Mathe ordentlich“ oder „Schnelle Mitschrift“.</p>
+                  )}
+                </section>
+              </div>
+            </>
           )}
 
-          <section className="dash-docs" aria-label={title}>
-            <div className="dash-docs-head">
-              <h2>{q ? `Suche: „${q}“` : title}</h2>
-              <div className="dash-tools">
-                {isTrash && trashCount > 0 && (
-                  <button type="button" className="btn btn-ghost btn-small danger-text" onClick={() => setPrompt({ kind: 'empty-trash' })}>
-                    Papierkorb leeren
+          {folder && !q && (
+            <>
+              <nav className="crumbs" aria-label="Ordnerpfad">
+                <button type="button" onClick={() => navigate(routes.dashboard())} {...folderDropProps(null)}>
+                  Bibliothek
+                </button>
+                {folderPath(folder.id).map((f) => (
+                  <span key={f.id}>
+                    <span aria-hidden> › </span>
+                    {f.id === folder.id ? (
+                      <strong aria-current="page">{f.name}</strong>
+                    ) : (
+                      <button type="button" onClick={() => navigate(routes.dashboard(`ordner:${f.id}`))} {...folderDropProps(f.id)}>
+                        {f.name}
+                      </button>
+                    )}
+                  </span>
+                ))}
+              </nav>
+              <div className="folder-head" style={{ '--fc': FOLDER_COLOR_HEX[folder.color] } as CSSProperties}>
+                <span className="folder-badge big">
+                  <FolderGlyph icon={folder.icon} size={30} />
+                </span>
+                <h1>{folder.name}</h1>
+                <div className="button-row">
+                  <button type="button" className="btn btn-primary btn-small" onClick={() => openNewDoc({ folderId })}>
+                    + Neues Dokument
                   </button>
-                )}
-                {!isTrash && (
-                  <select className="select small" value={sort} onChange={(e) => setSort(e.target.value as typeof sort)} aria-label="Sortieren">
-                    <option value="updated">Zuletzt geändert</option>
-                    <option value="name">Name</option>
-                    <option value="created">Erstellt</option>
-                  </select>
-                )}
-                <div className="segmented small" role="group" aria-label="Ansicht">
-                  <button type="button" className={layoutMode === 'grid' ? 'active' : ''} aria-pressed={layoutMode === 'grid'} onClick={() => setPrefs({ dashboardView: 'grid' })}>
-                    Raster
+                  <button type="button" className="btn btn-secondary btn-small" onClick={() => setPrompt({ kind: 'folder', parentId: folder.id })}>
+                    + Unterordner
                   </button>
-                  <button type="button" className={layoutMode === 'list' ? 'active' : ''} aria-pressed={layoutMode === 'list'} onClick={() => setPrefs({ dashboardView: 'list' })}>
-                    Liste
+                  <button type="button" className="btn btn-ghost btn-small" onClick={() => setPrompt({ kind: 'folder', folder })}>
+                    Bearbeiten
                   </button>
                 </div>
               </div>
-            </div>
-            {isTrash && <p className="hint">Dokumente im Papierkorb werden nach 30 Tagen endgültig gelöscht.</p>}
-            {!lib.loaded ? (
-              <p className="hint">Bibliothek wird geladen …</p>
-            ) : shown.length ? (
-              <div className={layoutMode === 'list' ? 'doc-list' : 'doc-grid'}>{shown.map(card)}</div>
-            ) : (
-              <div className="empty-state">
-                <p>{q ? 'Nichts gefunden.' : isTrash ? 'Der Papierkorb ist leer.' : isFav ? 'Markiere Dokumente mit dem Herz, um sie hier zu sammeln.' : 'Hier ist noch nichts.'}</p>
-                {!isTrash && !q && (
-                  <button type="button" className="btn btn-primary" onClick={() => openNewDoc({ folderId })}>
-                    Neues Dokument
-                  </button>
-                )}
-              </div>
-            )}
-          </section>
+              {subfolders.length > 0 && <div className="folder-grid">{subfolders.map(folderTile)}</div>}
+            </>
+          )}
+
+          {docsSection}
+
+          {isHome && !q && trashCount > 0 && (
+            <button type="button" className="trash-row" onClick={() => navigate(routes.dashboard('papierkorb'))}>
+              <span>Papierkorb</span>
+              <span className="muted">
+                {trashCount} {trashCount === 1 ? 'Dokument' : 'Dokumente'} · wiederherstellen oder endgültig löschen ›
+              </span>
+            </button>
+          )}
+
           {!lib.persistent && lib.loaded && (
             <p className="note note-info">Diese Ansicht erlaubt kein dauerhaftes Speichern auf dem Gerät. Öffne {BRAND.product} direkt im Browser oder melde dich an, damit deine Dokumente erhalten bleiben.</p>
           )}
         </main>
       </div>
+
+      {selecting && (
+        <div className="select-bar" role="toolbar" aria-label="Auswahl">
+          <strong>{selected.size ? `${selected.size} ausgewählt` : 'Dokumente antippen zum Auswählen'}</strong>
+          <button type="button" className="btn btn-ghost btn-small" onClick={() => setSelected(new Set(selected.size === shown.length ? [] : shown.map((d) => d.id)))}>
+            {selected.size === shown.length && shown.length ? 'Keine' : 'Alle'}
+          </button>
+          {selected.size > 0 &&
+            (isTrash ? (
+              <>
+                <button type="button" className="btn btn-secondary btn-small" onClick={() => (selIds.forEach((id) => restoreDoc(id)), setSelected(new Set()))}>
+                  Wiederherstellen
+                </button>
+                <button type="button" className="btn btn-danger btn-small" onClick={() => setPrompt({ kind: 'purge-selected', ids: selIds })}>
+                  Endgültig löschen
+                </button>
+              </>
+            ) : (
+              <>
+                <button type="button" className="btn btn-secondary btn-small" onClick={() => setFavorite(selIds, !selDocs.every((d) => d.favorite))}>
+                  {selDocs.every((d) => d.favorite) ? '♡ Favorit entfernen' : '♥ Favorit'}
+                </button>
+                <button type="button" className="btn btn-secondary btn-small" onClick={() => setPinned(selIds, !selDocs.every((d) => d.pinned))}>
+                  {selDocs.every((d) => d.pinned) ? 'Lösen' : 'Anheften'}
+                </button>
+                <select
+                  className="select small"
+                  value=""
+                  aria-label="Auswahl verschieben"
+                  onChange={(e) => {
+                    const v = e.target.value;
+                    if (v) void moveTo(selIds, v === '__none' ? null : v).then(() => setSelected(new Set()));
+                  }}
+                >
+                  <option value="">Verschieben …</option>
+                  <option value="__none">Kein Ordner</option>
+                  {folderOptions(lib.folders).map((o) => (
+                    <option key={o.id} value={o.id}>
+                      {o.label}
+                    </option>
+                  ))}
+                </select>
+                <button type="button" className="btn btn-secondary btn-small" onClick={() => duplicate(selIds)}>
+                  Duplizieren
+                </button>
+                <button type="button" className="btn btn-danger btn-small" onClick={() => (remove(selIds), setSelected(new Set()))}>
+                  Papierkorb
+                </button>
+              </>
+            ))}
+          <button type="button" className="btn btn-ghost btn-small" onClick={() => (setSelecting(false), setSelected(new Set()))}>
+            Fertig
+          </button>
+        </div>
+      )}
 
       {prompt?.kind === 'rename-doc' && (
         <NameDialog
@@ -450,26 +928,25 @@ export function Dashboard({ view }: { view: string }) {
           }}
         />
       )}
-      {prompt?.kind === 'new-folder' && (
-        <NameDialog
-          title="Neuer Ordner"
-          initial=""
-          placeholder="z. B. Biologie"
+      {prompt?.kind === 'folder' && (
+        <FolderDialog
+          title={prompt.folder ? 'Ordner bearbeiten' : prompt.parentId ? 'Neuer Unterordner' : 'Neuer Ordner'}
+          folders={lib.folders}
+          editingId={prompt.folder?.id}
+          initial={
+            prompt.folder
+              ? { name: prompt.folder.name, color: prompt.folder.color, icon: prompt.folder.icon, parentId: prompt.folder.parentId }
+              : { name: '', color: prompt.parentId ? (folderById.get(prompt.parentId)?.color ?? 'ink') : 'ink', icon: 'folder', parentId: prompt.parentId ?? null }
+          }
           onClose={() => setPrompt(null)}
-          onSave={async (name) => {
-            const f = await createFolder(name);
-            setPrompt(null);
-            navigate(routes.dashboard(`ordner:${f.id}`));
-          }}
-        />
-      )}
-      {prompt?.kind === 'rename-folder' && (
-        <NameDialog
-          title="Ordner umbenennen"
-          initial={prompt.name}
-          onClose={() => setPrompt(null)}
-          onSave={(name) => {
-            updateFolder(prompt.id, { name });
+          onSave={async (d: FolderDraft) => {
+            if (prompt.folder) {
+              await updateFolder(prompt.folder.id, d);
+            } else {
+              const f = await createFolder(d.name, d);
+              if (d.parentId) toggleOpen(d.parentId, true);
+              navigate(routes.dashboard(`ordner:${f.id}`));
+            }
             setPrompt(null);
           }}
         />
@@ -487,9 +964,10 @@ export function Dashboard({ view }: { view: string }) {
                 type="button"
                 className="btn btn-danger"
                 onClick={async () => {
+                  const parent = folderById.get(prompt.id)?.parentId ?? null;
                   await deleteFolder(prompt.id);
                   setPrompt(null);
-                  navigate(routes.dashboard());
+                  navigate(routes.dashboard(parent ? `ordner:${parent}` : 'alle'));
                 }}
               >
                 Ordner löschen
@@ -497,7 +975,9 @@ export function Dashboard({ view }: { view: string }) {
             </>
           }
         >
-          <p>Der Ordner „{prompt.name}“ wird gelöscht. Die Dokumente darin bleiben erhalten und erscheinen unter „Alle Dokumente“.</p>
+          <p>
+            Der Ordner „{prompt.name}“ wird gelöscht. Dokumente und Unterordner darin bleiben erhalten und rücken eine Ebene nach oben.
+          </p>
         </Dialog>
       )}
       {prompt?.kind === 'empty-trash' && (
@@ -522,11 +1002,51 @@ export function Dashboard({ view }: { view: string }) {
             </>
           }
         >
-          <p>{trashCount} {trashCount === 1 ? 'Dokument wird' : 'Dokumente werden'} endgültig gelöscht – auch aus deinem Konto, falls synchronisiert.</p>
+          <p>
+            {trashCount} {trashCount === 1 ? 'Dokument wird' : 'Dokumente werden'} endgültig gelöscht – auch aus deinem Konto, falls synchronisiert.
+          </p>
         </Dialog>
       )}
+      {prompt?.kind === 'purge-selected' && (
+        <Dialog
+          title="Endgültig löschen?"
+          onClose={() => setPrompt(null)}
+          footer={
+            <>
+              <button type="button" className="btn btn-ghost" onClick={() => setPrompt(null)}>
+                Abbrechen
+              </button>
+              <button
+                type="button"
+                className="btn btn-danger"
+                onClick={async () => {
+                  for (const id of prompt.ids) await purgeDoc(id);
+                  setSelected(new Set());
+                  setPrompt(null);
+                }}
+              >
+                Endgültig löschen
+              </button>
+            </>
+          }
+        >
+          <p>{prompt.ids.length === 1 ? 'Das Dokument wird' : `${prompt.ids.length} Dokumente werden`} endgültig gelöscht. Das lässt sich nicht rückgängig machen.</p>
+        </Dialog>
+      )}
+      {prompt?.kind === 'versions' && (
+        <VersionsDialog
+          docId={prompt.doc.id}
+          onClose={() => setPrompt(null)}
+          onRestore={(v) => {
+            markRestore(prompt.doc.id);
+            void updateDoc(prompt.doc.id, { text: v.body, settings: migrateSettings(v.settings), sample: false, ...(v.title ? { title: v.title, titleLocked: true } : {}) });
+            setPrompt(null);
+            setToast({ text: 'Ältere Fassung wiederhergestellt. Der vorherige Stand bleibt im Verlauf erhalten.' });
+          }}
+        />
+      )}
       {toast && (
-        <div className="toast" role="status">
+        <div className={`toast${selecting ? ' above-bar' : ''}`} role="status">
           <span>{toast.text}</span>
           {toast.undo && (
             <button
@@ -543,35 +1063,5 @@ export function Dashboard({ view }: { view: string }) {
         </div>
       )}
     </div>
-  );
-}
-
-function NameDialog({ title, initial, placeholder, onClose, onSave }: { title: string; initial: string; placeholder?: string; onClose: () => void; onSave: (name: string) => void }) {
-  const [v, setV] = useState(initial);
-  return (
-    <Dialog
-      title={title}
-      onClose={onClose}
-      footer={
-        <>
-          <button type="button" className="btn btn-ghost" onClick={onClose}>
-            Abbrechen
-          </button>
-          <button type="submit" form="name-form" className="btn btn-primary" disabled={!v.trim()}>
-            Speichern
-          </button>
-        </>
-      }
-    >
-      <form
-        id="name-form"
-        onSubmit={(e) => {
-          e.preventDefault();
-          if (v.trim()) onSave(v.trim().slice(0, 80));
-        }}
-      >
-        <input className="text-field" value={v} onChange={(e) => setV(e.target.value)} placeholder={placeholder} maxLength={80} aria-label="Name" data-autofocus autoFocus />
-      </form>
-    </Dialog>
   );
 }

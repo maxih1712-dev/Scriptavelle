@@ -92,7 +92,7 @@ async function suite(label, browserType, ctxOpts) {
     await check('Autosave: Text bleibt nach Neuladen erhalten', async () => {
       const ta = page.locator('#text');
       await ta.fill('# E2E Test\n\nDiese Zeile muss gespeichert bleiben. \\(x^2+1\\)');
-      await page.locator('.save-state.saved').waitFor({ timeout: 8000 });
+      await page.locator('.sync-badge[data-save="saved"]').waitFor({ timeout: 8000 });
       await page.reload();
       await page.locator('#text').waitFor();
       const v = await page.locator('#text').inputValue();

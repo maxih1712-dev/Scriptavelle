@@ -489,16 +489,12 @@ export function Editor({ doc }: { doc: DocRecord }) {
     </div>
   );
 
-  const saveLabel =
+  const localSave =
     saved === 'error'
-      ? 'Speichern fehlgeschlagen'
-      : saved === 'saving'
-        ? 'Wird gespeichert …'
-        : saved === 'saved'
-          ? 'Gespeichert'
-          : saved === 'memory'
-            ? 'Nur in dieser Sitzung gespeichert'
-            : '';
+      ? ({ label: 'Speichern fehlgeschlagen', tone: 'error' } as const)
+      : saved === 'memory'
+        ? ({ label: 'Nur in dieser Sitzung gespeichert', tone: 'warn' } as const)
+        : null;
   return (
     <div className={`app mode-${mode}`}>
       <header className="topbar">
@@ -544,7 +540,6 @@ export function Editor({ doc }: { doc: DocRecord }) {
           </div>
         )}
         <div className="topbar-spacer" />
-        {auth.status === 'signed-in' && mode !== 'narrow' && <SyncBadge />}
         {auth.status === 'signed-in' && (
           <button type="button" className="btn btn-ghost icon-only" onClick={() => setModal({ kind: 'versions' })} title="Versionsverlauf" aria-label="Versionsverlauf">
             <svg width="19" height="19" viewBox="0 0 24 24" aria-hidden>
@@ -552,9 +547,7 @@ export function Editor({ doc }: { doc: DocRecord }) {
             </svg>
           </button>
         )}
-        <span className={`save-state ${saved}`} aria-live="polite" title={saveLabel || undefined}>
-          {saveLabel}
-        </span>
+        <SyncBadge compact={mode === 'narrow'} local={localSave} saveState={saved} />
         {mode === 'narrow' && (
           <button
             type="button"

@@ -3,7 +3,9 @@
 
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { BRAND } from '../branding/brand';
+import { AccountButton } from '../components/AccountButton';
 import { BrandLogo } from '../components/Brand';
+import { WritingSheet } from '../components/WritingSheet';
 import { openNewDoc } from '../data/actions';
 import { allDocs, initDocs, useLibrary } from '../data/docs';
 import { STARTERS, paper } from '../data/starters';
@@ -13,16 +15,6 @@ import { navigate, routes } from '../router';
 import { useAuth } from '../backend/auth';
 import { useHandRenderer, useNearViewport, type HandRenderer } from '../render/useHandRenderer';
 import { SAMPLE_TEXT } from '../sample';
-
-const HERO_TEXT = `# Biologie – Fotosynthese
-
-Pflanzen wandeln **Lichtenergie** in chemische Energie um.
-
-\\[6\\,CO_2 + 6\\,H_2O \\rightarrow C_6H_{12}O_6 + 6\\,O_2\\]
-
-- findet in den Chloroplasten statt
-- braucht Licht, Wasser und CO₂
-`;
 
 const PREVIEW_FONTS = [
   { id: 'mynerve', label: 'Natürlich' },
@@ -51,30 +43,6 @@ function Canvas({ draw, className, label }: { draw: (c: HTMLCanvasElement) => vo
     if (ref.current) draw(ref.current);
   });
   return <canvas ref={ref} className={className} role="img" aria-label={label} />;
-}
-
-function HeroSheet({ r }: { r: HandRenderer | null }) {
-  const box = useRef<HTMLDivElement>(null);
-  const [w, setW] = useState(420);
-  useEffect(() => {
-    const el = box.current;
-    if (!el) return;
-    const ro = new ResizeObserver(() => setW(Math.round(el.clientWidth)));
-    ro.observe(el);
-    return () => ro.disconnect();
-  }, []);
-  return (
-    <div className="hero-sheet" ref={box}>
-      {r ? (
-        <Canvas
-          label="Beispielseite in Handschrift: Biologie-Notizen zur Fotosynthese"
-          draw={(c) => r.page(c, HERO_TEXT, { ...paper('liniert8'), format: 'A5', fontId: 'mynerve', ...STYLE_PRESETS.find((p) => p.id === 'ipad')!.values, seed: 7 }, w)}
-        />
-      ) : (
-        <div className="sheet-skeleton" aria-hidden />
-      )}
-    </div>
-  );
 }
 
 function TryIt({ r }: { r: HandRenderer | null }) {
@@ -211,14 +179,23 @@ export function Landing() {
           </a>
         </nav>
         <div className="land-actions">
-          {accounts && auth.status !== 'signed-in' && (
-            <button type="button" className="btn btn-ghost" onClick={() => navigate(routes.account('anmelden'))}>
-              Anmelden
-            </button>
+          {accounts && auth.status === 'signed-out' ? (
+            <>
+              <button type="button" className="btn btn-ghost" onClick={() => navigate(routes.account('anmelden'))}>
+                Anmelden
+              </button>
+              <button type="button" className="btn btn-primary" onClick={() => navigate(routes.account('registrieren'))}>
+                Kostenlos registrieren
+              </button>
+            </>
+          ) : (
+            <>
+              <button type="button" className="btn btn-primary" onClick={() => (hasDocs || auth.status === 'signed-in' ? navigate(routes.dashboard()) : startWriting())}>
+                {hasDocs || auth.status === 'signed-in' ? 'Zur Bibliothek' : 'Jetzt losschreiben'}
+              </button>
+              {auth.status === 'signed-in' && <AccountButton />}
+            </>
           )}
-          <button type="button" className="btn btn-primary" onClick={() => (hasDocs ? navigate(routes.dashboard()) : startWriting())}>
-            {hasDocs ? 'Zur Bibliothek' : 'Jetzt losschreiben'}
-          </button>
         </div>
       </header>
 
@@ -248,7 +225,7 @@ export function Landing() {
             </div>
             <p className="hint">Ohne Anmeldung · läuft im Browser · auch offline</p>
           </div>
-          <HeroSheet r={r} />
+          <WritingSheet className="hero-writing" label="Beispielseite, die live in Handschrift geschrieben wird" />
         </section>
 
         <section className="land-section" id="ausprobieren">

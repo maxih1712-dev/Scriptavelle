@@ -3,7 +3,7 @@
 import { useSyncExternalStore } from 'react';
 import type { Session, User } from '@supabase/supabase-js';
 import { backendConfigured, siteUrl } from './config';
-import { getSupabase } from './client';
+import { getSupabase, setRememberMe } from './client';
 
 export type AuthStatus = 'disabled' | 'loading' | 'signed-out' | 'signed-in';
 
@@ -211,8 +211,9 @@ export async function resendConfirmation(email: string) {
   if (error) throw error;
 }
 
-export async function signIn(email: string, password: string) {
+export async function signIn(email: string, password: string, rememberMe = true) {
   const sb = await client();
+  setRememberMe(rememberMe);
   const { error } = await sb.auth.signInWithPassword({ email: email.trim(), password });
   if (error) throw error;
 }

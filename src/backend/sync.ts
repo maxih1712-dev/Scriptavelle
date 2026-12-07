@@ -14,6 +14,7 @@ import { migrateSettings } from '../engine/settings';
 import {
   createDoc,
   dirtyCount,
+  docRev,
   ownedDocs,
   ownedFolders,
   peekDoc,
@@ -355,7 +356,7 @@ async function syncDocs(c: Cursor) {
   c.docs = maxStamp(c.docs, rows);
   for (const d of ownedDocs(uid)) {
     if (!d.dirty) continue;
-    const startedAt = d.updatedAt;
+    const startedRev = docRev(d.id);
     const { data, error } = await sb.rpc('save_document', {
       p_id: d.id,
       p_base_version: d.remoteVersion ?? 0,
@@ -377,7 +378,7 @@ async function syncDocs(c: Cursor) {
     const res = data as { status: string; version?: number; remote?: DocRow };
     if (res.status === 'ok' && typeof res.version === 'number') {
       const cur = peekDoc(d.id);
-      if (cur) await updateDoc(d.id, { remoteVersion: res.version, dirty: cur.updatedAt !== startedAt }, { touch: false, fromSync: true });
+      if (cur) await updateDoc(d.id, { remoteVersion: res.version, dirty: docRev(d.id) !== startedRev }, { touch: false, fromSync: true });
     } else if (res.status === 'conflict' && res.remote) {
       if (await applyDocRow(res.remote)) conflicts++;
     }
