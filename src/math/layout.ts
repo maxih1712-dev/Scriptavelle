@@ -25,6 +25,33 @@ export interface MStroke {
 }
 export type MItem = MGlyph | MStroke;
 
+/** Linke Kante der gezeichneten Glyphen einer Box. */
+function inkLeft(items: MItem[]): number {
+  let l = Infinity;
+  for (const it of items) {
+    if (it.k !== 'g') continue;
+    const b = it.font.outline(it.id).bbox;
+    if (b[0] <= b[2]) l = Math.min(l, it.x + b[0] * it.s);
+  }
+  return Number.isFinite(l) ? l : 0;
+}
+
+/** Einzelnes Schriftzeichen ohne Striche (Buchstabe, Ziffer, Satzzeichen, Operator). */
+function isSimple(b: MBox, h: number): boolean {
+  return b.items.length > 0 && b.items.length <= 2 && b.items.every((it) => it.k === 'g') && b.a < h * 2.2 && b.d < h * 1.2;
+}
+
+/** Rechte Kante der gezeichneten Glyphen einer Box (aus den echten Konturen). */
+function inkRight(items: MItem[]): number {
+  let r = -Infinity;
+  for (const it of items) {
+    if (it.k !== 'g') continue;
+    const b = it.font.outline(it.id).bbox;
+    if (b[0] <= b[2]) r = Math.max(r, it.x + b[2] * it.s);
+  }
+  return Number.isFinite(r) ? r : 0;
+}
+
 export interface MBox {
   w: number;
   /** Höhe über der Grundlinie (≥ 0). */
@@ -543,12 +570,21 @@ export class MathLayouter {
     let prev: AtomClass | null = null;
     let result: MBox['result'];
     const mu = (this.em / 18) * st.size * 1.15;
+    const h = this.xh(st);
+    // Tinte des vorigen einfachen Zeichens (Handschriften schwingen oft über den Vorschub hinaus)
+    let prevInk = -Infinity;
     for (const b of boxes) {
       if (prev && b.items.length + b.w > 0) {
         const sp = SPACE_TABLE[`${prev}-${b.cls}`] ?? 0;
         if (sp && (st.size >= 0.8 || sp === 3)) x += sp * mu;
       }
+      const simple = isSimple(b, h);
+      if (simple && Number.isFinite(prevInk)) {
+        const need = prevInk + h * 0.05 - (x + inkLeft(b.items));
+        if (need > 0) x += Math.min(need, h * 0.45);
+      }
       items.push(...shiftItems(b.items, x, 0));
+      prevInk = simple ? x + inkRight(b.items) : -Infinity;
       if (b.result) result = { x0: b.result.x0 + x, x1: b.result.x1 + x, y: b.result.y };
       a = Math.max(a, b.a);
       d = Math.max(d, b.d);
@@ -697,16 +733,20 @@ export class MathLayouter {
       const gap = u - sup.d - (sub.a - v);
       if (gap < h * 0.28) v += h * 0.28 - gap;
     }
-    const xs = base.w + h * 0.04;
+    // Handschriften zeichnen oft über die Vorschubbreite hinaus (Schwung am x, y, f …):
+    // Index und Exponent beginnen hinter der tatsächlichen Tinte, nicht nur hinter dem Vorschub.
+    const ink = baseIsChar ? inkRight(base.items) : base.w;
+    const xs = Math.max(base.w + h * 0.04, ink + h * 0.06);
+    const xb = Math.max(base.w + h * 0.02, ink + h * 0.08);
     if (sup) {
       items.push(...shiftItems(sup.items, xs, -u));
       a = Math.max(a, u + sup.a);
     }
     if (sub) {
-      items.push(...shiftItems(sub.items, base.w + h * 0.02, v));
+      items.push(...shiftItems(sub.items, xb, v));
       d = Math.max(d, v + sub.d);
     }
-    w = Math.max(sup ? xs + sup.w : 0, sub ? base.w + h * 0.02 + sub.w : 0, base.w) + h * 0.05;
+    w = Math.max(sup ? xs + sup.w : 0, sub ? xb + sub.w : 0, base.w) + h * 0.05;
     return { w, a, d, items, cls: base.cls === 'op' ? 'op' : base.cls === 'close' ? 'close' : 'ord', result: base.result };
   }
 
@@ -770,14 +810,20 @@ export class MathLayouter {
   }
 
   /** Klammer, die mit dem Inhalt wächst. */
-  delim(ch: string, a: number, d: number, st: Style, side: 'open' | 'close'): MBox {
+  /** `exact`: Klammer umfasst genau die Höhe des Inhalts (Fallunterscheidung), statt symmetrisch zur Achse. */
+  delim(ch: string, a: number, d: number, st: Style, side: 'open' | 'close', exact = false): MBox {
     if (ch === '.' || !ch) return empty(0, side);
     const h = this.xh(st);
     const ax = this.axis(st);
     const normal = this.fontFor(ch) && !ALWAYS_DRAWN.has(ch) ? this.textBox(ch, st, side) : null;
     if (normal && a + d <= (normal.a + normal.d) * 1.12 && a <= normal.a * 1.1 && d <= normal.d * 1.6 + h * 0.15) return normal;
     const half = Math.max(a - ax, d + ax, h * 0.75) + h * 0.12;
-    const top = -ax - half, bot = -ax + half;
+    let top = -ax - half, bot = -ax + half;
+    if (exact && a + d > h * 1.5) {
+      top = -a - h * 0.08;
+      bot = d + h * 0.02;
+    }
+    const mid = (top + bot) / 2;
     const H = bot - top;
     const S = (pts: [number, number][], smooth = false) => this.stroke(pts, st, smooth);
     let w: number;
@@ -788,7 +834,7 @@ export class MathLayouter {
         w = Math.min(h * 0.95, Math.max(h * 0.42, H * 0.13));
         const L = ch === '(';
         const X = (x: number) => (L ? x : w - x);
-        items = [S([[X(w * 0.85), top], [X(w * 0.32), top + H * 0.22], [X(w * 0.18), -ax], [X(w * 0.32), bot - H * 0.22], [X(w * 0.85), bot]], true)];
+        items = [S([[X(w * 0.85), top], [X(w * 0.32), top + H * 0.22], [X(w * 0.18), mid], [X(w * 0.32), bot - H * 0.22], [X(w * 0.85), bot]], true)];
         break;
       }
       case '[':
@@ -804,7 +850,7 @@ export class MathLayouter {
         w = Math.min(h * 1.0, Math.max(h * 0.55, H * 0.12));
         const L = ch === '{';
         const X = (x: number) => (L ? x : w - x);
-        const m = -ax;
+        const m = mid;
         items = [
           S([[X(w * 0.92), top], [X(w * 0.55), top + H * 0.06], [X(w * 0.5), top + H * 0.25], [X(w * 0.48), m - H * 0.08], [X(w * 0.1), m]], true),
           S([[X(w * 0.1), m], [X(w * 0.48), m + H * 0.08], [X(w * 0.5), bot - H * 0.25], [X(w * 0.55), bot - H * 0.06], [X(w * 0.92), bot]], true),
@@ -842,9 +888,9 @@ export class MathLayouter {
     return { w: w + h * 0.1, a: -top + this.rule(st), d: bot + this.rule(st), items: shiftItems(items, side === 'open' ? h * 0.06 : h * 0.04, 0), cls: side };
   }
 
-  wrapDelims(body: MBox, l: string, r: string, st: Style): MBox {
-    const L = this.delim(l, body.a, body.d, st, 'open');
-    const R = this.delim(r, body.a, body.d, st, 'close');
+  wrapDelims(body: MBox, l: string, r: string, st: Style, exact = false): MBox {
+    const L = this.delim(l, body.a, body.d, st, 'open', exact);
+    const R = this.delim(r, body.a, body.d, st, 'close', exact);
     const h = this.xh(st);
     const bars = l === '|' || l === '‖' || r === '|' || r === '‖';
     const pad = body.a + body.d > h * 2.2 ? h * 0.12 : bars ? h * 0.2 : 0;
@@ -966,7 +1012,9 @@ export class MathLayouter {
     const rowD = cells.map((r) => Math.max(h * 0.2, ...r.map((c) => c.d)));
     const ys: number[] = [0];
     for (let i = 1; i < cells.length; i++) {
-      const need = rowD[i - 1] + rowA[i] + h * 0.35;
+      // Wie auf Linienpapier: Unterlängen der oberen Zeile dürfen in den Oberlängenbereich der
+      // nächsten ragen (sie treffen sich praktisch nie); erst hohe Inhalte (Brüche) brauchen eine Linie mehr.
+      const need = Math.max(rowD[i - 1] * 0.55, h * 0.2) + rowA[i] * 0.85 + h * 0.3;
       const step = this.env.pitch > 0 ? Math.max(1, Math.ceil(need / this.env.pitch - 0.02)) * this.env.pitch : need;
       ys.push(ys[i - 1] + step);
     }
@@ -1018,10 +1066,10 @@ export class MathLayouter {
         box = this.wrapDelims(padBox(box, pad), '‖', '‖', st);
         break;
       case 'cases':
-        box = this.wrapDelims(padBox(box, h * 0.2), '{', '.', st);
+        box = this.wrapDelims(padBox(box, h * 0.2), '{', '.', st, true);
         break;
       case 'rcases':
-        box = this.wrapDelims(padBox(box, h * 0.2), '.', '}', st);
+        box = this.wrapDelims(padBox(box, h * 0.2), '.', '}', st, true);
         break;
     }
     return box;

@@ -105,7 +105,9 @@ Unit 50/50 (inkl. Postgres-Sync) · DB 64/64 · E2E 30/30 (3× in Folge) · Kont
 - [x] 09 Handschrift: Regler Natürlichkeit, Schreibtempo, Neigung, Druck, Strichstärke, Wort-/Buchstabenabstand, Grundlinienschwankung; Presets (Saubere iPad-Mitschrift, Normaler Schultag, Schnelle Unterrichtsnotizen, Hektische Mitschrift, Klein kompakt, Lockere Schülerhandschrift, Ordentliche Mathematik, Persönliche Notizen); reproduzierbarer Seed je Dokument (vorhanden – prüfen); Glyphenprüfung äöüÄÖÜß, Zahlen, Satzzeichen, Mathe.
   - Umgesetzt: neue Einstellungen `speed`/`pressure` (0–100, 50 = bisheriges Schriftbild unverändert, Unit-Test), Engine: Tempo → Neigung, Helligkeit, Schwankungen; Druck → Strichstärke, Tintendichte. 8 benannte Presets als Karten, „Weitere Feinheiten“ (Unregelmäßigkeit, Größenvariation, Tinte), Variante als Zahlenfeld (1–999 999). Alte Sauberkeits-Presets → „eigen“. Wort-Lückenuntergrenze 0,7 × Leerzeichen.
   - Tests: `tests/unit/handwriting.test.ts` (12: Tempo/Druck-Wirkung, Migration, 8 Presets vollständig/reproduzierbar/innerhalb des Blatts, keine Wortberührung, Glyphenprüfung aller 42 Schriften für a–z, A–Z, 0–9, Satzzeichen und äöüÄÖÜß ohne Ersatzglyphe); E2E „Handschrift: Voreinstellung, Schreibtempo, Variante bleibt gespeichert“ auf Desktop, Smartphone, iPad (WebKit) grün.
-- [ ] 10 Mathe: `\pm \cdot \times \leq \geq \pi \alpha \Delta`, `x_{1,2}`, Mitternachtsformel als Testfall, Markdown/Unicode-Mathe, Gleichungssysteme, Log, Vektoren, Integrale, Summen; keine Zeilenüberschneidung (kariert/liniert); Erkennung abschaltbar; fehlerhafte Eingaben zerstören Text nicht.
+- [x] 10 Mathe: `\pm \cdot \times \leq \geq \pi \alpha \Delta`, `x_{1,2}`, Mitternachtsformel als Testfall, Markdown/Unicode-Mathe, Gleichungssysteme, Log, Vektoren, Integrale, Summen; keine Zeilenüberschneidung (kariert/liniert); Erkennung abschaltbar; fehlerhafte Eingaben zerstören Text nicht.
+  - Umgesetzt: Index/Exponent beginnen hinter der tatsächlichen Tinte des Grundzeichens (nicht nur hinter dem Vorschub); einfache Zeichen halten Mindestabstand zur Tinte des Vorgängers; Fallunterscheidung: Zeilen auf aufeinanderfolgenden Linien, Klammer umfasst genau die Zeilen (vorher symmetrisch zur Achse, zu hoch). Erkennung abschaltbar (Schalter vorhanden, jetzt getestet).
+  - Tests: `tests/unit/math2.test.ts` (91): 21 Formeln aus dem Pflichtenheft in allen 42 Schriften ohne Fehler/Ersatzglyphe; keine Tintenüberlappung zwischen Zeichen einer Formel (Rasterung 0,12 pt, Schwelle 8 %, 3 Seeds, alle Schriften); keine Überschneidung zwischen Zeilen auf Liniert 7/8 mm und Kariert 5 mm; Erkennung an/aus; fehlerhafte Formeln lassen Text stehen.
 - [ ] 11 Export/Goodnotes iPad: Formate prüfen inkl. „Bearbeitbares Scriptavelle-Projekt“ (Import/Export-Datei), Ablauf Goodnotes über Web Share, Fallback-Download, Speicher bei langen Dokumenten.
 - [ ] 15 Performance/PWA: Ladezeit (Hauptbundle ~800 kB aufteilen), Schriften, Splashscreen, sichere Updates ohne Datenverlust.
 
@@ -146,10 +148,11 @@ Unit 50/50 (inkl. Postgres-Sync) · DB 64/64 · E2E 30/30 (3× in Folge) · Kont
 | 14 Über Scriptavelle: `#/ueber` (Version aus package.json = 2.0.0, © 2026 MHL Interactive, Schriften-/Lizenzübersicht, Open-Source-Liste), Links in Bibliothek, Einstellungen, Startseite; Dunkelmodus | erledigt |
 | 06 Bibliothek: Navigation Übersicht / Zuletzt verwendet (gruppiert Heute, Gestern, 7 Tage, 30 Tage) / Alle Dokumente / Favoriten / Ordner / Vorlagen (Starter + eigene Papiervorlagen, löschbar) / Papierkorb; Sortierung Datum/Name/Erstellt/Eigene; Raster/Liste; Meta-Zeile „Heute, 14:32 · 3 Seiten“ (Seitenzahl lokal wie Vorschaubild); langes Drücken (Finger/Pencil) und Rechtsklick öffnen das Aktionsmenü, Menü bleibt im Bild | erledigt, E2E-Prüfung auf Desktop/Smartphone/iPad, langes Drücken per Touch (Chromium) geprüft |
 | 09 Handschrift (Tempo, Druck, 8 Presets, Seed-Feld, Glyphenprüfung) | fertig, getestet |
-| 10 Mathe, 11 Export | als Nächstes |
+| 10 Mathe (Abstände nach Tinte, Fallunterscheidung, Tests über alle Schriften) | fertig, getestet |
+| 11 Export | als Nächstes |
 | 05 Sync-Ergänzungen, 15 Performance, 16 Tests, 18 Abschluss | offen |
 
 Bekannt: Favoriten werden beim Zusammenführen vereinigt – ein auf zwei Geräten gleichzeitig entfernter Favorit kann zurückkehren (wird mit 05 Sync behoben). Intro-E2E auf WebKit unter Last einmal zeitabhängig fehlgeschlagen, einzeln grün (Intro wird ohnehin neu gebaut).
 
-Nächster Schritt: Mathe (10), Export (11), dann 05/15/16/18.
+Nächster Schritt: Export (11), dann 05/15/16/18.
 Diese Datei nach jedem größeren Schritt aktualisieren und committen/pushen (nur auf den V2-Branch).
