@@ -181,4 +181,13 @@ describe('Sync-Entscheidungen', () => {
     expect(m.handPresets.map((p) => p.id).sort()).toEqual(['1', '2']);
     expect(m.updatedAt).toBe(9);
   });
+  it('mergePrefs mit Ausgangsstand: entfernte Favoriten kehren nicht zurück, neue bleiben', () => {
+    const base: Prefs = { ...DEFAULT_PREFS, favoriteFonts: ['a', 'b', 'c'], paperTemplates: [{ id: 't1' } as Prefs['paperTemplates'][0]], updatedAt: 1 };
+    // Gerät A entfernt „b“ und fügt „d“ hinzu; Gerät B entfernt „c“, fügt „e“ hinzu und löscht Vorlage t1
+    const local: Prefs = { ...base, favoriteFonts: ['a', 'c', 'd'], updatedAt: 5 };
+    const remote: Prefs = { ...base, favoriteFonts: ['a', 'b', 'e'], paperTemplates: [], updatedAt: 7 };
+    const m = mergePrefs(local, remote, base);
+    expect(m.favoriteFonts.sort()).toEqual(['a', 'd', 'e']);
+    expect(m.paperTemplates).toEqual([]);
+  });
 });

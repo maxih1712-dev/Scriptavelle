@@ -1,6 +1,6 @@
 // Speicher- und Synchronisierungsstatus. Fünf feste Zustände, überall gleich
 // benannt: „Auf diesem Gerät gespeichert“, „Wird synchronisiert“, „In der Cloud
-// gespeichert“, „Offline“, „Synchronisation fehlgeschlagen“.
+// gespeichert“, „Offline“, „Synchronisierung fehlgeschlagen“.
 
 import { useAuth } from '../backend/auth';
 import { useSync, type SyncState } from '../backend/sync';
@@ -15,7 +15,7 @@ export const SAVE_LABELS: Record<SaveKind, string> = {
   syncing: 'Wird synchronisiert',
   cloud: 'In der Cloud gespeichert',
   offline: 'Offline',
-  failed: 'Synchronisation fehlgeschlagen',
+  failed: 'Synchronisierung fehlgeschlagen',
 };
 
 /** Zustand für ein Konto (signedIn) oder ein Gastgerät. */

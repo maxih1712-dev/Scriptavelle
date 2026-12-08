@@ -280,6 +280,30 @@ await check('Favorit und Schreibprofil werden synchronisiert', async () => {
   throw new Error('Profil oder Favorit kommt auf dem iPad nicht an');
 });
 
+await check('Gleichzeitig: iPad entfernt Favorit, Mac ändert Einstellungen – Favorit bleibt entfernt', async () => {
+  const ip = ipad.page;
+  const p = mac.page;
+  await ip.goto(BASE + '?nointro#/start');
+  await ip.locator('.icon-btn.heart.on').first().waitFor({ timeout: 10000 });
+  // beide ändern ihre Einstellungen, bevor das jeweils andere Gerät abgleicht
+  await p.goto(BASE + '?nointro#/einstellungen');
+  await ip.locator('.icon-btn.heart.on').first().click();
+  await p.getByRole('radio', { name: /Dunkel/ }).or(p.getByRole('button', { name: /Dunkel/ })).first().click();
+  await sleep(6000);
+  const until = Date.now() + 25000;
+  while (Date.now() < until) {
+    await nudge(ip);
+    await nudge(p);
+    await sleep(1200);
+    const favs = await p.evaluate(() => JSON.parse(localStorage.getItem('scriptavelle.prefs.v1') || '{}').favoriteFonts ?? []);
+    const favsIpad = await ip.evaluate(() => JSON.parse(localStorage.getItem('scriptavelle.prefs.v1') || '{}').favoriteFonts ?? []);
+    const themeIpad = await ip.evaluate(() => JSON.parse(localStorage.getItem('scriptavelle.prefs.v1') || '{}').theme);
+    if (favs.length === 0 && favsIpad.length === 0 && themeIpad === 'dark') return;
+  }
+  const favs = await p.evaluate(() => JSON.parse(localStorage.getItem('scriptavelle.prefs.v1') || '{}').favoriteFonts ?? []);
+  throw new Error(`Favoriten auf dem Mac nach Abgleich: ${JSON.stringify(favs)}`);
+});
+
 await check('Offline bearbeiten, beim Wiederverbinden hochladen', async () => {
   const p = ipad.page;
   await ipad.ctx.setOffline(true);

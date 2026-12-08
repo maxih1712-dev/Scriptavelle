@@ -81,6 +81,22 @@ interface Cursor {
   prefsSyncedAt: number;
 }
 const cursorKey = (uid: string) => `scriptavelle.sync.${uid}`;
+const prefsBaseKey = (uid: string) => `scriptavelle.sync.${uid}.prefsBase`;
+function loadPrefsBase(uid: string): Prefs | null {
+  try {
+    const raw = localStorage.getItem(prefsBaseKey(uid));
+    return raw ? sanitizePrefs(JSON.parse(raw)) : null;
+  } catch {
+    return null;
+  }
+}
+function savePrefsBase(uid: string, p: Prefs) {
+  try {
+    localStorage.setItem(prefsBaseKey(uid), JSON.stringify(p));
+  } catch {
+    /* ignorieren */
+  }
+}
 function loadCursor(uid: string): Cursor {
   try {
     const c = JSON.parse(localStorage.getItem(cursorKey(uid)) || 'null');
@@ -100,6 +116,7 @@ function saveCursor(uid: string, c: Cursor) {
 export function forgetCursor(uid: string) {
   try {
     localStorage.removeItem(cursorKey(uid));
+    localStorage.removeItem(prefsBaseKey(uid));
   } catch {
     /* ignorieren */
   }
@@ -191,21 +208,35 @@ export function decideRemote(local: Pick<DocRecord, 'remoteVersion' | 'dirty'> |
   return local.dirty ? 'conflict' : 'apply';
 }
 
-/** Einstellungen zusammenführen, wenn beide Seiten geändert wurden: nichts geht verloren. */
-export function mergePrefs(local: Prefs, remote: Prefs): Prefs {
-  const unionIds = <T extends { id: string }>(a: T[], b: T[]) => {
-    const seen = new Set(a.map((x) => x.id));
-    return [...a, ...b.filter((x) => !seen.has(x.id))];
+/**
+ * Einstellungen zusammenführen, wenn beide Seiten geändert wurden.
+ * Mit `base` (Stand des letzten Abgleichs) als Drei-Wege-Abgleich: Was eine Seite
+ * entfernt hat, bleibt entfernt; was eine Seite hinzugefügt hat, kommt dazu.
+ * Ohne `base` (erster Abgleich) wird vereinigt – nichts geht verloren.
+ */
+export function mergePrefs(local: Prefs, remote: Prefs, base?: Prefs | null): Prefs {
+  const merge3 = <T,>(a: T[], b: T[], o: T[] | undefined, key: (x: T) => string): T[] => {
+    const ka = new Set(a.map(key));
+    const kb = new Set(b.map(key));
+    const ko = o ? new Set(o.map(key)) : null;
+    // in beiden vorhanden, oder neu auf einer Seite (nicht im Ausgangsstand)
+    const keepA = a.filter((x) => kb.has(key(x)) || !ko || !ko.has(key(x)));
+    const seen = new Set(keepA.map(key));
+    const addB = b.filter((x) => !seen.has(key(x)) && (ka.has(key(x)) || !ko || !ko.has(key(x))));
+    return [...keepA, ...addB];
   };
-  const union = (a: string[], b: string[]) => [...new Set([...a, ...b])];
+  const id = <T extends { id: string }>(x: T) => x.id;
+  const self = (x: string) => x;
+  const tweaks: Prefs['fontTweaks'] = { ...remote.fontTweaks, ...local.fontTweaks };
+  if (base) for (const k of Object.keys(base.fontTweaks)) if (!(k in local.fontTweaks) || !(k in remote.fontTweaks)) delete tweaks[k];
   return sanitizePrefs({
     ...remote,
     ...local,
-    favoriteFonts: union(local.favoriteFonts, remote.favoriteFonts),
-    recentFonts: union(local.recentFonts, remote.recentFonts).slice(0, 8),
-    handPresets: unionIds(local.handPresets, remote.handPresets),
-    paperTemplates: unionIds(local.paperTemplates, remote.paperTemplates),
-    fontTweaks: { ...remote.fontTweaks, ...local.fontTweaks },
+    favoriteFonts: merge3(local.favoriteFonts, remote.favoriteFonts, base?.favoriteFonts, self),
+    recentFonts: merge3(local.recentFonts, remote.recentFonts, base?.recentFonts, self).slice(0, 8),
+    handPresets: merge3(local.handPresets, remote.handPresets, base?.handPresets, id),
+    paperTemplates: merge3(local.paperTemplates, remote.paperTemplates, base?.paperTemplates, id),
+    fontTweaks: tweaks,
     updatedAt: Math.max(local.updatedAt, remote.updatedAt),
   });
 }
@@ -451,10 +482,11 @@ async function syncPrefs(c: Cursor) {
   if (row && row.version > c.prefsVersion) {
     const remote = sanitizePrefs(row.prefs);
     if (localChanged) {
-      toPush = mergePrefs(local, remote);
+      toPush = mergePrefs(local, remote, loadPrefsBase(uid));
       setPrefs(toPush, true);
     } else {
       setPrefs(remote, true);
+      savePrefsBase(uid, remote);
     }
     base = row.version;
     c.prefsVersion = row.version;
@@ -470,6 +502,7 @@ async function syncPrefs(c: Cursor) {
   if (res.status === 'ok' && typeof res.version === 'number') {
     c.prefsVersion = res.version;
     c.prefsSyncedAt = getPrefs().updatedAt;
+    savePrefsBase(uid, toPush);
   } else {
     // Server hat sich zwischenzeitlich geändert → im nächsten Durchgang zusammenführen
     again = true;

@@ -96,7 +96,8 @@ Unit 50/50 (inkl. Postgres-Sync) · DB 64/64 · E2E 30/30 (3× in Folge) · Kont
 - [ ] Datensicherheit: bestehende lokale Dokumente bei allen Migrationen erhalten.
 
 **P2**
-- [ ] 05 Cloud: zusätzlich Vorlagen, Farben, zuletzt verwendete Dokumente, Darstellungsoptionen syncen; Statusmeldungen inkl. „Synchronisierung fehlgeschlagen“ (prüfen, was schon da ist: `SyncBadge.tsx`).
+- [x] 05 Cloud: zusätzlich Vorlagen, Farben, zuletzt verwendete Dokumente, Darstellungsoptionen syncen; Statusmeldungen inkl. „Synchronisierung fehlgeschlagen“ (prüfen, was schon da ist: `SyncBadge.tsx`).
+  - Stand: Einstellungen-Sync (`user_settings`) umfasst Favoriten, zuletzt genutzte Schriften, Schreibprofile, Papiervorlagen, Schrift-Feinheiten, Vorschautext/-modus, Design, Bibliotheksansicht, Intro/Weihnachten; „Zuletzt verwendet“ ergibt sich aus den synchronisierten Dokumentdaten. Status „Synchronisierung fehlgeschlagen“ (Wortlaut angeglichen). **Neu:** Drei-Wege-Abgleich mit gespeichertem Ausgangsstand – auf einem Gerät entfernte Favoriten/Vorlagen/Profile kehren nicht mehr zurück (Unit-Test + Konto-E2E „Gleichzeitig: iPad entfernt Favorit, Mac ändert Einstellungen“). Konto-E2E 30/30 grün (lokaler Supabase-Ersatz).
 - [ ] 06 Bibliothek: Bereiche Zuletzt/Alle/Favoriten/Ordner/Vorlagen/Papierkorb, Sortierung Datum/Name, Raster/Liste, Miniaturen (vorhanden), Metazeile „Heute, 14:32 · 3 Seiten“, Long-Press-Kontextmenü auf dem iPad.
 - [ ] 07 Admin `/admin`: Rollen OWNER/ADMIN/SUPPORT/USER/GUEST serverseitig (Rollen-Tabelle + RLS + RPCs mit Protokoll), Benutzerverwaltung, sperren/entsperren, Sitzungen widerrufen (Edge Function mit service_role), Wartungsmodus/Ankündigungen/Feature-Flags (teils vorhanden), Weihnachtsmodus, Intro-Einstellungen, Supportanfragen, Fehlerberichte, Audit-Log, Systemstatus; nur echte Zahlen. Support-Freigabe einzelner Dokumente: zeitlich begrenzt, widerrufbar, protokolliert. Erster Owner nur per SQL/CLI (Anleitung), 2FA + bestätigte E-Mail Pflicht.
 - [ ] 08 **Intro neu:** Schullogo, MVCG, Schulname, Schulparodie („Hausaufgaben.exe“) **vollständig entfernen**. Erster Besuch 5–6 s: eleganter Einstieg → MHL Interactive → Stift schreibt „Scriptavelle“ (Stiftspitze exakt auf dem Pfad, vorhandene `introPen.ts` weiterverwenden) → Pause → Claim „Your words. / Your style.“ → weicher Übergang (vorhandener Flug in die Navi). Kurz 2,4–2,7 s (ruhiger, Schriftzug vollständig wahrnehmbar, kurzer Halt). Einstellungen: Vollständig/Kurz/Aus/Erneut abspielen; reduced motion; nicht bei Dokument-/Tabwechsel neu starten. Danach `introArt.ts`, Physik-Code und Logo-Hinweise in Doku entfernen bzw. aufräumen; Unit-Tests anpassen.
@@ -152,9 +153,10 @@ Unit 50/50 (inkl. Postgres-Sync) · DB 64/64 · E2E 30/30 (3× in Folge) · Kont
 | 09 Handschrift (Tempo, Druck, 8 Presets, Seed-Feld, Glyphenprüfung) | fertig, getestet |
 | 10 Mathe (Abstände nach Tinte, Fallunterscheidung, Tests über alle Schriften) | fertig, getestet |
 | 11 Export (PDF/PNG/JPG/ZIP/Goodnotes, 29 Seiten) | fertig, E2E auf 3 Profilen |
-| 05 Sync-Ergänzungen, 15 Performance, 16 Tests, 18 Abschluss | offen |
+| 05 Sync (Drei-Wege-Abgleich Einstellungen) | fertig, Konto-E2E 30/30 |
+| 15 Performance, 16 Tests, 18 Abschluss | offen |
 
-Bekannt: Favoriten werden beim Zusammenführen vereinigt – ein auf zwei Geräten gleichzeitig entfernter Favorit kann zurückkehren (wird mit 05 Sync behoben). Intro-E2E auf WebKit unter Last einmal zeitabhängig fehlgeschlagen, einzeln grün (Intro wird ohnehin neu gebaut).
+Intro-E2E auf WebKit unter Last einmal zeitabhängig fehlgeschlagen, einzeln grün (Intro wird ohnehin neu gebaut).
 
-Nächster Schritt: 05 Sync-Ergänzungen, 15 Performance, 16 Tests, 18 Abschluss.
+Nächster Schritt: 15 Performance, 16 Tests, 18 Abschluss.
 Diese Datei nach jedem größeren Schritt aktualisieren und committen/pushen (nur auf den V2-Branch).
