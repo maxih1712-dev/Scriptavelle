@@ -4,7 +4,7 @@
 // Szene 2  Ein Stift schreibt „Scriptavelle“ entlang der echten Schreiblinien der Wortmarke.
 // Szene 3  „Your words.“ / „Your style.“ – dann schrumpft die Wortmarke in das Logo der Navigation.
 //
-// Vollständig ≈ 5,6 s (erster Besuch), Kurzfassung ≈ 2,55 s (spätere Besuche).
+// Vollständig ≈ 7,9 s (erster Besuch), Kurzfassung ≈ 3,5 s (spätere Besuche).
 // Reduzierte Bewegung: nur ruhige Überblendungen, kein Stift, kein Flug.
 // Im Weihnachtsmodus fällt leichter Schnee (nie bei reduzierter Bewegung).
 // Eine GSAP-Zeitleiste steuert alles; die Schreibpfade stammen aus introPen.ts.
@@ -37,8 +37,8 @@ interface Timing {
   out: number;
   end: number;
 }
-export const FULL_TIMING: Timing = { short: false, monoIn: 0.15, monoDur: 0.6, glint: 0.55, glintDur: 0.7, monoOut: 1.45, word: 1.75, write: 1.55, claim: 3.45, claimGap: 0.35, out: 4.75, end: 5.55 };
-export const SHORT_TIMING: Timing = { short: true, monoIn: 0.02, monoDur: 0.3, glint: 0.1, glintDur: 0.4, monoOut: 0.62, word: 0.78, write: 0.8, claim: 1.5, claimGap: 0.12, out: 1.95, end: 2.55 };
+export const FULL_TIMING: Timing = { short: false, monoIn: 0.2, monoDur: 0.95, glint: 0.85, glintDur: 1.15, monoOut: 2.2, word: 2.65, write: 2.25, claim: 4.95, claimGap: 0.45, out: 7.05, end: 7.9 };
+export const SHORT_TIMING: Timing = { short: true, monoIn: 0.05, monoDur: 0.45, glint: 0.2, glintDur: 0.55, monoOut: 0.95, word: 1.2, write: 1.05, claim: 2.2, claimGap: 0.18, out: 2.75, end: 3.5 };
 const timing = (mode: IntroPlayMode) => (mode === 'short' ? SHORT_TIMING : FULL_TIMING);
 
 /**
@@ -189,11 +189,11 @@ export default function CineIntro({ mode, sound, festive, onDone, onStart }: { m
       gsap.set(inkG, { opacity: 0 });
       gsap.set(solidEls, { opacity: 1 });
       gsap.set(solidG, { opacity: 0 });
-      tl.to([monoG, studio], { opacity: 1, duration: 0.5 * k }, 0.1)
-        .to([monoG, studio], { opacity: 0, duration: 0.4 * k }, 1.3 * k)
-        .to([solidG, ...claims], { opacity: 1, duration: 0.5 * k }, 1.6 * k)
-        .call(removeCover, [], 3.0 * k)
-        .to(el, { opacity: 0, duration: 0.45 }, 3.0 * k);
+      tl.to([monoG, studio], { opacity: 1, duration: 0.7 * k, ease: 'sine.inOut' }, 0.1)
+        .to([monoG, studio], { opacity: 0, duration: 0.55 * k, ease: 'sine.inOut' }, 1.85 * k)
+        .to([solidG, ...claims], { opacity: 1, duration: 0.7 * k, ease: 'sine.inOut' }, 2.3 * k)
+        .call(removeCover, [], 4.2 * k)
+        .to(el, { opacity: 0, duration: 0.6, ease: 'sine.inOut' }, 4.2 * k);
     } else {
       buildMonogram();
       buildWord();
@@ -201,10 +201,10 @@ export default function CineIntro({ mode, sound, festive, onDone, onStart }: { m
 
     // ================================================================ Monogramm
     function buildMonogram() {
-      tl.fromTo(monoG, { opacity: 0, scale: 0.94, transformOrigin: '600px 260px' }, { opacity: 1, scale: 1, duration: T.monoDur, ease: 'power2.out' }, T.monoIn)
-        .fromTo(studio, { opacity: 0, attr: { 'letter-spacing': T.short ? 22 : 26 } }, { opacity: 1, attr: { 'letter-spacing': 14 }, duration: T.monoDur + 0.1, ease: 'power2.out' }, T.monoIn + 0.08)
-        .fromTo(glint, { attr: { gradientTransform: 'translate(0 0)' } }, { attr: { gradientTransform: 'translate(640 0)' }, duration: T.glintDur, ease: 'power1.inOut' }, T.glint)
-        .to([monoG, studio], { opacity: 0, scale: 1.03, duration: T.short ? 0.16 : 0.3, ease: 'power1.in' }, T.monoOut);
+      tl.fromTo(monoG, { opacity: 0, scale: 0.94, transformOrigin: '600px 260px' }, { opacity: 1, scale: 1, duration: T.monoDur, ease: 'power2.inOut' }, T.monoIn)
+        .fromTo(studio, { opacity: 0, attr: { 'letter-spacing': T.short ? 22 : 26 } }, { opacity: 1, attr: { 'letter-spacing': 14 }, duration: T.monoDur + 0.2, ease: 'power2.inOut' }, T.monoIn + 0.1)
+        .fromTo(glint, { attr: { gradientTransform: 'translate(0 0)' } }, { attr: { gradientTransform: 'translate(640 0)' }, duration: T.glintDur, ease: 'sine.inOut' }, T.glint)
+        .to([monoG, studio], { opacity: 0, scale: 1.02, duration: T.short ? 0.25 : 0.5, ease: 'power2.inOut' }, T.monoOut);
     }
 
     // ================================================================ Wortmarke + Übergang
@@ -213,7 +213,7 @@ export default function CineIntro({ mode, sound, festive, onDone, onStart }: { m
       if (sound) tl.call(() => playIntroSound(T.short ? 0.8 : 1.2), [], W0);
       // Zeitplan: Tinte mit gleichmäßigem Tempo, Luftwege (Stift abgehoben) schneller
       type Seg = { ink: true; s: number; t0: number; t1: number } | { ink: false; a: Pt; b: Pt; t0: number; t1: number };
-      const AIR = 2.8;
+      const AIR = 2.2;
       const air = (i: number) => {
         const a = strokes[i - 1].pts[strokes[i - 1].pts.length - 1];
         const b = strokes[i].pts[0];
@@ -264,16 +264,16 @@ export default function CineIntro({ mode, sound, festive, onDone, onStart }: { m
           }
         }
         // fertige Buchstaben bekommen ihre exakte Form (Serifen, feine Enden)
-        glyphDone.forEach((d, gi) => solidEls[gi].setAttribute('opacity', Math.min(1, Math.max(0, (now - d) / 0.22)).toFixed(3)));
+        glyphDone.forEach((d, gi) => solidEls[gi].setAttribute('opacity', Math.min(1, Math.max(0, (now - d) / 0.32)).toFixed(3)));
         if (penP) placePen(penP, lift);
       };
       const clock = { t: W0 };
       const first = strokes[0].pts[0];
-      tl.call(() => placePen([first[0] + 60, first[1] - 90], 1), [], W0 - 0.32)
-        .to(pen, { opacity: 1, duration: T.short ? 0.12 : 0.28 }, W0 - (T.short ? 0.14 : 0.3))
+      tl.call(() => placePen([first[0] + 60, first[1] - 90], 1), [], W0 - (T.short ? 0.25 : 0.5))
+        .to(pen, { opacity: 1, duration: T.short ? 0.2 : 0.42, ease: 'sine.inOut' }, W0 - (T.short ? 0.22 : 0.45))
         .to(clock, { t: penEnd + 0.25, duration: penEnd + 0.25 - W0, ease: 'none', onUpdate: () => render(clock.t) }, W0)
-        .to(pen, { opacity: 0, duration: 0.3, ease: 'power1.in' }, penEnd + 0.02);
-      claims.forEach((c, i) => tl.fromTo(c, { opacity: 0, y: 10 }, { opacity: 1, y: 0, duration: T.short ? 0.35 : 0.55, ease: 'power2.out' }, T.claim + i * T.claimGap));
+        .to(pen, { opacity: 0, duration: T.short ? 0.3 : 0.5, ease: 'sine.inOut' }, penEnd + 0.04);
+      claims.forEach((c, i) => tl.fromTo(c, { opacity: 0, y: 10 }, { opacity: 1, y: 0, duration: T.short ? 0.45 : 0.8, ease: 'power2.inOut' }, T.claim + i * T.claimGap));
 
       // Übergang: Wortmarke schrumpft in das Logo der Navigation, die Seite erscheint.
       // Wortmarke einmal ohne Flug-Transformation vermessen; das Ziel dagegen in jedem Bild,
@@ -321,9 +321,9 @@ export default function CineIntro({ mode, sound, festive, onDone, onStart }: { m
       const tint = (u: number) => (tintFn ??= gsap.utils.interpolate('#ffffff', flyTo().color))(u);
       const flyDur = T.end - O - 0.12;
       tl.call(removeCover, [], O)
-        .to(skipBtn, { opacity: 0, duration: 0.2 }, O)
-        .to(claims, { opacity: 0, y: -6, duration: 0.25, ease: 'power1.in' }, O)
-        .to(snowG, { opacity: 0, duration: 0.4 }, O)
+        .to(skipBtn, { opacity: 0, duration: 0.3, ease: 'sine.inOut' }, O)
+        .to(claims, { opacity: 0, y: -6, duration: T.short ? 0.3 : 0.4, ease: 'power2.inOut' }, O)
+        .to(snowG, { opacity: 0, duration: 0.5, ease: 'sine.inOut' }, O)
         .to(el, { backgroundColor: 'rgba(0,0,0,0)', duration: flyDur * 0.85, ease: 'power2.inOut' }, O + 0.05)
         .to(
           flyP,
@@ -344,8 +344,8 @@ export default function CineIntro({ mode, sound, festive, onDone, onStart }: { m
           },
           O,
         )
-        .to(wordG, { opacity: 0, duration: 0.2, ease: 'power1.in' }, T.end - 0.2)
-        .call(() => flyTarget && gsap.to(flyTarget, { opacity: 1, duration: 0.2, ease: 'power1.out', onComplete: restoreTarget }), [], T.end - 0.2);
+        .to(wordG, { opacity: 0, duration: 0.25, ease: 'sine.inOut' }, T.end - 0.25)
+        .call(() => flyTarget && gsap.to(flyTarget, { opacity: 1, duration: 0.25, ease: 'sine.inOut', onComplete: restoreTarget }), [], T.end - 0.25);
     }
 
     // -------------------------------------------------------------- Steuerung

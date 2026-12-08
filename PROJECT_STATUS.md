@@ -71,7 +71,7 @@ Scriptavelle 2.0 ist fertig entwickelt und automatisch getestet (Testbericht: [d
 - **Rollen nur serverseitig**: Owner/Admin/Support/Nutzer in `public.accounts`; Owner nur per SQL. Verwaltungsfunktionen sind `security definer`-RPCs mit Rangprüfung, verlangen bestätigte E-Mail + Zwei-Faktor und schreiben ins Audit-Protokoll.
 - **Konten ohne E-Mail**: Benutzername + Passwort über eine anonyme Supabase-Sitzung, die mit dem Konto verknüpft wird; Passwort-Hash (bcrypt) und Wiederherstellungscode liegen im gesperrten Schema `private`. Details: `docs/ACCOUNTS.md`.
 - **Einstellungs-Sync**: Drei-Wege-Abgleich mit gemeinsamer Basis, damit entfernte Favoriten nicht zurückkehren.
-- **Intro ohne Schulbezug**: MHL-Monogramm → Stift schreibt „Scriptavelle“ → „Your words. / Your style.“ → Flug in die Navigation (voll 5,55 s, kurz 2,55 s). Das frühere Schullogo ist vollständig entfernt.
+- **Intro ohne Schulbezug**: MHL-Monogramm → Stift schreibt „Scriptavelle“ → „Your words. / Your style.“ → Flug in die Navigation (voll 7,9 s, kurz 3,5 s). Das frühere Schullogo ist vollständig entfernt.
 - **Bundle-Aufteilung**: Export (pdf-lib, fflate), Vorlagen-Scan und Handschrift-Editor werden erst bei Bedarf geladen; der Service Worker hält alle Teile für offline vor.
 - **Ehrliche Grenzen**: Goodnotes erhält PDF/Bilder. Eine „eigene Handschrift“ entsteht nur aus selbst geschriebenen Buchstaben, nicht automatisch aus beliebigen Fotos. Funktionen ohne Backend werden als „nicht eingerichtet“ gezeigt.
 

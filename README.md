@@ -167,4 +167,4 @@ Lizenztexte liegen in `public/fonts/licenses/` und sind in der App unter „Lize
 
 ## Marke
 
-„Scriptavelle“ und „MHL Interactive“ sind in `src/branding/brand.ts` zentral konfiguriert. Die Eröffnungsanimation (ab 2.0) enthält keine Schulbezüge mehr: MHL-Monogramm → ein Stift schreibt die Wortmarke „Scriptavelle“ (Instrument Serif, SIL OFL, als Pfade in `src/intro/introWord.ts`) → „Your words. / Your style.“ Vollständig ca. 5,6 s beim ersten Besuch, danach ca. 2,6 s; Modi Automatisch / Vollständig / Kurz / Aus und „Erneut abspielen“ in den Einstellungen; der Owner legt den Standard für Nutzer ohne eigene Wahl fest.
+„Scriptavelle“ und „MHL Interactive“ sind in `src/branding/brand.ts` zentral konfiguriert. Die Eröffnungsanimation (ab 2.0) enthält keine Schulbezüge mehr: MHL-Monogramm → ein Stift schreibt die Wortmarke „Scriptavelle“ (Instrument Serif, SIL OFL, als Pfade in `src/intro/introWord.ts`) → „Your words. / Your style.“ Vollständig ca. 7,9 s beim ersten Besuch, danach ca. 3,5 s; Modi Automatisch / Vollständig / Kurz / Aus und „Erneut abspielen“ in den Einstellungen; der Owner legt den Standard für Nutzer ohne eigene Wahl fest.

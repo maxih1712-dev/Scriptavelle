@@ -5,11 +5,18 @@ import { PEN_STROKES } from '../../src/intro/introPen';
 import { FULL_TIMING, SHORT_TIMING } from '../../src/intro/CineIntro';
 
 describe('Eröffnungsanimation', () => {
-  it('Dauer: vollständig 5–6 s, Kurzfassung 2,4–2,7 s', () => {
-    expect(FULL_TIMING.end).toBeGreaterThanOrEqual(5);
-    expect(FULL_TIMING.end).toBeLessThanOrEqual(6);
-    expect(SHORT_TIMING.end).toBeGreaterThanOrEqual(2.4);
-    expect(SHORT_TIMING.end).toBeLessThanOrEqual(2.7);
+  it('Dauer: vollständig ≈ 7,9 s, Kurzfassung ≈ 3,5 s (je 35–45 % länger als 5,55 s / 2,55 s)', () => {
+    expect(FULL_TIMING.end / 5.55).toBeGreaterThanOrEqual(1.35);
+    expect(FULL_TIMING.end / 5.55).toBeLessThanOrEqual(1.45);
+    expect(SHORT_TIMING.end / 2.55).toBeGreaterThanOrEqual(1.35);
+    expect(SHORT_TIMING.end / 2.55).toBeLessThanOrEqual(1.45);
+  });
+
+  it('Genug Zeit: Monogramm ≥ 2 s, Schriftzug + Slogan stehen ≥ 1,5 s vor dem Übergang (vollständig)', () => {
+    const t = FULL_TIMING;
+    expect(t.monoOut - t.monoIn).toBeGreaterThanOrEqual(2);
+    expect(t.out - (t.word + t.write)).toBeGreaterThanOrEqual(1.5);
+    expect(t.out - (t.claim + t.claimGap + 0.8)).toBeGreaterThanOrEqual(0.8);
   });
 
   it('Reihenfolge: Monogramm → Schreiben → Slogan → Übergang', () => {
