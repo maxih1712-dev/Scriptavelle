@@ -269,3 +269,8 @@ export async function removeHandwritingLocal(id: string) {
 export async function loadHandwriting(id: string): Promise<HandwritingSet | undefined> {
   return sessionHands.get(id) ?? (await handStore.get(id).catch(() => undefined));
 }
+
+/** Gespeicherte eigene Schriftdatei (für die Projektdatei). */
+export async function getCustomFontRecord(id: string): Promise<StoredFont | undefined> {
+  return sessionFonts.get(id) ?? (await fontStore.get(id).catch(() => undefined));
+}
