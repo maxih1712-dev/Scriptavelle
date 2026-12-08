@@ -81,7 +81,7 @@ Kurz: Lint 0 Fehler · Build bestanden · 154 Unit-/Sync-Tests · 3 Datenbank-Su
 
 ## Bekannte Probleme und Grenzen
 
-- **Kein Test gegen ein echtes Supabase-Projekt**: Die Anmeldung lief gegen einen lokalen Ersatz (`dev/local-supabase/`), Datenbank, RLS und Sync gegen echtes Postgres. Registrierung, Mails, anonyme Anmeldung, TOTP und Turnstile **vor dem Start manuell prüfen**.
+- **Echtes Supabase-Projekt** (08.12.2026 eingerichtet): Registrierung ohne E-Mail, Sync, Anmeldung auf zweitem Gerät und Kontolöschung live geprüft. Noch nicht live geprüft: E-Mail-Registrierung und Mails (brauchen SMTP), Zwei-Faktor, Turnstile.
 - **Keine echten Geräte, kein Firefox** (siehe Testbericht).
 - **Kontolöschung** löscht direkt aus `auth.users` (security definer). Das klappt bei Standard-Supabase; falls nicht, ist eine Edge Function nötig (`DEPLOYMENT.md`, Abschnitt 3, Punkt 6).
 - **Eigene Handschrift**: Grundversion. Kein Lernen aus Fließtext, keine Verbindungsstriche zwischen eigenen Buchstaben; fehlende Zeichen kommen aus der Standardschrift.

@@ -127,7 +127,7 @@ Unit 50/50 (inkl. Postgres-Sync) · DB 64/64 · E2E 30/30 (3× in Folge) · Kont
 
 - Zwei alte Commits (`aaf2770`, `6585575`) haben Autor `dev@localhost` → GitHub „Unverified“. Beheben nur per Historien-Neuschreibung + Force-Push auf `main` → **Entscheidung des Auftraggebers ausstehend**.
 - Rechtstexte: Platzhalter ausfüllen (Auftraggeber), rechtliche Prüfung, AV-Verträge.
-- Auth noch nie gegen echtes Supabase getestet (nur lokaler Ersatz).
+- Echtes Supabase-Projekt des Auftraggebers eingerichtet (08.12.2026, Region eu-west-1): 3 Migrationen, anonyme Anmeldung an, Passwort ≥ 8, Site-/Redirect-URLs, `pg_cron`-Aufräumen. Live-Test gegen das echte Projekt bestanden: Registrierung nur mit Benutzername (Chromium), Dokument-Sync, Anmeldung auf zweitem Gerät (WebKit), Kontolöschung; Testkonten danach entfernt. Offen: SMTP, Netlify-Variablen, Owner, Merge nach `main`.
 
 ## 5. Technische Entscheidungen (bisher)
 
