@@ -115,6 +115,78 @@ async function suite(label, browserType, ctxOpts) {
   }
 
   if (editorText) {
+    await check('Export: PNG, JPG, mehrseitig als ZIP, Goodnotes, 20 Seiten als PDF', async () => {
+      const { readFileSync } = await import('node:fs');
+      const sig = async (dl) => readFileSync(await dl.path()).subarray(0, 4);
+      const isPng = (b) => b[0] === 0x89 && b[1] === 0x50 && b[2] === 0x4e && b[3] === 0x47;
+      const isJpg = (b) => b[0] === 0xff && b[1] === 0xd8 && b[2] === 0xff;
+      const isZip = (b) => b[0] === 0x50 && b[1] === 0x4b;
+      const ta = page.locator('#text');
+      const previewTab = page.getByRole('tab', { name: 'Vorschau' });
+      const narrow = (await previewTab.count()) > 0;
+      // langes Dokument (≈ 20 Seiten) mit Formeln
+      const para = 'Heute im Unterricht: Die Photosynthese wandelt Licht in chemische Energie um. \\(x_{1,2} = \\frac{-b \\pm \\sqrt{b^2-4ac}}{2a}\\)';
+      await ta.fill(`# Langer Export\n\n${Array.from({ length: 230 }, (_, i) => `${i + 1}. ${para}`).join('\n\n')}`);
+      if (narrow) await previewTab.click();
+      await page.waitForFunction(() => /von\s*(\d+)/.test(document.body.innerText) && Number(/von\s*(\d+)/.exec(document.body.innerText)[1]) >= 18, null, { timeout: 30000 });
+      const pages = Number(/von\s*(\d+)/.exec(await page.locator('body').innerText())[1]);
+      if (narrow) await page.getByRole('tab', { name: 'Text' }).click();
+      // PDF mit allen Seiten
+      const t0 = Date.now();
+      const [pdf] = await Promise.all([page.waitForEvent('download', { timeout: 60000 }), page.getByRole('button', { name: /^PDF/ }).click()]);
+      const pdfBytes = readFileSync(await pdf.path());
+      assert(pdfBytes.subarray(0, 5).toString() === '%PDF-', 'kein PDF');
+      const { PDFDocument } = await import('pdf-lib');
+      const pdfPages = (await PDFDocument.load(pdfBytes)).getPageCount();
+      assert(pdfPages === pages, `PDF hat ${pdfPages} statt ${pages} Seiten`);
+      const pdfMs = Date.now() - t0;
+      // Exportdialog: PNG (aktuelle Seite), JPG, PNG alle Seiten (ZIP)
+      const openExport = async () => {
+        const btn = page.getByRole('button', { name: /^Export/ });
+        if (await btn.isVisible()) await btn.click();
+        else {
+          await page.getByRole('button', { name: /Mehr|Weitere Aktionen/ }).first().click();
+          await page.getByRole('menuitem', { name: /Export/ }).click();
+        }
+        const dlg = page.getByRole('dialog', { name: 'Exportieren' });
+        await dlg.waitFor({ timeout: 5000 });
+        return dlg;
+      };
+      const exportAs = async (fmt, pagesMode) => {
+        const dlg = await openExport();
+        await dlg.getByRole('button', { name: fmt, exact: true }).click();
+        await dlg.getByRole('button', { name: pagesMode === 'all' ? /^Alle \(/ : /^Seite \d+$/ }).click();
+        const [dl] = await Promise.all([page.waitForEvent('download', { timeout: 90000 }), dlg.getByRole('button', { name: /^(Herunterladen|Speichern)$/ }).click()]);
+        const b = await sig(dl);
+        await dlg.getByRole('button', { name: /Schließen|Fertig/ }).first().click().catch(() => page.keyboard.press('Escape'));
+        await dlg.waitFor({ state: 'detached', timeout: 5000 }).catch(() => {});
+        return { b, name: dl.suggestedFilename() };
+      };
+      const png = await exportAs('PNG', 'current');
+      assert(isPng(png.b) && png.name.endsWith('.png'), `PNG ungültig (${png.name})`);
+      const jpg = await exportAs('JPG', 'current');
+      assert(isJpg(jpg.b) && jpg.name.endsWith('.jpg'), `JPG ungültig (${jpg.name})`);
+      const zip = await exportAs('PNG', 'all');
+      assert(isZip(zip.b) && zip.name.endsWith('.zip'), `ZIP ungültig (${zip.name})`);
+      // Goodnotes: ohne Teilen-Menü (Testbrowser) → Download des ganzen Dokuments als PDF
+      await page.getByRole('button', { name: 'In Goodnotes öffnen' }).click();
+      const gn = page.getByRole('dialog', { name: 'In Goodnotes öffnen' });
+      await gn.waitFor({ timeout: 5000 });
+      const [g1] = await Promise.all([page.waitForEvent('download', { timeout: 60000 }), gn.locator('[data-gn="doc"]').click()]);
+      assert((await sig(g1)).subarray(0, 4).toString() === '%PDF', 'Goodnotes-PDF ungültig');
+      const [g2] = await Promise.all([page.waitForEvent('download', { timeout: 60000 }), gn.locator('[data-gn="transparent"]').click()]);
+      assert(isPng(await sig(g2)), 'Goodnotes-PNG ungültig');
+      await page.keyboard.press('Escape');
+      await gn.waitFor({ state: 'detached', timeout: 5000 }).catch(() => {});
+      console.log(`      (${pages} Seiten, PDF in ${pdfMs} ms)`);
+      // kurzer Text für die folgenden Prüfungen
+      await ta.fill('# E2E Test\n\nDiese Zeile muss gespeichert bleiben. \\(x^2+1\\)');
+      await page.waitForTimeout(300);
+      await page.locator('.sync-badge[data-save="saved"]').first().waitFor({ timeout: 8000 });
+    });
+  }
+
+  if (editorText) {
     await check('Schriftauswahl: Kategorie, Auswahl bleibt offen, Favorit, Wiederherstellen', async () => {
       const fontBtn = page.locator('.topbar .font-btn');
       if (await fontBtn.isVisible()) await fontBtn.click();

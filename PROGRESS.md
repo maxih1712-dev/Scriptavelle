@@ -108,7 +108,9 @@ Unit 50/50 (inkl. Postgres-Sync) · DB 64/64 · E2E 30/30 (3× in Folge) · Kont
 - [x] 10 Mathe: `\pm \cdot \times \leq \geq \pi \alpha \Delta`, `x_{1,2}`, Mitternachtsformel als Testfall, Markdown/Unicode-Mathe, Gleichungssysteme, Log, Vektoren, Integrale, Summen; keine Zeilenüberschneidung (kariert/liniert); Erkennung abschaltbar; fehlerhafte Eingaben zerstören Text nicht.
   - Umgesetzt: Index/Exponent beginnen hinter der tatsächlichen Tinte des Grundzeichens (nicht nur hinter dem Vorschub); einfache Zeichen halten Mindestabstand zur Tinte des Vorgängers; Fallunterscheidung: Zeilen auf aufeinanderfolgenden Linien, Klammer umfasst genau die Zeilen (vorher symmetrisch zur Achse, zu hoch). Erkennung abschaltbar (Schalter vorhanden, jetzt getestet).
   - Tests: `tests/unit/math2.test.ts` (91): 21 Formeln aus dem Pflichtenheft in allen 42 Schriften ohne Fehler/Ersatzglyphe; keine Tintenüberlappung zwischen Zeichen einer Formel (Rasterung 0,12 pt, Schwelle 8 %, 3 Seeds, alle Schriften); keine Überschneidung zwischen Zeilen auf Liniert 7/8 mm und Kariert 5 mm; Erkennung an/aus; fehlerhafte Formeln lassen Text stehen.
-- [ ] 11 Export/Goodnotes iPad: Formate prüfen inkl. „Bearbeitbares Scriptavelle-Projekt“ (Import/Export-Datei), Ablauf Goodnotes über Web Share, Fallback-Download, Speicher bei langen Dokumenten.
+- [x] 11 Export/Goodnotes iPad: Formate prüfen inkl. „Bearbeitbares Scriptavelle-Projekt“ (Import/Export-Datei), Ablauf Goodnotes über Web Share, Fallback-Download, Speicher bei langen Dokumenten.
+  - Geprüft (E2E, Chromium Desktop/Smartphone + WebKit iPad, simuliert): 29-seitiges Dokument mit Formeln → PDF mit allen 29 Seiten (pdf-lib-Seitenzählung) in ≈ 1,2 s; PNG und JPG (Dateisignatur), alle Seiten als PNG-ZIP; Goodnotes „Ganzes Dokument als PDF“ und „Nur Handschrift (transparent)“ → Download-Fallback ohne Teilen-Menü. Teilen-Menü auf iPad: Safari verlangt direkte Nutzeraktion → „Jetzt teilen“-Knopf (vorhanden). Canvas-Grenze iOS (16 Mio. Pixel) wird eingehalten (Streifen-Rendering, dpi-Absenkung).
+  - Projektdatei `.scriptavelle`: laut Auftraggeber vorerst nicht erforderlich. Grundlage (`src/export/project.ts`, `projectIO.ts`) liegt im Code, ist aber nicht in der Oberfläche sichtbar.
 - [ ] 15 Performance/PWA: Ladezeit (Hauptbundle ~800 kB aufteilen), Schriften, Splashscreen, sichere Updates ohne Datenverlust.
 
 **P4**
@@ -149,10 +151,10 @@ Unit 50/50 (inkl. Postgres-Sync) · DB 64/64 · E2E 30/30 (3× in Folge) · Kont
 | 06 Bibliothek: Navigation Übersicht / Zuletzt verwendet (gruppiert Heute, Gestern, 7 Tage, 30 Tage) / Alle Dokumente / Favoriten / Ordner / Vorlagen (Starter + eigene Papiervorlagen, löschbar) / Papierkorb; Sortierung Datum/Name/Erstellt/Eigene; Raster/Liste; Meta-Zeile „Heute, 14:32 · 3 Seiten“ (Seitenzahl lokal wie Vorschaubild); langes Drücken (Finger/Pencil) und Rechtsklick öffnen das Aktionsmenü, Menü bleibt im Bild | erledigt, E2E-Prüfung auf Desktop/Smartphone/iPad, langes Drücken per Touch (Chromium) geprüft |
 | 09 Handschrift (Tempo, Druck, 8 Presets, Seed-Feld, Glyphenprüfung) | fertig, getestet |
 | 10 Mathe (Abstände nach Tinte, Fallunterscheidung, Tests über alle Schriften) | fertig, getestet |
-| 11 Export | als Nächstes |
+| 11 Export (PDF/PNG/JPG/ZIP/Goodnotes, 29 Seiten) | fertig, E2E auf 3 Profilen |
 | 05 Sync-Ergänzungen, 15 Performance, 16 Tests, 18 Abschluss | offen |
 
 Bekannt: Favoriten werden beim Zusammenführen vereinigt – ein auf zwei Geräten gleichzeitig entfernter Favorit kann zurückkehren (wird mit 05 Sync behoben). Intro-E2E auf WebKit unter Last einmal zeitabhängig fehlgeschlagen, einzeln grün (Intro wird ohnehin neu gebaut).
 
-Nächster Schritt: Export (11), dann 05/15/16/18.
+Nächster Schritt: 05 Sync-Ergänzungen, 15 Performance, 16 Tests, 18 Abschluss.
 Diese Datei nach jedem größeren Schritt aktualisieren und committen/pushen (nur auf den V2-Branch).
