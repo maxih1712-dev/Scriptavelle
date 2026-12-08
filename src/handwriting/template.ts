@@ -2,7 +2,6 @@
 // Zeichen, Hilfslinien in heller Blindfarbe und vier schwarzen Eckmarken, an
 // denen ein Foto oder Scan später automatisch entzerrt wird.
 
-import { PDFDocument } from 'pdf-lib';
 
 export const TEMPLATE_CHARS: string[] = [
   ...'abcdefghijklmnopqrstuvwxyzäöüß',
@@ -107,6 +106,7 @@ export function drawTemplatePage(ctx: CanvasRenderingContext2D, page: number, k:
 
 /** Druckfertige PDF mit allen Vorlagenseiten (300 dpi Raster, exakte A4-Maße). */
 export async function buildTemplatePdf(): Promise<Uint8Array> {
+  const { PDFDocument } = await import('pdf-lib');
   const doc = await PDFDocument.create();
   doc.setTitle('Handschrift-Vorlage');
   const k = 12; // px je mm ≈ 305 dpi

@@ -1,99 +1,168 @@
-import { useCallback, useDeferredValue, useEffect, useMemo, useRef, useState } from 'react';
-import { ExportDialog, GoodnotesSheet } from '../components/ExportDialogs';
-import { HandwritingCreator } from '../components/HandwritingCreator';
-import { TemplateWizard } from '../components/TemplateWizard';
-import { drawTemplatePage } from '../handwriting/template';
-import { FontBrowser, type FontBrowserLayout } from '../components/FontBrowser';
-import { DetectedList, FormulaDialog, insertAtCursor, mathAt, MathToolbar, SystemDialog } from '../components/MathTools';
-import { Preview, type Selection } from '../components/Preview';
-import { fontSelectPatch, SettingsPanel } from '../components/SettingsPanel';
-import type { GlyphFont } from '../engine/hb';
-import { layoutDocument } from '../engine/layout';
-import { normalizeText } from '../engine/parse';
-import { convertClipboard } from '../engine/paste';
-import type { DocumentLayout, Settings } from '../engine/types';
-import { downloadFile } from '../export/deliver';
-import { makeImages, makePdf } from '../export/exporters';
-import { renderPng } from '../export/raster';
-import { builtinEntries, listCustomFonts, loadFont, type FontEntry } from '../fonts/manager';
-import { DEFAULT_FONT_ID, FALLBACK_FONT_ID } from '../fonts/registry';
-import { drawPage } from '../render/canvas';
-import { buildSvg } from '../render/svg';
-import { isHosted } from '../platform';
-import { noteFontUsed, usePrefs } from '../data/prefs';
-import { getDoc, subscribeDocs, updateDoc, type DocRecord } from '../data/docs';
-import { migrateSettings } from '../engine/settings';
-import { FONTS_CHANGED } from '../fonts/manager';
-import { useAuth } from '../backend/auth';
-import { SyncBadge } from '../components/SyncBadge';
-import { AccountButton } from '../components/AccountButton';
-import { VersionsDialog } from '../components/VersionsDialog';
-import { navigate, routes } from '../router';
-import { BrandMark } from '../components/Brand';
+import {
+  lazy,
+  Suspense,
+  useCallback,
+  useDeferredValue,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
+// Export (pdf-lib, fflate), Vorlagen-Scan und Handschrift-Editor erst bei Bedarf laden
+const ExportDialog = lazy(() =>
+  import("../components/ExportDialogs").then((m) => ({
+    default: m.ExportDialog,
+  })),
+);
+const GoodnotesSheet = lazy(() =>
+  import("../components/ExportDialogs").then((m) => ({
+    default: m.GoodnotesSheet,
+  })),
+);
+const HandwritingCreator = lazy(() =>
+  import("../components/HandwritingCreator").then((m) => ({
+    default: m.HandwritingCreator,
+  })),
+);
+const TemplateWizard = lazy(() =>
+  import("../components/TemplateWizard").then((m) => ({
+    default: m.TemplateWizard,
+  })),
+);
+const exporters = () => import("../export/exporters");
+const raster = () => import("../export/raster");
+import { FontBrowser, type FontBrowserLayout } from "../components/FontBrowser";
+import {
+  DetectedList,
+  FormulaDialog,
+  insertAtCursor,
+  mathAt,
+  MathToolbar,
+  SystemDialog,
+} from "../components/MathTools";
+import { Preview, type Selection } from "../components/Preview";
+import { fontSelectPatch, SettingsPanel } from "../components/SettingsPanel";
+import type { GlyphFont } from "../engine/hb";
+import { layoutDocument } from "../engine/layout";
+import { normalizeText } from "../engine/parse";
+import { convertClipboard } from "../engine/paste";
+import type { DocumentLayout, Settings } from "../engine/types";
+import { downloadFile } from "../export/deliver";
+import {
+  builtinEntries,
+  listCustomFonts,
+  loadFont,
+  type FontEntry,
+} from "../fonts/manager";
+import { DEFAULT_FONT_ID, FALLBACK_FONT_ID } from "../fonts/registry";
+import { drawPage } from "../render/canvas";
+import { buildSvg } from "../render/svg";
+import { isHosted } from "../platform";
+import { noteFontUsed, usePrefs } from "../data/prefs";
+import { getDoc, subscribeDocs, updateDoc, type DocRecord } from "../data/docs";
+import { migrateSettings } from "../engine/settings";
+import { FONTS_CHANGED } from "../fonts/manager";
+import { useAuth } from "../backend/auth";
+import { SyncBadge } from "../components/SyncBadge";
+import { AccountButton } from "../components/AccountButton";
+import { VersionsDialog } from "../components/VersionsDialog";
+import { navigate, routes } from "../router";
+import { BrandMark } from "../components/Brand";
 
-type Mode = 'wide' | 'medium' | 'narrow';
-type View = 'text' | 'preview';
+type Mode = "wide" | "medium" | "narrow";
+type View = "text" | "preview";
 type Modal =
-  | { kind: 'export' }
-  | { kind: 'goodnotes' }
-  | { kind: 'formula'; tex: string; display: boolean; range: [number, number] | null }
-  | { kind: 'system' }
-  | { kind: 'creator'; editId?: string }
-  | { kind: 'template' }
-  | { kind: 'versions' }
+  | { kind: "export" }
+  | { kind: "goodnotes" }
+  | {
+      kind: "formula";
+      tex: string;
+      display: boolean;
+      range: [number, number] | null;
+    }
+  | { kind: "system" }
+  | { kind: "creator"; editId?: string }
+  | { kind: "template" }
+  | { kind: "versions" }
   | null;
 
 /** Querformat mit genug Breite → Seitenleiste, sonst Bottom Sheet. */
 function useFontLayout(): FontBrowserLayout {
-  const get = (): FontBrowserLayout => (window.innerWidth >= 900 && window.innerWidth > window.innerHeight ? 'side' : 'sheet');
+  const get = (): FontBrowserLayout =>
+    window.innerWidth >= 900 && window.innerWidth > window.innerHeight
+      ? "side"
+      : "sheet";
   const [l, setL] = useState<FontBrowserLayout>(get);
   useEffect(() => {
     const on = () => setL(get());
-    window.addEventListener('resize', on);
-    window.addEventListener('orientationchange', on);
+    window.addEventListener("resize", on);
+    window.addEventListener("orientationchange", on);
     return () => {
-      window.removeEventListener('resize', on);
-      window.removeEventListener('orientationchange', on);
+      window.removeEventListener("resize", on);
+      window.removeEventListener("orientationchange", on);
     };
   }, []);
   return l;
 }
 
 function useMode(): Mode {
-  const get = (): Mode => (window.innerWidth >= 1280 ? 'wide' : window.innerWidth >= 900 ? 'medium' : 'narrow');
+  const get = (): Mode =>
+    window.innerWidth >= 1280
+      ? "wide"
+      : window.innerWidth >= 900
+        ? "medium"
+        : "narrow";
   const [mode, setMode] = useState<Mode>(get);
   useEffect(() => {
     const on = () => setMode(get());
-    window.addEventListener('resize', on);
-    window.addEventListener('orientationchange', on);
+    window.addEventListener("resize", on);
+    window.addEventListener("orientationchange", on);
     return () => {
-      window.removeEventListener('resize', on);
-      window.removeEventListener('orientationchange', on);
+      window.removeEventListener("resize", on);
+      window.removeEventListener("orientationchange", on);
     };
   }, []);
   return mode;
 }
 
 function baseNameFor(title: string): string {
-  return (title || 'Scriptavelle').replace(/[\\/:*?"<>|]+/g, ' ').trim().slice(0, 60) || 'Scriptavelle';
+  return (
+    (title || "Scriptavelle")
+      .replace(/[\\/:*?"<>|]+/g, " ")
+      .trim()
+      .slice(0, 60) || "Scriptavelle"
+  );
 }
 
-type SaveStatus = 'idle' | 'saving' | 'saved' | 'memory' | 'error';
+type SaveStatus = "idle" | "saving" | "saved" | "memory" | "error";
 
-const PANELS_KEY = 'scriptavelle.editorPanels';
+const PANELS_KEY = "scriptavelle.editorPanels";
 function readPanels(): { text: boolean; style: boolean } {
   try {
-    const v = JSON.parse(localStorage.getItem(PANELS_KEY) ?? '{}');
+    const v = JSON.parse(localStorage.getItem(PANELS_KEY) ?? "{}");
     return { text: v.text !== false, style: v.style !== false };
   } catch {
     return { text: true, style: true };
   }
 }
 
-const PanelIcon = ({ side }: { side: 'left' | 'right' }) => (
+const PanelIcon = ({ side }: { side: "left" | "right" }) => (
   <svg width="19" height="19" viewBox="0 0 24 24" aria-hidden>
-    <rect x="3.5" y="4.5" width="17" height="15" rx="2.5" fill="none" stroke="currentColor" strokeWidth="1.9" />
-    <path d={side === 'left' ? 'M9.5 4.5v15' : 'M14.5 4.5v15'} stroke="currentColor" strokeWidth="1.9" />
+    <rect
+      x="3.5"
+      y="4.5"
+      width="17"
+      height="15"
+      rx="2.5"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="1.9"
+    />
+    <path
+      d={side === "left" ? "M9.5 4.5v15" : "M14.5 4.5v15"}
+      stroke="currentColor"
+      strokeWidth="1.9"
+    />
   </svg>
 );
 
@@ -112,26 +181,38 @@ export function Editor({ doc }: { doc: DocRecord }) {
   const [isSample, setIsSample] = useState(doc.sample);
   const [settings, setSettings] = useState<Settings>(doc.settings);
   const [currentPage, setCurrentPage] = useState(doc.currentPage);
-  const [view, setView] = useState<View>(() => (sessionStorage.getItem('scriptavelle.view') === 'preview' ? 'preview' : 'text'));
+  const [view, setView] = useState<View>(() =>
+    sessionStorage.getItem("scriptavelle.view") === "preview"
+      ? "preview"
+      : "text",
+  );
   const [title, setTitle] = useState(doc.title);
   const [titleLocked, setTitleLocked] = useState(doc.titleLocked);
   const [editingTitle, setEditingTitle] = useState(false);
-  const [sideTab, setSideTab] = useState<'text' | 'style'>('text');
+  const [sideTab, setSideTab] = useState<"text" | "style">("text");
   const [drawerOpen, setDrawerOpen] = useState(false);
   const fontLayout = useFontLayout();
-  const [fontOpen, setFontOpen] = useState(() => sessionStorage.getItem('scriptavelle.fontOpen') === '1');
+  const [fontOpen, setFontOpen] = useState(
+    () => sessionStorage.getItem("scriptavelle.fontOpen") === "1",
+  );
   const [fontInset, setFontInset] = useState(0);
   useEffect(() => {
-    sessionStorage.setItem('scriptavelle.fontOpen', fontOpen ? '1' : '0');
+    sessionStorage.setItem("scriptavelle.fontOpen", fontOpen ? "1" : "0");
   }, [fontOpen]);
-  const [zoom, setZoom] = useState<'width' | 'page'>('width');
+  const [zoom, setZoom] = useState<"width" | "page">("width");
   const [fonts, setFonts] = useState<FontEntry[]>(builtinEntries());
-  const [main, setMain] = useState<{ font: GlyphFont; id: string; weight: number } | null>(null);
+  const [main, setMain] = useState<{
+    font: GlyphFont;
+    id: string;
+    weight: number;
+  } | null>(null);
   const [fallback, setFallback] = useState<GlyphFont | null>(null);
   const [fontError, setFontError] = useState<string | null>(null);
-  const [saved, setSaved] = useState<SaveStatus>('idle');
+  const [saved, setSaved] = useState<SaveStatus>("idle");
   const [modal, setModal] = useState<Modal>(null);
-  const [selecting, setSelecting] = useState<null | 'export' | 'goodnotes'>(null);
+  const [selecting, setSelecting] = useState<null | "export" | "goodnotes">(
+    null,
+  );
   const [selection, setSelection] = useState<Selection | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const [quickBusy, setQuickBusy] = useState(false);
@@ -142,7 +223,13 @@ export function Editor({ doc }: { doc: DocRecord }) {
     const custom = await listCustomFonts();
     setFonts([...builtinEntries(), ...custom]);
     if (selectId) setSettings((s) => ({ ...s, fontId: selectId }));
-    else setSettings((s) => ((s.fontId.startsWith('eigene:') || s.fontId.startsWith('hand:')) && !custom.some((c) => c.id === s.fontId) ? { ...s, fontId: DEFAULT_FONT_ID } : s));
+    else
+      setSettings((s) =>
+        (s.fontId.startsWith("eigene:") || s.fontId.startsWith("hand:")) &&
+        !custom.some((c) => c.id === s.fontId)
+          ? { ...s, fontId: DEFAULT_FONT_ID }
+          : s,
+      );
   }, []);
   useEffect(() => {
     refreshFonts();
@@ -168,7 +255,8 @@ export function Editor({ doc }: { doc: DocRecord }) {
       .catch((e: Error) => {
         if (!alive) return;
         setFontError(e.message);
-        if (id !== DEFAULT_FONT_ID) setSettings((s) => ({ ...s, fontId: DEFAULT_FONT_ID }));
+        if (id !== DEFAULT_FONT_ID)
+          setSettings((s) => ({ ...s, fontId: DEFAULT_FONT_ID }));
       });
     return () => {
       alive = false;
@@ -181,7 +269,11 @@ export function Editor({ doc }: { doc: DocRecord }) {
   const profile = useMemo(() => {
     const p = fonts.find((f) => f.id === main?.id)?.profile;
     if (!p || !tweak) return p;
-    return { ...p, sizeAdjust: (p.sizeAdjust * tweak.size) / 100, wordSpacing: (p.wordSpacing * tweak.wordSpacing) / 100 };
+    return {
+      ...p,
+      sizeAdjust: (p.sizeAdjust * tweak.size) / 100,
+      wordSpacing: (p.wordSpacing * tweak.wordSpacing) / 100,
+    };
   }, [fonts, main, tweak]);
   useEffect(() => {
     if (main?.id) noteFontUsed(main.id);
@@ -192,22 +284,58 @@ export function Editor({ doc }: { doc: DocRecord }) {
   const deferredSettings = useDeferredValue(settings);
   const layout = useMemo<DocumentLayout | null>(() => {
     if (!main || !profile || !fallback) return null;
-    return layoutDocument(deferredText, deferredSettings, { main: main.font, profile, fallback });
+    return layoutDocument(deferredText, deferredSettings, {
+      main: main.font,
+      profile,
+      fallback,
+    });
   }, [deferredText, deferredSettings, main, profile, fallback]);
-  const busy = deferredText !== text || deferredSettings !== settings || (main != null && (main.id !== settings.fontId || main.weight !== settings.strokeWeight));
+  const busy =
+    deferredText !== text ||
+    deferredSettings !== settings ||
+    (main != null &&
+      (main.id !== settings.fontId || main.weight !== settings.strokeWeight));
 
   /** Immer mit dem aktuellen Stand rechnen (nicht mit der verzögerten Vorschau). */
   const getLayout = useCallback((): DocumentLayout | null => {
     if (!main || !profile || !fallback) return null;
-    if (layout && deferredText === text && deferredSettings === settings) return layout;
-    return layoutDocument(text, settings, { main: main.font, profile, fallback });
-  }, [main, profile, fallback, layout, deferredText, deferredSettings, text, settings]);
+    if (layout && deferredText === text && deferredSettings === settings)
+      return layout;
+    return layoutDocument(text, settings, {
+      main: main.font,
+      profile,
+      fallback,
+    });
+  }, [
+    main,
+    profile,
+    fallback,
+    layout,
+    deferredText,
+    deferredSettings,
+    text,
+    settings,
+  ]);
 
   // Automatisch speichern (lokal, Synchronisierung übernimmt src/sync)
   const first = useRef(true);
   const skipSave = useRef(false);
-  const latest = useRef({ text, isSample, settings, currentPage, title, titleLocked });
-  latest.current = { text, isSample, settings, currentPage, title, titleLocked };
+  const latest = useRef({
+    text,
+    isSample,
+    settings,
+    currentPage,
+    title,
+    titleLocked,
+  });
+  latest.current = {
+    text,
+    isSample,
+    settings,
+    currentPage,
+    title,
+    titleLocked,
+  };
 
   // Neuere Fassung aus der Cloud (anderes Gerät) übernehmen, solange hier nichts ungespeichert ist
   const knownVersion = useRef(doc.remoteVersion);
@@ -215,24 +343,43 @@ export function Editor({ doc }: { doc: DocRecord }) {
     () =>
       subscribeDocs(() => {
         const d = getDoc(doc.id);
-        if (!d || d.remoteVersion === null || d.remoteVersion === knownVersion.current) return;
+        if (
+          !d ||
+          d.remoteVersion === null ||
+          d.remoteVersion === knownVersion.current
+        )
+          return;
         knownVersion.current = d.remoteVersion;
         const v = latest.current;
-        if (d.dirty || (d.text === v.text && JSON.stringify(d.settings) === JSON.stringify(v.settings) && d.title === v.title)) return;
+        if (
+          d.dirty ||
+          (d.text === v.text &&
+            JSON.stringify(d.settings) === JSON.stringify(v.settings) &&
+            d.title === v.title)
+        )
+          return;
         skipSave.current = true;
         setText(d.text);
         setSettings(d.settings);
         setTitle(d.title);
         setTitleLocked(d.titleLocked);
         setIsSample(false);
-        setNotice('Dieses Dokument wurde auf einem anderen Gerät geändert – die neue Fassung ist geladen.');
+        setNotice(
+          "Dieses Dokument wurde auf einem anderen Gerät geändert – die neue Fassung ist geladen.",
+        );
       }),
     [doc.id],
   );
   const flush = useCallback(async () => {
     const v = latest.current;
-    const ok = await updateDoc(doc.id, { text: v.text, sample: v.isSample, settings: v.settings, currentPage: v.currentPage, ...(v.titleLocked ? { title: v.title, titleLocked: true } : {}) });
-    setSaved(ok ? 'saved' : 'memory');
+    const ok = await updateDoc(doc.id, {
+      text: v.text,
+      sample: v.isSample,
+      settings: v.settings,
+      currentPage: v.currentPage,
+      ...(v.titleLocked ? { title: v.title, titleLocked: true } : {}),
+    });
+    setSaved(ok ? "saved" : "memory");
   }, [doc.id]);
   useEffect(() => {
     if (first.current) {
@@ -243,9 +390,9 @@ export function Editor({ doc }: { doc: DocRecord }) {
       skipSave.current = false;
       return;
     }
-    setSaved('saving');
+    setSaved("saving");
     const t = window.setTimeout(() => {
-      flush().catch(() => setSaved('error'));
+      flush().catch(() => setSaved("error"));
     }, 450);
     return () => window.clearTimeout(t);
   }, [text, isSample, settings, title, titleLocked, flush]);
@@ -255,26 +402,35 @@ export function Editor({ doc }: { doc: DocRecord }) {
   }, [currentPage, doc.id]);
   useEffect(() => {
     const onHide = () => {
-      if (saved === 'saving') flush();
+      if (saved === "saving") flush();
     };
-    window.addEventListener('pagehide', onHide);
-    return () => window.removeEventListener('pagehide', onHide);
+    window.addEventListener("pagehide", onHide);
+    return () => window.removeEventListener("pagehide", onHide);
   }, [saved, flush]);
   useEffect(() => () => void flush(), [flush]);
   useEffect(() => {
-    sessionStorage.setItem('scriptavelle.view', view);
+    sessionStorage.setItem("scriptavelle.view", view);
   }, [view]);
   // Vorschaubild für die Bibliothek
   useEffect(() => {
     if (!layout) return;
     const t = window.setTimeout(() => {
       try {
-        const c = document.createElement('canvas');
+        const c = document.createElement("canvas");
         const w = 260;
         c.width = w;
         c.height = Math.round((w * layout.paper.height) / layout.paper.width);
-        drawPage(c.getContext('2d')!, layout, 0, w / layout.paper.width, { background: 'paper' });
-        updateDoc(doc.id, { thumb: c.toDataURL('image/jpeg', 0.78), pageCount: layout.pages.length }, { touch: false });
+        drawPage(c.getContext("2d")!, layout, 0, w / layout.paper.width, {
+          background: "paper",
+        });
+        updateDoc(
+          doc.id,
+          {
+            thumb: c.toDataURL("image/jpeg", 0.78),
+            pageCount: layout.pages.length,
+          },
+          { touch: false },
+        );
       } catch {
         /* ignorieren */
       }
@@ -283,10 +439,29 @@ export function Editor({ doc }: { doc: DocRecord }) {
   }, [layout, doc.id]);
   // Titel automatisch aus der ersten Zeile
   useEffect(() => {
-    if (!titleLocked) setTitle(text.trim() ? (normalizeText(text).split('\n').map((l) => l.replace(/^#+\s*/, '').replace(/\*\*|__|<\/?u>/g, '').replace(/\\[([].*$/, '').trim()).find(Boolean) ?? 'Ohne Titel').slice(0, 60) : 'Ohne Titel');
+    if (!titleLocked)
+      setTitle(
+        text.trim()
+          ? (
+              normalizeText(text)
+                .split("\n")
+                .map((l) =>
+                  l
+                    .replace(/^#+\s*/, "")
+                    .replace(/\*\*|__|<\/?u>/g, "")
+                    .replace(/\\[([].*$/, "")
+                    .trim(),
+                )
+                .find(Boolean) ?? "Ohne Titel"
+            ).slice(0, 60)
+          : "Ohne Titel",
+      );
   }, [text, titleLocked]);
 
-  const patchSettings = useCallback((p: Partial<Settings>) => setSettings((s) => ({ ...s, ...p })), []);
+  const patchSettings = useCallback(
+    (p: Partial<Settings>) => setSettings((s) => ({ ...s, ...p })),
+    [],
+  );
   const onPageChange = useCallback((p: number) => setCurrentPage(p), []);
 
   // ---------------- Text-Eingabe ----------------
@@ -303,8 +478,8 @@ export function Editor({ doc }: { doc: DocRecord }) {
     });
   };
   const onPaste = (e: React.ClipboardEvent<HTMLTextAreaElement>) => {
-    const plain = e.clipboardData.getData('text/plain');
-    const html = e.clipboardData.getData('text/html');
+    const plain = e.clipboardData.getData("text/plain");
+    const html = e.clipboardData.getData("text/html");
     if (!plain && !html) return;
     const converted = normalizeText(convertClipboard(plain, html));
     if (isSample) {
@@ -319,14 +494,16 @@ export function Editor({ doc }: { doc: DocRecord }) {
   };
   const pasteFromClipboard = async () => {
     try {
-      let plain = '';
-      let html = '';
-      if (typeof navigator.clipboard?.read === 'function') {
+      let plain = "";
+      let html = "";
+      if (typeof navigator.clipboard?.read === "function") {
         try {
           const items = await navigator.clipboard.read();
           for (const it of items) {
-            if (it.types.includes('text/html')) html = await (await it.getType('text/html')).text();
-            if (it.types.includes('text/plain')) plain = await (await it.getType('text/plain')).text();
+            if (it.types.includes("text/html"))
+              html = await (await it.getType("text/html")).text();
+            if (it.types.includes("text/plain"))
+              plain = await (await it.getType("text/plain")).text();
           }
         } catch {
           plain = await navigator.clipboard.readText();
@@ -346,19 +523,36 @@ export function Editor({ doc }: { doc: DocRecord }) {
     if (el) {
       const m = mathAt(el.value, el.selectionStart);
       if (m) {
-        const inner = el.value.slice(m.start + m.open.length, m.end - m.close.length);
-        setModal({ kind: 'formula', tex: inner.trim(), display: m.open === '\\[' || m.open === '$$', range: [m.start, m.end] });
+        const inner = el.value.slice(
+          m.start + m.open.length,
+          m.end - m.close.length,
+        );
+        setModal({
+          kind: "formula",
+          tex: inner.trim(),
+          display: m.open === "\\[" || m.open === "$$",
+          range: [m.start, m.end],
+        });
         return;
       }
       const sel = el.value.slice(el.selectionStart, el.selectionEnd);
       if (sel.trim()) {
-        setModal({ kind: 'formula', tex: sel.trim(), display: false, range: [el.selectionStart, el.selectionEnd] });
+        setModal({
+          kind: "formula",
+          tex: sel.trim(),
+          display: false,
+          range: [el.selectionStart, el.selectionEnd],
+        });
         return;
       }
     }
-    setModal({ kind: 'formula', tex: '', display: true, range: null });
+    setModal({ kind: "formula", tex: "", display: true, range: null });
   };
-  const insertFormula = (tex: string, display: boolean, range: [number, number] | null) => {
+  const insertFormula = (
+    tex: string,
+    display: boolean,
+    range: [number, number] | null,
+  ) => {
     const el = textRef.current;
     setModal(null);
     if (!el) return;
@@ -373,18 +567,25 @@ export function Editor({ doc }: { doc: DocRecord }) {
       if (inside) el.setSelectionRange(inside.end, inside.end);
     }
     const before = el.value.slice(0, el.selectionStart);
-    const block = display ? `${before && !before.endsWith('\n') ? '\n' : ''}\\[${tex}\\]\n` : `\\(${tex}\\)`;
+    const block = display
+      ? `${before && !before.endsWith("\n") ? "\n" : ""}\\[${tex}\\]\n`
+      : `\\(${tex}\\)`;
     requestAnimationFrame(() => insertAtCursor(el, block));
   };
   const toggleDetected = (src: string, asMath: boolean) =>
-    setSettings((s) => ({ ...s, mathIgnore: asMath ? s.mathIgnore.filter((x) => x !== src) : [...new Set([...s.mathIgnore, src])] }));
+    setSettings((s) => ({
+      ...s,
+      mathIgnore: asMath
+        ? s.mathIgnore.filter((x) => x !== src)
+        : [...new Set([...s.mathIgnore, src])],
+    }));
 
   // ---------------- Bereichsauswahl ----------------
-  const startSelect = (from: 'export' | 'goodnotes') => {
+  const startSelect = (from: "export" | "goodnotes") => {
     setModal(null);
     setSelecting(from);
-    if (mode === 'narrow') {
-      setView('preview');
+    if (mode === "narrow") {
+      setView("preview");
       setDrawerOpen(false);
     }
   };
@@ -401,11 +602,19 @@ export function Editor({ doc }: { doc: DocRecord }) {
     if (!l || quickBusy) return;
     setQuickBusy(true);
     try {
-      const file = await makePdf(l, l.pages.map((_, i) => i), baseName);
+      const { makePdf } = await exporters();
+      const file = await makePdf(
+        l,
+        l.pages.map((_, i) => i),
+        baseName,
+      );
       const r = await downloadFile(file);
       (window as unknown as { __lastExport?: File }).__lastExport = file;
-      if (r.kind === 'error') setNotice(r.message);
-      else if (r.kind === 'downloaded' || r.kind === 'saved') setNotice(`${file.name} · ${l.pages.length} ${l.pages.length === 1 ? 'Seite' : 'Seiten'} gespeichert`);
+      if (r.kind === "error") setNotice(r.message);
+      else if (r.kind === "downloaded" || r.kind === "saved")
+        setNotice(
+          `${file.name} · ${l.pages.length} ${l.pages.length === 1 ? "Seite" : "Seiten"} gespeichert`,
+        );
     } catch (e) {
       setNotice(`PDF konnte nicht erstellt werden: ${(e as Error).message}`);
     } finally {
@@ -419,73 +628,125 @@ export function Editor({ doc }: { doc: DocRecord }) {
       layout,
       settings,
       patch: patchSettings,
-      renderPage: (i: number, widthPx: number, background: 'paper' | 'white' | 'transparent' = 'paper') => {
+      renderPage: (
+        i: number,
+        widthPx: number,
+        background: "paper" | "white" | "transparent" = "paper",
+      ) => {
         if (!layout) return null;
-        const c = document.createElement('canvas');
+        const c = document.createElement("canvas");
         c.width = widthPx;
-        c.height = Math.round((widthPx * layout.paper.height) / layout.paper.width);
-        drawPage(c.getContext('2d')!, layout, i, widthPx / layout.paper.width, { background });
-        return c.toDataURL('image/png');
+        c.height = Math.round(
+          (widthPx * layout.paper.height) / layout.paper.width,
+        );
+        drawPage(c.getContext("2d")!, layout, i, widthPx / layout.paper.width, {
+          background,
+        });
+        return c.toDataURL("image/png");
       },
       exportPdf: async (pages?: number[]) => {
         const l = getLayout();
         if (!l) return null;
+        const { makePdf } = await exporters();
         const f = await makePdf(l, pages ?? l.pages.map((_, i) => i), baseName);
         return new Uint8Array(await f.arrayBuffer());
       },
-      exportImage: async (pages: number[], opts: { kind: 'png' | 'jpg'; dpi: number; background: 'paper' | 'white' | 'transparent'; area: 'page' | 'crop'; quality?: number }) => {
+      exportImage: async (
+        pages: number[],
+        opts: {
+          kind: "png" | "jpg";
+          dpi: number;
+          background: "paper" | "white" | "transparent";
+          area: "page" | "crop";
+          quality?: number;
+        },
+      ) => {
         const l = getLayout();
         if (!l) return null;
+        const { makeImages } = await exporters();
         const f = await makeImages(l, pages, baseName, opts);
-        return { name: f.name, type: f.type, bytes: new Uint8Array(await f.arrayBuffer()) };
+        return {
+          name: f.name,
+          type: f.type,
+          bytes: new Uint8Array(await f.arrayBuffer()),
+        };
       },
-      templatePage: (page: number, k: number) => {
-        const c = document.createElement('canvas');
+      templatePage: async (page: number, k: number) => {
+        const { drawTemplatePage } = await import("../handwriting/template");
+        const c = document.createElement("canvas");
         c.width = Math.round(210 * k);
         c.height = Math.round(297 * k);
-        drawTemplatePage(c.getContext('2d')!, page, k);
+        drawTemplatePage(c.getContext("2d")!, page, k);
         return c;
       },
       exportSvg: (page: number) => {
         const l = getLayout();
-        return l ? buildSvg(l, page, { background: 'paper' }) : null;
+        return l ? buildSvg(l, page, { background: "paper" }) : null;
       },
       pngInfo: async (page: number, dpi: number) => {
         const l = getLayout();
         if (!l) return null;
-        const r = await renderPng(l, page, { dpi, background: 'transparent', area: 'page' });
+        const { renderPng } = await raster();
+        const r = await renderPng(l, page, {
+          dpi,
+          background: "transparent",
+          area: "page",
+        });
         return { width: r.width, height: r.height, size: r.blob.size };
       },
     };
   }, [layout, settings, getLayout, baseName, patchSettings]);
 
   const pageCount = layout?.pages.length ?? 0;
-  const showText = mode === 'narrow' ? view === 'text' : mode === 'wide' || sideTab === 'text' || focusMode;
+  const showText =
+    mode === "narrow"
+      ? view === "text"
+      : mode === "wide" || sideTab === "text" || focusMode;
   // mittlere Breite: Textbereich weicht der Schrift-Seitenleiste, damit die Vorschau groß bleibt
-  const fontSideMedium = mode === 'medium' && fontOpen && fontLayout === 'side' && !focusMode && !selecting;
-  const leftOpen = mode !== 'narrow' && (panels.text || focusMode) && !fontSideMedium;
+  const fontSideMedium =
+    mode === "medium" &&
+    fontOpen &&
+    fontLayout === "side" &&
+    !focusMode &&
+    !selecting;
+  const leftOpen =
+    mode !== "narrow" && (panels.text || focusMode) && !fontSideMedium;
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape' && focusMode && !modal) setFocusMode(false);
+      if (e.key === "Escape" && focusMode && !modal) setFocusMode(false);
       // ⌘/Strg + Umschalt + F schaltet den Fokusmodus um
-      if ((e.metaKey || e.ctrlKey) && e.shiftKey && e.key.toLowerCase() === 'f') {
+      if (
+        (e.metaKey || e.ctrlKey) &&
+        e.shiftKey &&
+        e.key.toLowerCase() === "f"
+      ) {
         e.preventDefault();
         setFocusMode((f) => !f);
       }
     };
-    window.addEventListener('keydown', onKey);
-    return () => window.removeEventListener('keydown', onKey);
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
   }, [focusMode, modal]);
-  const fontVisible = fontOpen && !focusMode && !selecting && (fontLayout === 'side' || mode !== 'narrow' || view === 'preview');
-  const rightOpen = mode === 'wide' && panels.style && !focusMode && !(fontVisible && fontLayout === 'side');
+  const fontVisible =
+    fontOpen &&
+    !focusMode &&
+    !selecting &&
+    (fontLayout === "side" || mode !== "narrow" || view === "preview");
+  const rightOpen =
+    mode === "wide" &&
+    panels.style &&
+    !focusMode &&
+    !(fontVisible && fontLayout === "side");
   const openFonts = () => {
     setDrawerOpen(false);
-    if (mode === 'narrow') setView('preview');
+    if (mode === "narrow") setView("preview");
     setFontOpen(true);
   };
-  const showPreview = mode !== 'narrow' || view === 'preview';
-  const showSideSettings = mode === 'wide' || (mode === 'medium' && sideTab === 'style');
-  const drawerVisible = mode === 'narrow' && view === 'preview' && drawerOpen && !selecting;
+  const showPreview = mode !== "narrow" || view === "preview";
+  const showSideSettings =
+    mode === "wide" || (mode === "medium" && sideTab === "style");
+  const drawerVisible =
+    mode === "narrow" && view === "preview" && drawerOpen && !selecting;
   const detected = layout?.detected ?? [];
 
   const closeFonts = useCallback(() => setFontOpen(false), []);
@@ -499,40 +760,62 @@ export function Editor({ doc }: { doc: DocRecord }) {
     />
   );
 
-  const words = useMemo(() => (text.trim() ? text.trim().split(/\s+/).length : 0), [text]);
-  const previewFonts = useMemo(() => ({ main: main?.font ?? null, fallback, profile }), [main, fallback, profile]);
+  const words = useMemo(
+    () => (text.trim() ? text.trim().split(/\s+/).length : 0),
+    [text],
+  );
+  const previewFonts = useMemo(
+    () => ({ main: main?.font ?? null, fallback, profile }),
+    [main, fallback, profile],
+  );
 
   const textPanel = (
     <div className="text-panel" hidden={!showText}>
       {isSample && (
         <div className="sample-banner" role="note">
           <p>
-            <strong>Beispieltext.</strong> Füge einfach deinen eigenen Text ein – auch komplette ChatGPT-Antworten mit Formeln. Er ersetzt das Beispiel vollständig.
+            <strong>Beispieltext.</strong> Füge einfach deinen eigenen Text ein
+            – auch komplette ChatGPT-Antworten mit Formeln. Er ersetzt das
+            Beispiel vollständig.
           </p>
           <div className="sample-actions">
             {!isHosted && (
-              <button type="button" className="btn btn-primary btn-small" onClick={pasteFromClipboard}>
+              <button
+                type="button"
+                className="btn btn-primary btn-small"
+                onClick={pasteFromClipboard}
+              >
                 Aus Zwischenablage einfügen
               </button>
             )}
-            <button type="button" className="btn btn-ghost btn-small" onClick={() => replaceAll('')}>
+            <button
+              type="button"
+              className="btn btn-ghost btn-small"
+              onClick={() => replaceAll("")}
+            >
               Leeren
             </button>
           </div>
         </div>
       )}
-      <MathToolbar textRef={textRef} onEditFormula={openFormulaEditor} onSystem={() => setModal({ kind: 'system' })} />
+      <MathToolbar
+        textRef={textRef}
+        onEditFormula={openFormulaEditor}
+        onSystem={() => setModal({ kind: "system" })}
+      />
       <label htmlFor="text" className="visually-hidden">
         Dein Text
       </label>
       <textarea
         id="text"
         ref={textRef}
-        className={`text-input${isSample ? ' is-sample' : ''}`}
+        className={`text-input${isSample ? " is-sample" : ""}`}
         value={text}
         spellCheck
         lang="de"
-        placeholder={'Text hier einfügen …\n\n# Überschrift\nAbsatz mit Formel \\(x^2\\) …\n1. Aufgabe'}
+        placeholder={
+          "Text hier einfügen …\n\n# Überschrift\nAbsatz mit Formel \\(x^2\\) …\n1. Aufgabe"
+        }
         onChange={(e) => {
           setText(e.target.value);
           setIsSample(false);
@@ -545,28 +828,54 @@ export function Editor({ doc }: { doc: DocRecord }) {
           }
         }}
       />
-      {settings.mathAuto && <DetectedList detected={detected} ignored={settings.mathIgnore} onToggle={toggleDetected} />}
+      {settings.mathAuto && (
+        <DetectedList
+          detected={detected}
+          ignored={settings.mathIgnore}
+          onToggle={toggleDetected}
+        />
+      )}
       <div className="text-footer">
         <span>
-          {words} {words === 1 ? 'Wort' : 'Wörter'} · {pageCount} {pageCount === 1 ? 'Seite' : 'Seiten'}
+          {words} {words === 1 ? "Wort" : "Wörter"} · {pageCount}{" "}
+          {pageCount === 1 ? "Seite" : "Seiten"}
         </span>
-        <span className="hint"># Überschrift · **fett** · 1. Aufgabe · \(x^2\)</span>
+        <span className="hint">
+          # Überschrift · **fett** · 1. Aufgabe · \(x^2\)
+        </span>
       </div>
     </div>
   );
 
   const localSave =
-    saved === 'error'
-      ? ({ label: 'Speichern fehlgeschlagen', tone: 'error' } as const)
-      : saved === 'memory'
-        ? ({ label: 'Nur in dieser Sitzung gespeichert', tone: 'warn' } as const)
+    saved === "error"
+      ? ({ label: "Speichern fehlgeschlagen", tone: "error" } as const)
+      : saved === "memory"
+        ? ({
+            label: "Nur in dieser Sitzung gespeichert",
+            tone: "warn",
+          } as const)
         : null;
   return (
-    <div className={`app mode-${mode}${focusMode ? ' focus-mode' : ''}${!leftOpen && mode !== 'narrow' ? ' text-hidden' : ''}`}>
+    <div
+      className={`app mode-${mode}${focusMode ? " focus-mode" : ""}${!leftOpen && mode !== "narrow" ? " text-hidden" : ""}`}
+    >
       <header className="topbar">
-        <button type="button" className="btn btn-ghost back-btn" onClick={() => navigate(routes.dashboard())} aria-label="Zur Bibliothek">
+        <button
+          type="button"
+          className="btn btn-ghost back-btn"
+          onClick={() => navigate(routes.dashboard())}
+          aria-label="Zur Bibliothek"
+        >
           <svg width="20" height="20" viewBox="0 0 24 24" aria-hidden>
-            <path d="M15 5l-7 7 7 7" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" />
+            <path
+              d="M15 5l-7 7 7 7"
+              fill="none"
+              stroke="currentColor"
+              strokeWidth="2.2"
+              strokeLinecap="round"
+              strokeLinejoin="round"
+            />
           </svg>
           <BrandMark size={22} />
         </button>
@@ -586,110 +895,213 @@ export function Editor({ doc }: { doc: DocRecord }) {
               setEditingTitle(false);
             }}
             onKeyDown={(e) => {
-              if (e.key === 'Enter') e.currentTarget.blur();
-              if (e.key === 'Escape') setEditingTitle(false);
+              if (e.key === "Enter") e.currentTarget.blur();
+              if (e.key === "Escape") setEditingTitle(false);
             }}
           />
         ) : (
-          <button type="button" className="doc-title" onClick={() => setEditingTitle(true)} title="Titel ändern">
+          <button
+            type="button"
+            className="doc-title"
+            onClick={() => setEditingTitle(true)}
+            title="Titel ändern"
+          >
             {title}
           </button>
         )}
-        {mode === 'narrow' && (
-          <div className="segmented view-switch" role="tablist" aria-label="Ansicht">
-            <button type="button" role="tab" aria-selected={view === 'text'} className={view === 'text' ? 'active' : ''} onClick={() => setView('text')}>
+        {mode === "narrow" && (
+          <div
+            className="segmented view-switch"
+            role="tablist"
+            aria-label="Ansicht"
+          >
+            <button
+              type="button"
+              role="tab"
+              aria-selected={view === "text"}
+              className={view === "text" ? "active" : ""}
+              onClick={() => setView("text")}
+            >
               Text
             </button>
-            <button type="button" role="tab" aria-selected={view === 'preview'} className={view === 'preview' ? 'active' : ''} onClick={() => setView('preview')}>
+            <button
+              type="button"
+              role="tab"
+              aria-selected={view === "preview"}
+              className={view === "preview" ? "active" : ""}
+              onClick={() => setView("preview")}
+            >
               Vorschau
             </button>
           </div>
         )}
         <div className="topbar-spacer" />
-        {auth.status === 'signed-in' && (
-          <button type="button" className="btn btn-ghost icon-only" onClick={() => setModal({ kind: 'versions' })} title="Versionsverlauf" aria-label="Versionsverlauf">
+        {auth.status === "signed-in" && (
+          <button
+            type="button"
+            className="btn btn-ghost icon-only"
+            onClick={() => setModal({ kind: "versions" })}
+            title="Versionsverlauf"
+            aria-label="Versionsverlauf"
+          >
             <svg width="19" height="19" viewBox="0 0 24 24" aria-hidden>
-              <path d="M3.5 12a8.5 8.5 0 1 0 2.6-6.1M3.5 4v4.5H8M12 7.5V12l3 2" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" />
+              <path
+                d="M3.5 12a8.5 8.5 0 1 0 2.6-6.1M3.5 4v4.5H8M12 7.5V12l3 2"
+                fill="none"
+                stroke="currentColor"
+                strokeWidth="2"
+                strokeLinecap="round"
+                strokeLinejoin="round"
+              />
             </svg>
           </button>
         )}
-        {mode !== 'narrow' && !focusMode && (
+        {mode !== "narrow" && !focusMode && (
           <>
             <button
               type="button"
-              className={`btn btn-ghost icon-only${panels.text ? '' : ' off'}`}
+              className={`btn btn-ghost icon-only${panels.text ? "" : " off"}`}
               onClick={() => setPanels({ text: !panels.text })}
               aria-pressed={panels.text}
-              aria-label={panels.text ? 'Textbereich ausblenden' : 'Textbereich einblenden'}
-              title={panels.text ? 'Textbereich ausblenden' : 'Textbereich einblenden'}
+              aria-label={
+                panels.text
+                  ? "Textbereich ausblenden"
+                  : "Textbereich einblenden"
+              }
+              title={
+                panels.text
+                  ? "Textbereich ausblenden"
+                  : "Textbereich einblenden"
+              }
             >
               <PanelIcon side="left" />
             </button>
-            {mode === 'wide' && (
+            {mode === "wide" && (
               <button
                 type="button"
-                className={`btn btn-ghost icon-only${panels.style ? '' : ' off'}`}
+                className={`btn btn-ghost icon-only${panels.style ? "" : " off"}`}
                 onClick={() => setPanels({ style: !panels.style })}
                 aria-pressed={panels.style}
-                aria-label={panels.style ? 'Schrift & Papier ausblenden' : 'Schrift & Papier einblenden'}
-                title={panels.style ? 'Schrift & Papier ausblenden' : 'Schrift & Papier einblenden'}
+                aria-label={
+                  panels.style
+                    ? "Schrift & Papier ausblenden"
+                    : "Schrift & Papier einblenden"
+                }
+                title={
+                  panels.style
+                    ? "Schrift & Papier ausblenden"
+                    : "Schrift & Papier einblenden"
+                }
               >
                 <PanelIcon side="right" />
               </button>
             )}
           </>
         )}
-        {mode !== 'narrow' && (
-          <button type="button" className={`btn btn-ghost btn-small focus-btn${focusMode ? ' active' : ''}`} onClick={() => setFocusMode((f) => !f)} aria-pressed={focusMode} title="Fokusmodus: nur Text und Blatt (Esc beendet)">
-            {focusMode ? 'Fokus beenden' : 'Fokus'}
+        {mode !== "narrow" && (
+          <button
+            type="button"
+            className={`btn btn-ghost btn-small focus-btn${focusMode ? " active" : ""}`}
+            onClick={() => setFocusMode((f) => !f)}
+            aria-pressed={focusMode}
+            title="Fokusmodus: nur Text und Blatt (Esc beendet)"
+          >
+            {focusMode ? "Fokus beenden" : "Fokus"}
           </button>
         )}
-        <SyncBadge compact={mode === 'narrow'} local={localSave} saveState={saved} />
+        <SyncBadge
+          compact={mode === "narrow"}
+          local={localSave}
+          saveState={saved}
+        />
         <button
           type="button"
-          className={`btn btn-secondary font-btn${fontVisible ? ' active' : ''}`}
+          className={`btn btn-secondary font-btn${fontVisible ? " active" : ""}`}
           onClick={() => (fontVisible ? setFontOpen(false) : openFonts())}
           aria-pressed={fontVisible}
-          aria-label={`Schrift wählen – aktuell ${fonts.find((f) => f.id === settings.fontId)?.name ?? ''}`}
+          aria-label={`Schrift wählen – aktuell ${fonts.find((f) => f.id === settings.fontId)?.name ?? ""}`}
           title="Schrift wählen"
         >
           <span className="font-btn-icon" aria-hidden>
             Ab
           </span>
-          <span className="font-btn-name">{fonts.find((f) => f.id === settings.fontId)?.name ?? 'Schrift'}</span>
+          <span className="font-btn-name">
+            {fonts.find((f) => f.id === settings.fontId)?.name ?? "Schrift"}
+          </span>
         </button>
-        {mode === 'narrow' && (
+        {mode === "narrow" && (
           <button
             type="button"
-            className={`btn btn-secondary${drawerVisible ? ' active' : ''}`}
+            className={`btn btn-secondary${drawerVisible ? " active" : ""}`}
             onClick={() => {
-              setView('preview');
-              setDrawerOpen((o) => (view === 'preview' ? !o : true));
+              setView("preview");
+              setDrawerOpen((o) => (view === "preview" ? !o : true));
             }}
             aria-expanded={drawerVisible}
           >
             Aa <span className="label-long">Stil</span>
           </button>
         )}
-        {showPreview && mode !== 'narrow' && (
-          <button type="button" className="btn btn-ghost zoom-btn" onClick={() => setZoom((z) => (z === 'width' ? 'page' : 'width'))}>
-            {zoom === 'width' ? 'Ganze Seite' : 'Seitenbreite'}
+        {showPreview && mode !== "narrow" && (
+          <button
+            type="button"
+            className="btn btn-ghost zoom-btn"
+            onClick={() => setZoom((z) => (z === "width" ? "page" : "width"))}
+          >
+            {zoom === "width" ? "Ganze Seite" : "Seitenbreite"}
           </button>
         )}
-        <button type="button" className="btn btn-secondary btn-goodnotes" onClick={() => setModal({ kind: 'goodnotes' })} disabled={!layout} title="In Goodnotes öffnen" aria-label="In Goodnotes öffnen">
+        <button
+          type="button"
+          className="btn btn-secondary btn-goodnotes"
+          onClick={() => setModal({ kind: "goodnotes" })}
+          disabled={!layout}
+          title="In Goodnotes öffnen"
+          aria-label="In Goodnotes öffnen"
+        >
           <svg width="18" height="18" viewBox="0 0 24 24" aria-hidden>
-            <path d="M12 15V3m0 0L7.5 7.5M12 3l4.5 4.5M5 12v7a2 2 0 002 2h10a2 2 0 002-2v-7" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" />
+            <path
+              d="M12 15V3m0 0L7.5 7.5M12 3l4.5 4.5M5 12v7a2 2 0 002 2h10a2 2 0 002-2v-7"
+              fill="none"
+              stroke="currentColor"
+              strokeWidth="2"
+              strokeLinecap="round"
+              strokeLinejoin="round"
+            />
           </svg>
           <span className="label-long">Goodnotes</span>
         </button>
-        <button type="button" className="btn btn-secondary" onClick={() => setModal({ kind: 'export' })} disabled={!layout}>
+        <button
+          type="button"
+          className="btn btn-secondary"
+          onClick={() => setModal({ kind: "export" })}
+          disabled={!layout}
+        >
           Export<span className="label-long"> …</span>
         </button>
-        <button type="button" className="btn btn-primary btn-pdf" onClick={quickPdf} disabled={!layout || quickBusy}>
+        <button
+          type="button"
+          className="btn btn-primary btn-pdf"
+          onClick={quickPdf}
+          disabled={!layout || quickBusy}
+        >
           <svg width="18" height="18" viewBox="0 0 24 24" aria-hidden>
-            <path d="M12 3v12m0 0l-5-5m5 5l5-5M4 19h16" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" />
+            <path
+              d="M12 3v12m0 0l-5-5m5 5l5-5M4 19h16"
+              fill="none"
+              stroke="currentColor"
+              strokeWidth="2.2"
+              strokeLinecap="round"
+              strokeLinejoin="round"
+            />
           </svg>
-          {quickBusy ? 'Wird erstellt …' : <>PDF<span className="label-long"> herunterladen</span></>}
+          {quickBusy ? (
+            "Wird erstellt …"
+          ) : (
+            <>
+              PDF<span className="label-long"> herunterladen</span>
+            </>
+          )}
         </button>
         <AccountButton guestCta="icon" />
       </header>
@@ -697,21 +1109,39 @@ export function Editor({ doc }: { doc: DocRecord }) {
       <main className="workspace">
         {leftOpen && (
           <aside className="side">
-            {mode === 'medium' && !focusMode && (
-              <div className="segmented side-tabs" role="tablist" aria-label="Bereich">
-                <button type="button" role="tab" aria-selected={sideTab === 'text'} className={sideTab === 'text' ? 'active' : ''} onClick={() => setSideTab('text')}>
+            {mode === "medium" && !focusMode && (
+              <div
+                className="segmented side-tabs"
+                role="tablist"
+                aria-label="Bereich"
+              >
+                <button
+                  type="button"
+                  role="tab"
+                  aria-selected={sideTab === "text"}
+                  className={sideTab === "text" ? "active" : ""}
+                  onClick={() => setSideTab("text")}
+                >
                   Text
                 </button>
-                <button type="button" role="tab" aria-selected={sideTab === 'style'} className={sideTab === 'style' ? 'active' : ''} onClick={() => setSideTab('style')}>
+                <button
+                  type="button"
+                  role="tab"
+                  aria-selected={sideTab === "style"}
+                  className={sideTab === "style" ? "active" : ""}
+                  onClick={() => setSideTab("style")}
+                >
                   Schrift &amp; Papier
                 </button>
               </div>
             )}
             {textPanel}
-            {mode === 'medium' && showSideSettings && !focusMode && <div className="side-scroll">{settingsPanel}</div>}
+            {mode === "medium" && showSideSettings && !focusMode && (
+              <div className="side-scroll">{settingsPanel}</div>
+            )}
           </aside>
         )}
-        {mode === 'narrow' && textPanel}
+        {mode === "narrow" && textPanel}
 
         <section className="stage" hidden={!showPreview} aria-label="Vorschau">
           <Preview
@@ -720,8 +1150,14 @@ export function Editor({ doc }: { doc: DocRecord }) {
             onPageChange={onPageChange}
             visible={showPreview}
             restoreKey={`${mode}|${view}`}
-            zoom={mode === 'narrow' ? 'width' : zoom}
-            bottomInset={drawerVisible ? Math.round(window.innerHeight * 0.48) : fontVisible && fontLayout === 'sheet' ? fontInset : 0}
+            zoom={mode === "narrow" ? "width" : zoom}
+            bottomInset={
+              drawerVisible
+                ? Math.round(window.innerHeight * 0.48)
+                : fontVisible && fontLayout === "sheet"
+                  ? fontInset
+                  : 0
+            }
             busy={busy}
             selecting={!!selecting}
             selection={selection}
@@ -729,10 +1165,18 @@ export function Editor({ doc }: { doc: DocRecord }) {
             onSelectDone={finishSelect}
           />
           {drawerVisible && (
-            <div className="drawer" role="dialog" aria-label="Schrift und Papier">
+            <div
+              className="drawer"
+              role="dialog"
+              aria-label="Schrift und Papier"
+            >
               <div className="drawer-head">
                 <strong>Schrift &amp; Papier</strong>
-                <button type="button" className="btn btn-ghost" onClick={() => setDrawerOpen(false)}>
+                <button
+                  type="button"
+                  className="btn btn-ghost"
+                  onClick={() => setDrawerOpen(false)}
+                >
                   Fertig
                 </button>
               </div>
@@ -741,7 +1185,9 @@ export function Editor({ doc }: { doc: DocRecord }) {
           )}
         </section>
 
-        {rightOpen && <aside className="side side-right">{settingsPanel}</aside>}
+        {rightOpen && (
+          <aside className="side side-right">{settingsPanel}</aside>
+        )}
         {fontVisible && (
           <FontBrowser
             layout={fontLayout}
@@ -751,78 +1197,97 @@ export function Editor({ doc }: { doc: DocRecord }) {
             onSelect={(id) => patchSettings(fontSelectPatch(settings, id))}
             onClose={closeFonts}
             onFontsChanged={refreshFonts}
-            onCreateHandwriting={(editId) => setModal({ kind: 'creator', editId })}
-            onScanTemplate={() => setModal({ kind: 'template' })}
+            onCreateHandwriting={(editId) =>
+              setModal({ kind: "creator", editId })
+            }
+            onScanTemplate={() => setModal({ kind: "template" })}
             onInset={setFontInset}
           />
         )}
       </main>
 
-      {modal?.kind === 'export' && (
-        <ExportDialog
-          getLayout={getLayout}
-          currentPage={currentPage}
-          pageCount={pageCount}
-          baseName={baseName}
-          selection={selection}
-          settings={settings}
-          onSettings={patchSettings}
-          onStartSelect={() => startSelect('export')}
-          onClose={() => setModal(null)}
-        />
-      )}
-      {modal?.kind === 'goodnotes' && (
-        <GoodnotesSheet
-          getLayout={getLayout}
-          currentPage={currentPage}
-          pageCount={pageCount}
-          baseName={baseName}
-          selection={selection}
-          onStartSelect={() => startSelect('goodnotes')}
-          onClose={() => setModal(null)}
-        />
-      )}
-      {modal?.kind === 'formula' && (
-        <FormulaDialog
-          initial={modal.tex}
-          display={modal.display}
-          replacing={!!modal.range}
-          settings={settings}
-          fonts={previewFonts}
-          onClose={() => setModal(null)}
-          onInsert={(tex, display) => insertFormula(tex, display, modal.range)}
-        />
-      )}
-      {modal?.kind === 'system' && (
-        <SystemDialog settings={settings} fonts={previewFonts} onClose={() => setModal(null)} onInsert={(tex) => insertFormula(tex, true, null)} />
-      )}
-      {modal?.kind === 'template' && (
-        <TemplateWizard
-          settings={settings}
-          fallback={fallback}
-          onClose={() => setModal(null)}
-          onSaved={async (id, persisted) => {
-            setModal(null);
-            await refreshFonts(id);
-            setNotice(persisted ? 'Deine eingescannte Handschrift ist gespeichert und ausgewählt.' : 'Deine Handschrift gilt nur bis zum Neuladen (dauerhaftes Speichern ist hier nicht möglich).');
-          }}
-        />
-      )}
-      {modal?.kind === 'creator' && (
-        <HandwritingCreator
-          editId={modal.editId}
-          settings={settings}
-          fallback={fallback}
-          onClose={() => setModal(null)}
-          onSaved={async (id, persisted) => {
-            setModal(null);
-            await refreshFonts(id);
-            setNotice(persisted ? 'Deine Handschrift ist gespeichert und ausgewählt.' : 'Deine Handschrift gilt nur bis zum Neuladen (diese Ansicht erlaubt kein dauerhaftes Speichern).');
-          }}
-        />
-      )}
+      <Suspense fallback={null}>
+        {modal?.kind === "export" && (
+          <ExportDialog
+            getLayout={getLayout}
+            currentPage={currentPage}
+            pageCount={pageCount}
+            baseName={baseName}
+            selection={selection}
+            settings={settings}
+            onSettings={patchSettings}
+            onStartSelect={() => startSelect("export")}
+            onClose={() => setModal(null)}
+          />
+        )}
+        {modal?.kind === "goodnotes" && (
+          <GoodnotesSheet
+            getLayout={getLayout}
+            currentPage={currentPage}
+            pageCount={pageCount}
+            baseName={baseName}
+            selection={selection}
+            onStartSelect={() => startSelect("goodnotes")}
+            onClose={() => setModal(null)}
+          />
+        )}
+        {modal?.kind === "formula" && (
+          <FormulaDialog
+            initial={modal.tex}
+            display={modal.display}
+            replacing={!!modal.range}
+            settings={settings}
+            fonts={previewFonts}
+            onClose={() => setModal(null)}
+            onInsert={(tex, display) =>
+              insertFormula(tex, display, modal.range)
+            }
+          />
+        )}
+        {modal?.kind === "system" && (
+          <SystemDialog
+            settings={settings}
+            fonts={previewFonts}
+            onClose={() => setModal(null)}
+            onInsert={(tex) => insertFormula(tex, true, null)}
+          />
+        )}
+        {modal?.kind === "template" && (
+          <TemplateWizard
+            settings={settings}
+            fallback={fallback}
+            onClose={() => setModal(null)}
+            onSaved={async (id, persisted) => {
+              setModal(null);
+              await refreshFonts(id);
+              setNotice(
+                persisted
+                  ? "Deine eingescannte Handschrift ist gespeichert und ausgewählt."
+                  : "Deine Handschrift gilt nur bis zum Neuladen (dauerhaftes Speichern ist hier nicht möglich).",
+              );
+            }}
+          />
+        )}
+        {modal?.kind === "creator" && (
+          <HandwritingCreator
+            editId={modal.editId}
+            settings={settings}
+            fallback={fallback}
+            onClose={() => setModal(null)}
+            onSaved={async (id, persisted) => {
+              setModal(null);
+              await refreshFonts(id);
+              setNotice(
+                persisted
+                  ? "Deine Handschrift ist gespeichert und ausgewählt."
+                  : "Deine Handschrift gilt nur bis zum Neuladen (diese Ansicht erlaubt kein dauerhaftes Speichern).",
+              );
+            }}
+          />
+        )}
+      </Suspense>
 
-      {modal?.kind === 'versions' && (
+      {modal?.kind === "versions" && (
         <VersionsDialog
           docId={doc.id}
           onClose={() => setModal(null)}
@@ -834,16 +1299,27 @@ export function Editor({ doc }: { doc: DocRecord }) {
               setTitle(v.title);
               setTitleLocked(true);
             }
-            setNotice('Ältere Fassung wiederhergestellt. Der vorherige Stand bleibt im Verlauf erhalten.');
+            setNotice(
+              "Ältere Fassung wiederhergestellt. Der vorherige Stand bleibt im Verlauf erhalten.",
+            );
           }}
         />
       )}
 
       {(fontError || layout?.mathErrors.length) && !notice ? (
-        <div className={`toast${fontError ? ' toast-error' : ''}`} role={fontError ? 'alert' : 'status'}>
-          <span>{fontError || `Formel nicht lesbar: ${layout!.mathErrors[0]}`}</span>
+        <div
+          className={`toast${fontError ? " toast-error" : ""}`}
+          role={fontError ? "alert" : "status"}
+        >
+          <span>
+            {fontError || `Formel nicht lesbar: ${layout!.mathErrors[0]}`}
+          </span>
           {fontError && (
-            <button type="button" className="btn btn-ghost btn-small" onClick={() => setFontError(null)}>
+            <button
+              type="button"
+              className="btn btn-ghost btn-small"
+              onClick={() => setFontError(null)}
+            >
               OK
             </button>
           )}
@@ -852,7 +1328,12 @@ export function Editor({ doc }: { doc: DocRecord }) {
       {notice && (
         <div className="toast" role="status">
           <span>{notice}</span>
-          <button type="button" className="btn btn-ghost btn-small" aria-label="Schließen" onClick={() => setNotice(null)}>
+          <button
+            type="button"
+            className="btn btn-ghost btn-small"
+            aria-label="Schließen"
+            onClick={() => setNotice(null)}
+          >
             ×
           </button>
         </div>
