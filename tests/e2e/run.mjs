@@ -317,6 +317,63 @@ async function suite(label, browserType, ctxOpts) {
   await check('keine unbehandelten Fehler auf der Seite', async () => {
     assert(errors.length === 0, errors.join(' | '));
   });
+
+  await check('Datensicherheit: Dokument aus älterer Datenbankversion bleibt erhalten', async () => {
+    const old = await browser.newContext(ctxOpts);
+    const p = await old.newPage();
+    try {
+      // Gleiche Herkunft, aber ohne App-Code: alte Datenbank (Version 2, ohne Ordner/Meta) mit V1-Einstellungen anlegen
+      await p.goto(BASE + 'manifest.webmanifest');
+      await p.evaluate(
+        () =>
+          new Promise((resolve, reject) => {
+            localStorage.setItem('scriptavelle.intro.seen', '1');
+            localStorage.setItem('scriptavelle.migrated.v1', '1');
+            const req = indexedDB.open('schreibblatt', 2);
+            req.onupgradeneeded = () => {
+              const db = req.result;
+              db.createObjectStore('fonts', { keyPath: 'id' });
+              db.createObjectStore('hands', { keyPath: 'id' });
+              db.createObjectStore('docs', { keyPath: 'id' });
+            };
+            req.onsuccess = () => {
+              const t = req.result.transaction('docs', 'readwrite');
+              t.objectStore('docs').put({
+                id: 'alt-1',
+                title: 'Altes Referat',
+                text: 'Mein altes Referat über Vulkane\nÄußerst wichtig: 3 ≤ 4',
+                settings: { fontId: 'caveat', handPreset: 'schnell', naturalness: 140, seed: 42 },
+                createdAt: 1700000000000,
+                updatedAt: 1700000000000,
+              });
+              t.oncomplete = () => resolve();
+              t.onerror = () => reject(t.error);
+            };
+            req.onerror = () => reject(req.error);
+          }),
+      );
+      await p.goto(BASE + '#/bibliothek');
+      await p.getByText('Altes Referat').first().waitFor({ timeout: 8000 });
+      await p.getByText('Altes Referat').first().click();
+      await p.waitForURL(/#\/doc\/alt-1/, { timeout: 8000 });
+      const text = await p.locator('textarea').first().inputValue();
+      assert(text.startsWith('Mein altes Referat über Vulkane') && text.includes('Äußerst'), 'Text verändert: ' + text.slice(0, 60));
+      const stored = await p.evaluate(
+        () =>
+          new Promise((resolve) => {
+            const req = indexedDB.open('schreibblatt');
+            req.onsuccess = () => {
+              const g = req.result.transaction('docs').objectStore('docs').get('alt-1');
+              g.onsuccess = () => resolve({ v: req.result.version, s: g.result?.settings });
+            };
+          }),
+      );
+      assert(stored.v >= 3, 'Datenbank nicht aktualisiert: v' + stored.v);
+      assert(stored.s && stored.s.naturalness <= 100 && stored.s.handPreset === 'eigen' && stored.s.seed === 42, 'Einstellungen nicht sauber übernommen: ' + JSON.stringify(stored.s).slice(0, 120));
+    } finally {
+      await old.close();
+    }
+  });
   await browser.close();
 }
 

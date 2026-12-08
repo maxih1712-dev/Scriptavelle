@@ -32,7 +32,7 @@ export class PgSupabase {
     try {
       await c.query('begin');
       await c.query('set local role authenticated');
-      await c.query(`select set_config('request.jwt.claims', $1, true)`, [JSON.stringify({ sub: this.uid, role: 'authenticated' })]);
+      await c.query(`select set_config('request.jwt.claims', $1, true)`, [JSON.stringify({ sub: this.uid, role: 'authenticated', session_id: this.uid, aal: 'aal1' })]);
       const r = await c.query(sql, params);
       await c.query('commit');
       return r;

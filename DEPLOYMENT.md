@@ -15,15 +15,16 @@ Die Seite läuft bereits auf Netlify (Auto-Deploy bei jedem Push auf `main`) –
 
 1. **Supabase-Projekt anlegen** (supabase.com → *New project*, Tarif *Free*). Region **Frankfurt (eu-central-1)**. Das Datenbank-Passwort im Passwortmanager speichern.
    - Hinweis: Kostenlose Projekte werden nach einer längeren Zeit ohne Aktivität pausiert und müssen dann im Dashboard wieder gestartet werden. Automatische tägliche Backups gibt es erst in bezahlten Tarifen – deshalb die Zeile „Backups“ in Abschnitt 5 beachten.
-2. **Schema einspielen**: Dashboard → *SQL Editor* → *New query*. Nacheinander den **vollständigen** Inhalt dieser zwei Dateien einfügen und jeweils *Run* drücken – genau in dieser Reihenfolge:
+2. **Schema einspielen**: Dashboard → *SQL Editor* → *New query*. Nacheinander den **vollständigen** Inhalt dieser drei Dateien einfügen und jeweils *Run* drücken – genau in dieser Reihenfolge:
    1. `supabase/migrations/20261206000001_init.sql`
    2. `supabase/migrations/20261207000002_platform.sql` (Unterordner, Ordnerfarben, Anheften, Profilbilder inkl. privatem Speicher-Bucket `avatars`)
+   3. `supabase/migrations/20261208000003_accounts.sql` (Konten mit Benutzername ohne E-Mail-Pflicht, Wiederherstellungscode, Sitzungen, Rollen Owner/Admin/Support/User, Sperren, Audit-Protokoll, Support-Freigaben, Admin-Funktionen)
 
    Danach unter *Table Editor* prüfen, dass u. a. `documents`, `folders`, `profiles` existieren, und unter *Storage*, dass der Bucket `avatars` (privat) existiert.
 3. **Authentication → URL Configuration**:
    - *Site URL*: `https://scriptavelle.netlify.app/` (bzw. die eigene Domain)
    - *Redirect URLs*: `https://scriptavelle.netlify.app/**` und für die Entwicklung `http://localhost:5173/**`
-4. **Authentication → Sign In / Providers → Email**: *Confirm email* **an**, minimale Passwortlänge **8**.
+4. **Authentication → Sign In / Providers**: bei *Email* „Confirm email“ **an**, minimale Passwortlänge **8**; außerdem **„Allow anonymous sign-ins“ an** – das ist die technische Grundlage für Konten mit Benutzername ohne E-Mail (Details: `docs/ACCOUNTS.md`). *Multi-Factor → TOTP* muss aktiv sein (Standard).
 5. **E-Mail-Versand (SMTP)**: Der eingebaute Versand von Supabase ist nur zum Ausprobieren gedacht (sehr wenige Mails pro Stunde und – nach aktuellem Stand – nur an Adressen des eigenen Supabase-Teams). Damit sich echte Nutzer registrieren können, unter *Authentication → Emails → SMTP Settings* einen eigenen SMTP-Zugang eintragen. Anbieter mit kostenlosem Kontingent sind z. B. Brevo oder Resend (Absenderdomain bzw. -adresse muss dort bestätigt werden). Ohne eigenen SMTP funktionieren Registrierung und „Passwort vergessen“ für fremde Adressen nicht.
 6. **E-Mail-Vorlagen** (*Authentication → Emails → Templates*): Betreff und Text auf Deutsch anpassen; `{{ .ConfirmationURL }}` muss erhalten bleiben.
 7. **Schlüssel holen**: *Project Settings → API* (bzw. *Data API*/*API Keys*): die **Project URL** und den **anon/publishable** Schlüssel kopieren. **Nicht** den `service_role`/`secret`-Schlüssel!
@@ -36,10 +37,11 @@ Die Seite läuft bereits auf Netlify (Auto-Deploy bei jedem Push auf `main`) –
    | `VITE_SITE_URL` | `https://scriptavelle.netlify.app/` |
    | `VITE_CONTACT_EMAIL` | öffentliche Kontaktadresse für Impressum/Datenschutz (optional, sonst bleibt der Platzhalter sichtbar) |
    | `VITE_ENABLE_OAUTH_GOOGLE` / `VITE_ENABLE_OAUTH_APPLE` | nur `true`, wenn Schritt 11 erledigt ist |
+   | `VITE_TURNSTILE_SITE_KEY` | optional, empfohlen: Cloudflare-Turnstile *Site Key* (Bot-Schutz). Den *Secret Key* nur in Supabase → Authentication → Attack Protection eintragen |
 
    Danach *Deploys → Trigger deploy → Deploy site*. Die Variablen werden beim Bauen eingesetzt; ohne neuen Deploy ändert sich nichts.
 9. **Testen** auf der Live-Seite: registrieren → Bestätigungs-Mail → anmelden → Dokument anlegen → auf einem zweiten Gerät anmelden → Dokument erscheint. Außerdem „Passwort vergessen“ und *Konto → Konto löschen* mit einem Testkonto.
-10. **Ersten Admin festlegen** (optional, siehe Abschnitt 3, Punkt 5).
+10. **Ersten Owner festlegen** (Abschnitt 3, Punkt 5) und nächtliches Aufräumen per `pg_cron` einrichten (`docs/ACCOUNTS.md`, „Einrichtung“, Punkt 5).
 11. **Optional Google/Apple**: siehe Abschnitt 3, Punkt 4. Google braucht ein (kostenloses) Google-Cloud-Projekt mit OAuth-Zustimmungsbildschirm; „Mit Apple anmelden“ setzt eine **kostenpflichtige** Apple-Developer-Mitgliedschaft voraus – also nur, wenn diese ohnehin vorhanden ist.
 12. **Rechtstexte ausfüllen** (Abschnitt 6) – vor jeder öffentlichen Bewerbung.
 
@@ -107,10 +109,10 @@ npx supabase db reset        # spielt supabase/migrations/*.sql ein
    npx supabase link --project-ref <PROJEKT-ID>
    npx supabase db push
    ```
-   Alternativ beide Dateien in `supabase/migrations/` nacheinander im SQL-Editor des Dashboards ausführen (erst `…0001_init.sql`, dann `…0002_platform.sql`).
+   Alternativ alle drei Dateien in `supabase/migrations/` nacheinander im SQL-Editor des Dashboards ausführen (`…0001_init.sql`, `…0002_platform.sql`, `…0003_accounts.sql`).
 
    Das Schema legt an:
-   - die Tabellen `profiles`, `folders`, `documents`, `document_versions`, `user_settings`, `handwritings`, `feedback`, `error_reports`, `feature_flags`, `app_config`, `admins` und `rate_limits`;
+   - die Tabellen `profiles`, `folders`, `documents`, `document_versions`, `user_settings`, `handwritings`, `feedback`, `error_reports`, `feature_flags`, `app_config`, `rate_limits`, `accounts` (Benutzername, Rolle, Sperre) und `support_shares` sowie private Tabellen für Zugangsdaten, Grenzwerte und das Audit-Protokoll;
    - den privaten Speicher-Bucket `avatars` (Profilbilder, max. 1 MB, nur eigener Ordner lesbar);
    - RLS für alle Tabellen;
    - Kontingente (5000 Dokumente, 500 Ordner, 30 Handschriften pro Konto), Größenlimits und Ratenbegrenzungen;
@@ -126,12 +128,12 @@ npx supabase db reset        # spielt supabase/migrations/*.sql ein
 
 4. **Optional Google/Apple**: unter *Providers* aktivieren, dann `VITE_ENABLE_OAUTH_GOOGLE=true` bzw. `VITE_ENABLE_OAUTH_APPLE=true` setzen. Ohne diese Variablen erscheinen die Knöpfe nicht.
 
-5. **Ersten Admin festlegen** (SQL-Editor, nachdem sich das Konto registriert und bestätigt hat):
+5. **Ersten Owner festlegen** (SQL-Editor, nachdem sich das Konto mit E-Mail-Adresse registriert und bestätigt hat; Adresse einsetzen):
    ```sql
-   insert into public.admins (user_id)
-   select id from auth.users where email = 'admin@beispiel.de';
+   update public.accounts set role = 'owner'
+    where auth_user_id = (select id from auth.users where email = '<eigene-adresse>');
    ```
-   Die Tabelle `admins` ist aus der App heraus nicht beschreibbar. Admins sehen im Admin-Bereich Zählwerte, Fehlerberichte (anonymisiert), Rückmeldungen, Feature-Flags, Wartungsmodus und Ankündigungen. In der App sehen sie **keine privaten Dokumente**: Dafür gibt es keine Policy und keine Funktion. Wichtig für die Datenschutzerklärung: Wer Zugang zum Supabase-Dashboard hat, kann die Datenbank technisch trotzdem einsehen – die Inhalte sind nicht Ende-zu-Ende-verschlüsselt. Den Dashboard-Zugang daher klein halten und mit Zwei-Faktor-Anmeldung schützen.
+   Owner ist bewusst nur per SQL vergebbar. Danach in der App anmelden → *Mein Konto → Anmeldung und Sicherheit* → Zwei-Faktor-Bestätigung (TOTP) einrichten; erst dann öffnet sich `#/admin`. Weitere Rollen (Admin, Support) vergibt der Owner in der Verwaltung; jede Änderung landet im Audit-Protokoll. Die Verwaltung zeigt **keine privaten Dokumente** – Support sieht nur Dokumente, die ein Nutzer ausdrücklich, zeitlich begrenzt und widerrufbar freigibt (jedes Öffnen wird protokolliert). Wichtig für die Datenschutzerklärung: Wer Zugang zum Supabase-Dashboard hat, kann die Datenbank technisch trotzdem einsehen – die Inhalte sind nicht Ende-zu-Ende-verschlüsselt. Den Dashboard-Zugang daher klein halten und mit Zwei-Faktor-Anmeldung schützen. Ausführliche Bedienung: `docs/OWNER.md`.
 
 6. **Kontolöschung prüfen**: Die App entfernt zuerst das Profilbild aus dem Speicher, dann löscht `delete_my_account()` den Eintrag in `auth.users` (alle Daten hängen per `on delete cascade` daran). Das funktioniert in Supabase-Projekten mit Standardrechten. Ein Testkonto anlegen, in der App unter *Konto → Konto löschen* löschen und kontrollieren, dass es unter *Authentication → Users* verschwunden ist. Falls ein Projekt das verweigert, muss eine Edge Function mit `service_role` die Löschung übernehmen (`supabase.auth.admin.deleteUser`).
 

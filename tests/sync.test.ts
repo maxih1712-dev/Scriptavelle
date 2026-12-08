@@ -77,6 +77,8 @@ describe.skipIf(!enabled)('Cloud-Synchronisierung (zwei Geräte, echte Datenbank
   beforeAll(async () => {
     pool = await freshDatabase('scriptavelle_sync_test');
     await pool.query(`insert into auth.users (id, email) values ($1, 'a@example.test'), ($2, 'b@example.test')`, [UID, OTHER]);
+    // Seit Migration 3 gilt eine Anfrage nur mit bestehender Sitzung (Sitzungs-ID = Benutzer-ID im Test)
+    await pool.query(`insert into auth.sessions (id, user_id) values ($1, $1), ($2, $2)`, [UID, OTHER]);
     A = await device(pool, UID);
     B = await device(pool, UID);
   });

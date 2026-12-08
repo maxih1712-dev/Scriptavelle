@@ -36,6 +36,9 @@ Die E2E-Tests brauchen Playwright (`npm i -D playwright && npx playwright instal
 | --- | --- |
 | [DEPLOYMENT.md](DEPLOYMENT.md) | Supabase einrichten, Migrationen, Admin, Auth-Mails, Hosting, Sicherheit, Monitoring, benötigte Zugangsdaten |
 | [PROJECT_STATUS.md](PROJECT_STATUS.md) | Erledigt / offen, Entscheidungen, bekannte Probleme, Testergebnisse, nächste Schritte |
+| [docs/TESTBERICHT.md](docs/TESTBERICHT.md) | Testergebnisse 2.0, was simuliert ist, manuelle Prüfliste |
+| [docs/OWNER.md](docs/OWNER.md) | Owner-Anleitung: Zugang, Rollen, Verwaltung |
+| [docs/ACCOUNTS.md](docs/ACCOUNTS.md) | Kontosystem (Benutzername ohne E-Mail, Sicherheit, Einrichtung) |
 | `.env.example` | alle Umgebungsvariablen (nur öffentliche Werte) |
 | `supabase/migrations/` | Datenbankschema, RLS-Regeln, RPC-Funktionen |
 | `src/branding/` | Marke (Name, Slogans, Farben), Logo |
