@@ -225,8 +225,8 @@ export function ExportDialog({
         </div>
 
         <span className="slider-label">Papierformat</span>
-        <Segmented label="Format" value={settings.format} onChange={(format) => onSettings({ format })} options={FORMAT_OPTIONS} />
-        <div className="two-col">
+        <div>
+          <Segmented label="Format" value={settings.format} onChange={(format) => onSettings({ format })} options={FORMAT_OPTIONS} />
           <Segmented
             label="Ausrichtung"
             value={settings.orientation}

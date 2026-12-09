@@ -44,7 +44,7 @@ import { Preview, type Selection } from "../components/Preview";
 import { fontSelectPatch, SettingsPanel } from "../components/SettingsPanel";
 import type { GlyphFont } from "../engine/hb";
 import { layoutDocument } from "../engine/layout";
-import { normalizeText } from "../engine/parse";
+import { hasBold, normalizeText, stripBold } from "../engine/parse";
 import { convertClipboard } from "../engine/paste";
 import type { DocumentLayout, Settings } from "../engine/types";
 import { downloadFile } from "../export/deliver";
@@ -477,6 +477,22 @@ export function Editor({ doc }: { doc: DocRecord }) {
       }
     });
   };
+  // Fettdruck mit einem Klick entfernen (mit Rückgängig)
+  const [boldUndo, setBoldUndo] = useState<string | null>(null);
+  const textHasBold = useMemo(() => hasBold(text), [text]);
+  const removeBold = () => {
+    const before = text;
+    const after = stripBold(before);
+    if (after === before) return;
+    setText(after);
+    setIsSample(false);
+    setBoldUndo(before);
+  };
+  useEffect(() => {
+    if (boldUndo === null) return;
+    const t = window.setTimeout(() => setBoldUndo(null), 12000);
+    return () => window.clearTimeout(t);
+  }, [boldUndo]);
   const onPaste = (e: React.ClipboardEvent<HTMLTextAreaElement>) => {
     const plain = e.clipboardData.getData("text/plain");
     const html = e.clipboardData.getData("text/html");
@@ -819,6 +835,7 @@ export function Editor({ doc }: { doc: DocRecord }) {
         onChange={(e) => {
           setText(e.target.value);
           setIsSample(false);
+          setBoldUndo(null);
         }}
         onPaste={onPaste}
         onFocus={(e) => {
@@ -840,6 +857,28 @@ export function Editor({ doc }: { doc: DocRecord }) {
           {words} {words === 1 ? "Wort" : "Wörter"} · {pageCount}{" "}
           {pageCount === 1 ? "Seite" : "Seiten"}
         </span>
+        {boldUndo !== null ? (
+          <button
+            type="button"
+            className="btn btn-ghost btn-small"
+            onClick={() => {
+              setText(boldUndo);
+              setBoldUndo(null);
+            }}
+          >
+            Fettdruck wiederherstellen
+          </button>
+        ) : textHasBold ? (
+          <button
+            type="button"
+            className="btn btn-ghost btn-small"
+            onClick={removeBold}
+            title="Entfernt **…**, __…__ und <b> im ganzen Text. Überschriften und Tabellenköpfe bleiben hervorgehoben."
+            data-action="remove-bold"
+          >
+            Fettdruck entfernen
+          </button>
+        ) : null}
         <span className="hint">
           # Überschrift · **fett** · 1. Aufgabe · \(x^2\)
         </span>

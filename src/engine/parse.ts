@@ -646,3 +646,96 @@ function splitCells(line: string): string[] {
 export function inlineText(inl: Inline[]): string {
   return inl.map((x) => (x.t === 'word' ? x.text : x.src)).join(' ');
 }
+
+/**
+ * Entfernt alle Fett-Auszeichnungen (**…**, __…__, <b>, <strong>) aus dem Text.
+ * Es werden genau die Marker entfernt, die {@link styleRuns} als fett liest;
+ * Codeblöcke, Inline-Code, Formeln, maskierte Sternchen (\*) und Rechenzeichen
+ * (3 * 4, x**2 ohne Gegenstück) bleiben unverändert. Kursiv bleibt kursiv.
+ */
+export function stripBold(raw: string): string {
+  const lines = raw.split('\n');
+  const out: string[] = [];
+  let chunk: string[] = [];
+  let fence: string | null = null;
+  const flushChunk = () => {
+    if (chunk.length) out.push(stripBoldText(chunk.join('\n')));
+    chunk = [];
+  };
+  for (const line of lines) {
+    const f = /^\s*(```+|~~~+)/.exec(line);
+    if (fence) {
+      out.push(line);
+      if (f && f[1][0] === fence[0] && f[1].length >= fence.length) fence = null;
+    } else if (f) {
+      flushChunk();
+      fence = f[1];
+      out.push(line);
+    } else chunk.push(line);
+  }
+  flushChunk();
+  return out.join('\n');
+}
+
+function stripBoldText(s: string): string {
+  const re = /\$\$([\s\S]+?)\$\$|\\\(([\s\S]+?)\\\)|\\\[([\s\S]+?)\\\]|(?<![\\\w$])\$(?=\S)((?:\\\$|[^$])+?)(?<=\S)\$(?![\d$])|`([^`]+)`/g;
+  let res = '';
+  let pos = 0;
+  let m: RegExpExecArray | null;
+  while ((m = re.exec(s))) {
+    res += stripBoldPlain(s.slice(pos, m.index)) + m[0];
+    pos = m.index + m[0].length;
+  }
+  return res + stripBoldPlain(s.slice(pos));
+}
+
+function stripBoldPlain(text: string): string {
+  let out = '';
+  let mdBold = false;
+  const closes = (mk: string, from: number) => {
+    for (let k = text.indexOf(mk, from); k > 0; k = text.indexOf(mk, k + 1)) {
+      if (/\s/.test(text[k - 1]) || text[k - 1] === '\\') continue;
+      return true;
+    }
+    return false;
+  };
+  for (let i = 0; i < text.length; ) {
+    const c = text[i];
+    if (c === '\\' && ESCAPABLE.has(text[i + 1])) {
+      out += c + text[i + 1];
+      i += 2;
+      continue;
+    }
+    if ((c === '*' || c === '_') && text[i + 1] === c) {
+      const mk = c + c;
+      const prev = text[i - 1] ?? ' ';
+      const next = text[i + 2] ?? ' ';
+      if (mdBold && /\S/.test(prev)) {
+        mdBold = false;
+        i += 2;
+        continue;
+      }
+      if (!mdBold && /\S/.test(next) && !(c === '_' && /\w/.test(prev)) && closes(mk, i + 3)) {
+        mdBold = true;
+        i += 2;
+        continue;
+      }
+      out += mk;
+      i += 2;
+      continue;
+    }
+    const tag = /^<\/?(b|strong)>/i.exec(text.slice(i, i + 9));
+    if (tag) {
+      i += tag[0].length;
+      continue;
+    }
+    out += c;
+    i++;
+  }
+  return out;
+}
+
+/** Enthält der Text Fett-Auszeichnungen, die {@link stripBold} entfernen würde? */
+export function hasBold(raw: string): boolean {
+  return stripBold(raw) !== raw;
+}
