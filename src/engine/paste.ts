@@ -156,6 +156,16 @@ function isMathElement(el: Element): boolean {
   return false;
 }
 
+/** Markdown-Steuerzeichen in echtem Text maskieren. */
+export function escapeMarkdown(s: string): string {
+  // Nur dort maskieren, wo das Zeichen sonst als Auszeichnung gelten könnte:
+  // „3 * 4“ und „snake_case“ bleiben unverändert lesbar.
+  return s
+    .replace(/`/g, '\\`')
+    .replace(/\*+/g, (m, at: number, all: string) => (m.length === 1 && /\s/.test(all[at - 1] ?? ' ') && /\s/.test(all[at + 1] ?? ' ') ? m : m.replace(/\*/g, '\\*')))
+    .replace(/_+/g, (m, at: number, all: string) => (/\w/.test(all[at - 1] ?? ' ') && /\w/.test(all[at + m.length] ?? ' ') ? m : m.replace(/_/g, '\\_')));
+}
+
 const BLOCK = new Set(['p', 'div', 'section', 'article', 'header', 'footer', 'blockquote', 'pre', 'ul', 'ol', 'li', 'table', 'h1', 'h2', 'h3', 'h4', 'h5', 'h6', 'hr', 'figure', 'main']);
 
 interface Ctx {
@@ -163,7 +173,10 @@ interface Ctx {
 }
 
 function inlineText(node: Node, ctx: Ctx): string {
-  if (node.nodeType === Node.TEXT_NODE) return (node.textContent ?? '').replace(/[ \t\n\r]+/g, ' ');
+  // Sternchen, Unterstriche und Backticks im Text sind echte Zeichen (3 * 4, snake_case) und
+  // werden maskiert, damit sie nicht als Auszeichnung gelesen werden. Fett, kursiv usw. kommen
+  // ausschließlich aus den HTML-Elementen.
+  if (node.nodeType === Node.TEXT_NODE) return escapeMarkdown((node.textContent ?? '').replace(/[ \t\n\r]+/g, ' '));
   if (node.nodeType !== Node.ELEMENT_NODE) return '';
   const el = node as Element;
   const tag = el.localName;
@@ -201,8 +214,10 @@ function inlineText(node: Node, ctx: Ctx): string {
       const t = inner().trim();
       return t ? `\\(_{${t}}\\)` : '';
     }
-    case 'code':
-      return `\`${el.textContent ?? ''}\``;
+    case 'code': {
+      const t = el.textContent ?? '';
+      return t.includes('`') ? escapeMarkdown(t) : `\`${t}\``;
+    }
     case 'span': {
       const st = el.getAttribute('style') ?? '';
       const t = inner();
@@ -216,7 +231,7 @@ function inlineText(node: Node, ctx: Ctx): string {
 }
 
 function cellText(td: Element, ctx: Ctx): string {
-  return [...td.childNodes].map((c) => convertNode(c, ctx)).join('').replace(/\s*\n+\s*/g, ' ').replace(/\|/g, '/').trim();
+  return [...td.childNodes].map((c) => convertNode(c, ctx)).join('').replace(/\s*\n+\s*/g, ' ').replace(/\|/g, '\\|').trim();
 }
 
 function convertNode(node: Node, ctx: Ctx): string {
@@ -237,8 +252,11 @@ function convertNode(node: Node, ctx: Ctx): string {
     }
     case 'hr':
       return '\n\n---\n\n';
-    case 'pre':
-      return `\n\n${el.textContent ?? ''}\n\n`;
+    case 'pre': {
+      // Codebeispiel wörtlich übernehmen (als Codeblock, damit ** usw. erhalten bleiben)
+      const code = (el.textContent ?? '').replace(/\n+$/, '');
+      return `\n\n\`\`\`\n${code}\n\`\`\`\n\n`;
+    }
     case 'ul':
     case 'ol': {
       ctx.list.push({ ordered: tag === 'ol', n: Number(el.getAttribute('start') ?? 1) });

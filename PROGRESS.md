@@ -161,3 +161,14 @@ Unit 50/50 (inkl. Postgres-Sync) · DB 64/64 · E2E 30/30 (3× in Folge) · Kont
 
 Stand: Scriptavelle 2.0 abgeschlossen. Offen sind nur Schritte beim Auftraggeber (Supabase/Netlify einrichten, Rechtstexte, Tests auf echten Geräten, Freigabe für `main`) – siehe `PROJECT_STATUS.md`, „Was du selbst einrichten musst“. Das Projektformat `.scriptavelle` ist auf Wunsch zurückgestellt (Code vorhanden, nicht in der Oberfläche).
 Diese Datei nach jedem größeren Schritt aktualisieren und committen/pushen (nur auf den V2-Branch).
+
+## Qualitätsrunde: Einfügen aus ChatGPT, Tabellen, Schülerhandschrift (9. 12. 2026)
+
+| Punkt | Stand |
+| --- | --- |
+| Fettschrift in Tabellen: Kopfzellen sind fett vorbelegt, `**Atom**` schaltete Fett bisher **aus** und ließ das schließende `**` als Text stehen (`styleRuns`, parse.ts). Jetzt wird Markdown-Fett mit dem Grundstil verknüpft statt umgeschaltet. Gilt für Fließtext und Zellen gleich, alte Dokumente werden beim Öffnen korrekt dargestellt (Text wird bei jedem Rendern neu gelesen) | erledigt, `tests/unit/paste-table.test.ts` |
+| Echte Sternchen: `3 * 4`, `x**2`, maskierte `\*`, Inline-Code und Codeblöcke (```` ``` ````) bleiben wörtlich; HTML-Einfügen maskiert Sternchen/Unterstriche im Text, `<pre>` wird Codeblock, `|` in Zellen bleibt in der Zelle | erledigt, getestet |
+| Tabellensatz neu: Schrift wie im Fließtext (nur notfalls ≥ 85 %), Spaltenbreiten aus Mindest-/Wunschbreite und Feinabstimmung auf möglichst wenige Zeilen, Umbruch je Zelle nach Innenbreite (inkl. Fettschrift, Neigung, Innenabstand), Zeilenhöhe nach der längsten Zelle, Rahmen danach; Wort + Satzzeichen bleiben zusammen; Seitenumbruch nur zwischen Tabellenzeilen, Rahmen je Seite; Leerzeile vor dem Folgeabsatz | erledigt, `tests/unit/table-layout.test.ts` (Mynerve und Gloria Hallelujah) |
+| Schülerhandschrift: Buchstabenvarianten der Schrift (z. B. 4 Formen für „e“) reproduzierbar pro Wort, gleiche Buchstaben im Wort nie doppelt gleich; weniger Zittern einzelner Zeichen; Wortabstand pro Absatz statt pro Wort zufällig; Fett = mehr Druck (dunkler, kräftiger, etwas mehr Buchstabenabstand); Wörter rücken mit ihrer tatsächlichen Breite weiter, Größenschwankung beim Umbruch eingerechnet | erledigt, Stabilität getestet |
+| Fehler unterwegs gefunden und behoben: angehängtes Satzzeichen am Zeilenende wurde als „überlanges Wort“ mit Bindestrich getrennt | behoben |
+| Visuell geprüft (WebKit, iPad Pro 11 quer und hochkant): Einfügen als Markdown und als HTML-Tabelle, PDF- und PNG-Export, breitere Schrift nach dem Einfügen, Tabelle über 3 Seiten. Bilder: `docs/screenshots/tabelle-vorher-nachher.png`, `docs/screenshots/handschrift-absatz-vorher-nachher.png` | erledigt |

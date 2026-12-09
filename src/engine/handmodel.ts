@@ -51,6 +51,8 @@ export interface ParagraphModel {
   speed: number;
   /** Druck-Grundwert (−1 … +1) */
   pressure: number;
+  /** relative Abweichung des Wortabstands im Absatz */
+  spacing: number;
 }
 
 export interface LineModel {
@@ -127,6 +129,7 @@ export class HandModel {
       size: r.gauss() * 0.012 * nat,
       speed: r.gauss() * 0.35 * nat,
       pressure: r.gauss() * 0.4,
+      spacing: r.gauss() * 0.05 * nat,
     };
   }
 

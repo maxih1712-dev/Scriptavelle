@@ -58,6 +58,8 @@ export interface GlyphFont {
   outline(id: number): GlyphOutline;
   /** Weitere Formen derselben Glyphe (z. B. mehrere gezeichnete Varianten). */
   alternates?(id: number): number[];
+  /** Vorschub einer Glyphe (Schrifteinheiten), falls bekannt. */
+  advance?(id: number): number;
 }
 
 /** Alternativglyphen, die beim Lesen wie ein anderer Buchstabe wirken (Schrift → Glyphname → Ersatz). */
@@ -178,6 +180,44 @@ export class HandFont implements GlyphFont {
     if (this.shapeCache.size > 20000) this.shapeCache.clear();
     this.shapeCache.set(ck, run);
     return run;
+  }
+
+  private altCache = new Map<number, number[]>();
+  /**
+   * Gezeichnete Alternativformen derselben Glyphe (z. B. Mynerves „e.alt1“ … „e.alt4“),
+   * einschließlich der Glyphe selbst. Nur Formen mit ähnlicher Breite, damit Wortbild
+   * und Abstände ruhig bleiben; Formen, die wie ein anderer Buchstabe wirken, entfallen.
+   */
+  alternates(id: number): number[] {
+    const hit = this.altCache.get(id);
+    if (hit) return hit;
+    let out = [id];
+    try {
+      const name = this.font.glyphName(id);
+      const base = name.replace(/\.alt\d+(\.\d+)?$/, '');
+      if (base && /^[A-Za-z]$/.test(base)) {
+        const ids = new Set<number>();
+        const b = this.font.glyphFromName(base);
+        if (b) ids.add(b);
+        for (let k = 1; k <= 6; k++) {
+          const g = this.font.glyphFromName(`${base}.alt${k}`);
+          if (g) ids.add(this.swaps.get(g) ?? g);
+        }
+        const ref = this.font.glyphHAdvance(b ?? id) || 1;
+        const ok = [...ids].filter((g) => Math.abs(this.font.glyphHAdvance(g) / ref - 1) <= 0.22);
+        if (ok.length > 1) out = ok.includes(id) ? ok : [id, ...ok];
+      }
+    } catch {
+      out = [id];
+    }
+    for (const g of out) if (!this.altCache.has(g)) this.altCache.set(g, out);
+    this.altCache.set(id, out);
+    return out;
+  }
+
+  /** Vorschub einer Glyphe in Schrifteinheiten. */
+  advance(id: number): number {
+    return this.font.glyphHAdvance(id);
   }
 
   outline(id: number): GlyphOutline {

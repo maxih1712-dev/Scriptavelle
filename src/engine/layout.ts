@@ -122,7 +122,7 @@ interface VLine {
   markerX?: number;
   a: number;
   d: number;
-  table?: { id: string; colX: number[]; colW: number[]; row: number; rows: number; scale: number };
+  table?: { id: string; colX: number[]; colW: number[]; row: number; rows: number; scale: number; sub: number; subs: number };
   mathResult?: boolean;
   figure?: { spec: FigureSpec; m: FigureMetrics };
   /** Anzahl folgender Zeilen (inkl. dieser), die zusammen auf eine Seite gehören */
@@ -227,7 +227,8 @@ export function layoutDocument(rawText: string, settings: Settings, fonts: Layou
 
   // ---------- Wörter formen ----------
   const UMLAUT_BASE: Record<string, string> = { ä: 'a', ö: 'o', ü: 'u', Ä: 'A', Ö: 'O', Ü: 'U' };
-  const shapeWord = (text: string, f: number, key: string): WordShape => {
+  /** `track`: zusätzlicher Abstand je Zeichen (pt), z. B. für kräftiger geschriebene Wörter. */
+  const shapeWord = (text: string, f: number, key: string, track = 0): WordShape => {
     const chars = Array.from(text);
     const out: SGlyph[] = [];
     let x = 0;
@@ -292,16 +293,34 @@ export function layoutDocument(rawText: string, settings: Settings, fonts: Layou
       }
       const run: ShapedRun = font.shape(runText, feats);
       const runChars = runText;
+      // Buchstabenvarianten: Die Schrift wählt schon nach dem Zusammenhang (calt); zusätzlich
+      // nimmt der „Schreiber“ manchmal eine andere seiner Formen – reproduzierbar pro Wort.
+      // Gleiche Buchstaben in einem Wort (ss in „Wasser“) bekommen nie zweimal dieselbe Form.
+      const swapP = connected ? 0 : Math.min(0.5, 0.12 + irr * 0.38);
+      const lastForm = new Map<string, number>();
+      let shift = 0;
       for (let gi = 0; gi < run.glyphs.length; gi++) {
         const g = run.glyphs[gi];
         let id = g.id;
-        const alts = font.alternates?.(id);
-        if (alts && alts.length > 1) id = alts[Math.floor(r.next() * alts.length)];
-        const nextX = gi + 1 < run.glyphs.length ? run.glyphs[gi + 1].x : run.advance;
         const ch = String.fromCodePoint(runChars.codePointAt(g.cluster) ?? 32);
-        out.push({ font, id, x: x + g.x * sc + (font === main ? letterSp * gi * sc : 0), y: -g.y * sc, s: sc, ch, adv: (nextX - g.x) * sc });
+        const alts = swapP > 0 || !font.advance ? font.alternates?.(id) : undefined;
+        if (alts && alts.length > 1) {
+          if (!font.advance) id = alts[Math.floor(r.next() * alts.length)];
+          else {
+            const prev = lastForm.get(ch);
+            if (r.next() < swapP || id === prev) {
+              const pool = alts.filter((a) => a !== prev && a !== id);
+              if (pool.length) id = pool[Math.floor(r.next() * pool.length)];
+            }
+          }
+        }
+        lastForm.set(ch, id);
+        const nextX = gi + 1 < run.glyphs.length ? run.glyphs[gi + 1].x : run.advance;
+        const delta = id !== g.id && font.advance ? (font.advance(id) - font.advance(g.id)) * sc : 0;
+        out.push({ font, id, x: x + g.x * sc + shift + (font === main ? letterSp * gi * sc + track * gi : 0), y: -g.y * sc, s: sc, ch, adv: (nextX - g.x) * sc + delta });
+        shift += delta;
       }
-      x += run.advance * sc + (font === main ? letterSp * run.glyphs.length * sc : 0);
+      x += run.advance * sc + shift + (font === main ? letterSp * run.glyphs.length * sc + track * run.glyphs.length : 0);
       i = j;
     }
     return { glyphs: out, width: x };
@@ -326,12 +345,15 @@ export function layoutDocument(rawText: string, settings: Settings, fonts: Layou
     boxedAsUnderline,
   });
 
-  const makeWord = (text: string, key: string, style: Style, f: number, gapAllowed: boolean, space: boolean, color?: RGB): Piece => {
+  const makeWord = (text: string, key: string, style: Style, f: number, gapAllowed: boolean, space: boolean, color?: RGB, para?: ParagraphModel): Piece => {
     const pSeed = mix(hashString(key) ^ seed);
     const r = new Rng(pSeed);
     const sizeJ = 1 + r.gauss() * 0.03 * sizeVar;
-    const gapJ = 1 + r.gauss() * 0.25 * nat;
-    const shape = shapeWord(text, f * sizeJ, key);
+    // Wortabstand: Grundwert des Absatzes (jemand schreibt einen Absatz etwas enger oder weiter)
+    // plus kleine, begrenzte Abweichung je Wort – keine Löcher, keine zusammenklebenden Wörter.
+    const gapJ = Math.max(0.78, Math.min(1.3, 1 + (para?.spacing ?? 0) + r.gauss() * 0.11 * nat));
+    // Fett = mit mehr Druck: dickere Striche brauchen etwas mehr Abstand zwischen den Buchstaben
+    const shape = shapeWord(text, f * sizeJ, key, style.bold ? boldStroke * 0.55 * f : 0);
     return {
       kind: 'word',
       text,
@@ -438,6 +460,7 @@ export function layoutDocument(rawText: string, settings: Settings, fonts: Layou
       const id = `t${tableCounter++}`;
       const ncol = Math.max(...b.rows.map((r) => r.length));
       const pad = 2.2 * MM;
+      const avail = textWidth - safety;
       const measure = (cell: Inline[], f: number, key: string): Piece[] => {
         const ps: Piece[] = [];
         cell.forEach((inl, k) => {
@@ -449,18 +472,96 @@ export function layoutDocument(rawText: string, settings: Settings, fonts: Layou
         if (ps.length) ps[0].gap = 0;
         return ps;
       };
+      const lineW = (ps: Piece[]) => ps.reduce((w, p, i) => w + (i ? p.gap : 0) + p.width, 0);
+      // Tinte ragt durch Neigung und kräftigeren Strich etwas über die gemessene Breite hinaus
+      const inkReserve = Math.max(0, slantT) * ascentOf(1) * 0.5 + boldStroke * 0.6 + 0.4 * MM;
+      // Untrennbare Einheiten: Teile ohne Leerzeichen dazwischen (z. B. fettes Wort + Komma) bleiben zusammen
+      const unitsOf = (ps: Piece[]): Piece[][] => {
+        const us: Piece[][] = [];
+        ps.forEach((p, i) => {
+          if (i === 0 || p.gap > 0) us.push([p]);
+          else us[us.length - 1].push(p);
+        });
+        return us;
+      };
+      // Schrift wie im Fließtext; nur wenn schon die längsten Wörter nicht nebeneinander passen, etwas kleiner (höchstens auf 85 %).
       let f = 1;
       let cellPieces: Piece[][][] = [];
-      let colW: number[] = [];
+      let natural: number[] = [];
+      let minW: number[] = [];
       for (let attempt = 0; attempt < 4; attempt++) {
         cellPieces = b.rows.map((r, ri) => Array.from({ length: ncol }, (_, ci) => measure(r[ci] ?? [], f, `${b.key}|${ri}|${ci}`)));
-        colW = Array.from({ length: ncol }, (_, ci) => Math.max(8 * MM, ...cellPieces.map((r) => r[ci].reduce((w, p) => w + p.gap + p.width, 0) + 2 * pad)));
-        const total = colW.reduce((a, w) => a + w, 0);
-        if (total <= textWidth - safety || f <= 0.62) {
-          if (total > textWidth - safety) colW = colW.map((w) => (w * (textWidth - safety)) / total);
-          break;
+        natural = Array.from({ length: ncol }, (_, ci) => Math.max(8 * MM, ...cellPieces.map((r) => lineW(r[ci]) + 2 * pad + inkReserve)));
+        // Mindestbreite: längstes Wort der Spalte (sehr lange Wörter werden notfalls getrennt)
+        minW = Array.from({ length: ncol }, (_, ci) =>
+          Math.min(natural[ci], Math.max(8 * MM, ...cellPieces.map((r) => Math.max(0, ...unitsOf(r[ci]).map((u) => Math.min(lineW(u), avail * 0.4))) + 2 * pad + inkReserve))),
+        );
+        if (minW.reduce((a2, w) => a2 + w, 0) <= avail || f <= 0.86) break;
+        f = Math.max(0.85, f * 0.93);
+      }
+      // Spaltenbreiten: passt alles in eine Zeile, natürliche Breite; sonst bekommt jede Spalte ihre
+      // Mindestbreite und der übrige Platz wird nach Bedarf verteilt (kurze Formelspalten bleiben schmal).
+      let colW = natural.slice();
+      const sumNat = natural.reduce((a2, w) => a2 + w, 0);
+      if (sumNat > avail) {
+        const sumMin = minW.reduce((a2, w) => a2 + w, 0);
+        if (sumMin >= avail) colW = minW.map((w) => (w * avail) / sumMin);
+        else {
+          const demand = natural.map((w, ci) => w - minW[ci]);
+          const totalDemand = demand.reduce((a2, w) => a2 + w, 0) || 1;
+          colW = minW.map((w, ci) => w + ((avail - sumMin) * demand[ci]) / totalDemand);
         }
-        f = Math.max(0.62, f * ((textWidth - safety) / total) * 0.98);
+      }
+      // Feinabstimmung: Platz zwischen den Spalten so verschieben, dass die Tabelle insgesamt
+      // möglichst wenige Zeilen braucht (z. B. nicht viel Leerraum in einer Spalte, während die
+      // Nachbarspalte jede Zelle fünfmal umbricht).
+      if (sumNat > avail && ncol > 1) {
+        const linesOf = (ps: Piece[], maxW: number) => {
+          let n = 1;
+          let w = 0;
+          unitsOf(ps).forEach((u, i) => {
+            const uw = lineW(u);
+            const add = (w > 0 && i ? u[0].gap : 0) + uw;
+            if (w > 0 && w + add > maxW) {
+              n++;
+              w = uw;
+            } else w += add;
+            if (uw > maxW) n += Math.ceil(uw / maxW) - 1;
+          });
+          return n;
+        };
+        // Ziel: zuerst möglichst wenige Tabellenzeilen, dann möglichst wenig Leerraum in den Zellen
+        const cost = (ws: number[]) =>
+          cellPieces.reduce((h, row) => {
+            const ls = row.map((ps, ci) => linesOf(ps, ws[ci] - 2 * pad - inkReserve + 0.01));
+            const m = Math.max(...ls);
+            return h + m * 1000 + ls.reduce((e, l) => e + (m - l), 0);
+          }, 0);
+        let best = cost(colW);
+        for (let it = 0; it < 200; it++) {
+          let cand: number[] | null = null;
+          let candC = best;
+          for (const step of [2 * MM, 6 * MM, 15 * MM]) {
+            for (let from = 0; from < ncol; from++) {
+              if (colW[from] - step < minW[from]) continue;
+              for (let to = 0; to < ncol; to++) {
+                if (to === from || colW[to] >= natural[to]) continue;
+                const ws = colW.slice();
+                ws[from] -= step;
+                ws[to] = Math.min(natural[to], ws[to] + step);
+                ws[from] += colW[to] + step - ws[to];
+                const c = cost(ws);
+                if (c < candC) {
+                  candC = c;
+                  cand = ws;
+                }
+              }
+            }
+          }
+          if (!cand) break;
+          colW = cand;
+          best = candC;
+        }
       }
       const colX: number[] = [];
       let cx = paper.textLeft;
@@ -468,24 +569,77 @@ export function layoutDocument(rawText: string, settings: Settings, fonts: Layou
         colX.push(cx);
         cx += w;
       }
-      cellPieces.forEach((row, ri) => {
-        const pieces: Piece[] = [];
-        row.forEach((cell, ci) => {
-          let x = colX[ci] + pad;
-          cell.forEach((p) => {
-            x += p.gap;
-            pieces.push({ ...p, x });
-            x += p.width;
+      // Zellen umbrechen: jede Zelle mit ihrer eigenen Innenbreite
+      const wrapCell = (ps: Piece[], maxW: number, key: string): Piece[][] => {
+        const out: Piece[][] = [];
+        let cur: Piece[] = [];
+        let curW = 0;
+        const push = (p: Piece) => {
+          const g = cur.length ? p.gap : 0;
+          cur.push({ ...p, gap: g });
+          curW += g + p.width;
+        };
+        ps.forEach((p, pi) => {
+          if (pi === 0 || p.gap > 0) {
+            // ganze Einheit passt nicht mehr in die Zeile → vorher umbrechen
+            let end = pi + 1;
+            while (end < ps.length && ps[end].gap === 0) end++;
+            const uw = lineW(ps.slice(pi, end));
+            if (cur.length && curW + p.gap + uw > maxW) {
+              out.push(cur);
+              cur = [];
+              curW = 0;
+            }
+          }
+          if (cur.length && curW + p.gap + p.width > maxW && p.gap > 0) {
+            out.push(cur);
+            cur = [];
+            curW = 0;
+          }
+          if (p.kind === 'word' && p.width > maxW) {
+            const parts = splitLongWord(p.text, maxW, maxW, (t) => shapeWord(t, p.f, 'm').width * 1.05);
+            parts.forEach((part, k) => {
+              if (k > 0) {
+                out.push(cur);
+                cur = [];
+                curW = 0;
+              }
+              push(makeWord(part, `${key}|${pi}|part${k}`, p.style, p.f, false, false));
+            });
+            return;
+          }
+          push(p);
+        });
+        if (cur.length || !out.length) out.push(cur);
+        return out;
+      };
+      b.rows.forEach((_, ri) => {
+        const cells = cellPieces[ri].map((ps, ci) => wrapCell(ps, colW[ci] - 2 * pad - inkReserve + 0.01, `${b.key}|${ri}|${ci}`));
+        const n = Math.max(1, ...cells.map((c) => c.length));
+        const nextN = ri === 0 && b.rows.length > 1 ? Math.max(1, ...cellPieces[1].map((ps, ci) => wrapCell(ps, colW[ci] - 2 * pad - inkReserve + 0.01, `${b.key}|1|${ci}`).length)) : 0;
+        for (let li = 0; li < n; li++) {
+          const pieces: Piece[] = [];
+          cells.forEach((cell, ci) => {
+            let x = colX[ci] + pad;
+            (cell[li] ?? []).forEach((p) => {
+              x += p.gap;
+              pieces.push({ ...p, x });
+              x += p.width;
+            });
           });
-        });
-        const a = Math.max(ascentOf(f), ...pieces.map((p) => p.a));
-        const d = Math.max(descentOf(f), ...pieces.map((p) => p.d));
-        lines.push({
-          blockKey: `${b.key}|r${ri}`, lineNo: 0, pieces, startX: paper.textLeft, kind: 'table', heading: 0, result: false, resultFrom: 0,
-          keepWithNext: ri === 0, spaceBefore: false, text: '', a, d, table: { id, colX, colW, row: ri, rows: b.rows.length, scale: f },
-        });
+          const a = Math.max(ascentOf(f), ...pieces.map((p) => p.a));
+          const d = Math.max(descentOf(f), ...pieces.map((p) => p.d));
+          lines.push({
+            blockKey: `${b.key}|r${ri}`, lineNo: li, pieces, startX: paper.textLeft, kind: 'table', heading: 0, result: false, resultFrom: 0,
+            // eine Tabellenzeile nie über zwei Seiten verteilen; den Kopf mit der ersten Zeile zusammenhalten
+            keepWithNext: li < n - 1 || ri === 0, keepGroup: li === 0 ? n + nextN : undefined,
+            spaceBefore: false, text: '', a, d, table: { id, colX, colW, row: ri, rows: b.rows.length, scale: f, sub: li, subs: n },
+          });
+        }
       });
-      void bi;
+      // Abstand zum folgenden Absatz, falls im Text keine Leerzeile folgt
+      const next = blocks[bi + 1];
+      if (next && next.kind !== 'blank') pushBlank(`${b.key}|after`);
       return;
     }
     // Absatz
@@ -499,7 +653,10 @@ export function layoutDocument(rawText: string, settings: Settings, fonts: Layou
       markerPiece = makeWord(m, `${b.key}|marker`, {}, 1, false, false);
       contentX = baseX + Math.max(5.5 * MM, markerPiece.width + spaceBase * 1.1);
     }
-    const fullWidth = paper.textRight - contentX - safety;
+    // Breite für den Umbruch: die Größenschwankung der Wörter (placeWord) schon einrechnen
+    const pmWrap = paraOf(b.key);
+    const kEst = 1 + Math.max(0, pmWrap.size * (0.5 + sizeVar)) + 0.05 * sizeVar;
+    const fullWidth = (paper.textRight - contentX - safety) / kEst;
     const pieces: Piece[] = [];
     b.inlines.forEach((inl, k) => {
       const key = `${b.key}|${k}|${inl.t === 'word' ? inl.text : inl.tex}`;
@@ -507,7 +664,7 @@ export function layoutDocument(rawText: string, settings: Settings, fonts: Layou
         const f = hf * (inl.style.code ? 0.95 : 1);
         const asTex = wordAsTex(inl.text);
         if (asTex) pieces.push(...makeMath(asTex, key, false, fullWidth, inl.space, hf));
-        else pieces.push(makeWord(inl.text, key, inl.style, f, true, inl.space, color));
+        else pieces.push(makeWord(inl.text, key, inl.style, f, true, inl.space, color, paraOf(b.key)));
       } else {
         pieces.push(...makeMath(inl.tex, key, false, fullWidth, inl.space, hf));
       }
@@ -538,7 +695,7 @@ export function layoutDocument(rawText: string, settings: Settings, fonts: Layou
     };
     pieces.forEach((p0, wi) => {
       let p = p0;
-      if (cur.length && curW + p.gap + p.width > fullWidth) {
+      if (cur.length && curW + p.gap + p.width > fullWidth && (p.gap > 0 || p.width > fullWidth * 0.3)) {
         const remaining = fullWidth - curW - p.gap;
         if (!(p.kind === 'word' && p.width > fullWidth && remaining > fullWidth * 0.3)) {
           flush(false);
@@ -546,7 +703,8 @@ export function layoutDocument(rawText: string, settings: Settings, fonts: Layou
         }
       }
       if (!cur.length) p = { ...p, gap: 0 };
-      if (p.kind === 'word' && p.width > fullWidth - (cur.length ? curW + p.gap : 0)) {
+      // überlanges Wort trennen – aber nie ein angehängtes Satzzeichen (z. B. „.“ nach einem fetten Wort)
+      if (p.kind === 'word' && p.width > fullWidth - (cur.length ? curW + p.gap : 0) && (p.gap > 0 || !cur.length)) {
         // überlanges Wort trennen
         const firstLimit = cur.length ? fullWidth - curW - p.gap : fullWidth;
         const parts = splitLongWord(p.text, firstLimit, fullWidth, (t) => shapeWord(t, p.f, 'm').width * 1.05);
@@ -680,12 +838,20 @@ export function layoutDocument(rawText: string, settings: Settings, fonts: Layou
     const w = rule * 0.9;
     const x0 = tb.colX[0];
     const x1 = tb.colX[tb.colX.length - 1] + tb.colW[tb.colW.length - 1];
-    const top = rows[0].baseline - rows[0].ln.a - pitch * 0.12;
-    const ys = [top];
-    rows.forEach((row) => ys.push(row.baseline + Math.max(row.ln.d * 0.7, pitch * 0.24)));
+    // Trennlinie mitten in die Lücke zwischen Unterlängen dieser und Oberlängen der nächsten Zeile
+    const gapY = (ln: VLine) => (pitch - ascentOf(ln.table!.scale) + descentOf(ln.table!.scale)) / 2;
+    const top = Math.min(rows[0].baseline - rows[0].ln.a - pitch * 0.06, rows[0].baseline - pitch + gapY(rows[0].ln));
+    // Unterkante jeder Tabellenzeile: unter ihrer letzten umbrochenen Zeile auf dieser Seite
+    const bottoms = new Map<number, number>();
+    for (const t of rows) {
+      const y = t.baseline + Math.max(gapY(t.ln), t.ln.d * 0.7, pitch * 0.24);
+      bottoms.set(t.ln.table!.row, Math.max(bottoms.get(t.ln.table!.row) ?? -Infinity, y));
+    }
+    const ys = [top, ...[...bottoms.keys()].sort((p1, p2) => p1 - p2).map((k) => bottoms.get(k)!)];
+    const headerHere = bottoms.has(0);
     const strokes: Stroke[] = [];
     ys.forEach((y, k) => {
-      strokes.push(wobblyLine(x0, y, x1, y + r.gauss() * 0.25 * nat, r, k === 1 ? w * 1.15 : w, ink, nat));
+      strokes.push(wobblyLine(x0, y, x1, y + r.gauss() * 0.25 * nat, r, k === 1 && headerHere ? w * 1.15 : w, ink, nat));
     });
     const yb = ys[ys.length - 1];
     for (let c = 0; c <= tb.colX.length; c++) {
@@ -818,7 +984,16 @@ export function layoutDocument(rawText: string, settings: Settings, fonts: Layou
         top = Math.min(top, y - p.a);
         bottom = Math.max(bottom, y + p.d);
       } else {
-        words.push(placeWord(p, px, y, lm, para));
+        // In Tabellen darf ein Wort durch die Größenschwankung nicht breiter als gemessen werden
+        const pw = placeWord(p, px, y, lm, para, ln.kind === 'table' ? 1 : Infinity);
+        words.push(pw);
+        // im Fließtext mit der tatsächlich geschriebenen Breite weiter (keine Überlappung)
+        if (p.x === undefined) {
+          x = pw.x1;
+          if (p.style.underline) spans.push({ x0: px, x1: pw.x1, kind: 'u', y });
+          if (ln.result && !ln.mathResult && idx >= ln.resultFrom) spans.push({ x0: px, x1: pw.x1, kind: 'r', y });
+          return;
+        }
       }
       if (p.style.underline) spans.push({ x0: px, x1: px + p.width, kind: 'u', y });
       if (ln.result && !ln.mathResult && idx >= ln.resultFrom && !(p.kind === 'math' && p.box?.result)) spans.push({ x0: px, x1: px + p.width, kind: 'r', y });
@@ -862,13 +1037,13 @@ export function layoutDocument(rawText: string, settings: Settings, fonts: Layou
     return { baseline, words, strokes, text: ln.text, top, bottom };
   }
 
-  function placeWord(p: Piece, x: number, y: number, lm: LineModel, para: ParagraphModel): PlacedWord {
+  function placeWord(p: Piece, x: number, y: number, lm: LineModel, para: ParagraphModel, maxK = Infinity): PlacedWord {
     const r = new Rng(p.seed);
     const width = p.width;
     const xMid = x + width / 2;
     const sp = lm.speed(xMid);
     // Wort folgt der Grundlinienkurve; nur ein kleiner eigener Anteil
-    const k = (1 + r.gauss() * 0.025 * sizeVar + para.size * (0.5 + sizeVar) - sp * 0.01 * nat * tempo) * (1 - Math.max(0, speedF) * 0.02);
+    const k = Math.min(maxK, (1 + r.gauss() * 0.025 * sizeVar + para.size * (0.5 + sizeVar) - sp * 0.01 * nat * tempo) * (1 - Math.max(0, speedF) * 0.02));
     const dy = r.gauss() * 0.1 * MM * wob * pitchFactor;
     const rot = Math.atan(lm.tan(xMid)) + r.gauss() * 0.5 * DEG * nat * tempo;
     const localSlant = slantT + para.slant + sp * 0.03 * nat * tempo + (p.style.italic ? Math.tan(9 * DEG) : 0);
@@ -883,7 +1058,7 @@ export function layoutDocument(rawText: string, settings: Settings, fonts: Layou
     const gaps: number[] = [];
     if (!connected && n > 1) {
       // glatte Verschiebung, an Wortanfang und -ende null: Wortbreite bleibt gleich
-      for (let i = 0; i < n; i++) gaps.push(wn.gap(i * 0.9) * 0.035 * xh * (0.3 + nat) * tempo);
+      for (let i = 0; i < n; i++) gaps.push(wn.gap(i * 0.9) * 0.02 * xh * (0.3 + nat) * tempo);
       const g0 = gaps[0];
       const g1 = gaps[n - 1];
       for (let i = 0; i < n; i++) gaps[i] -= g0 + ((g1 - g0) * i) / (n - 1);
@@ -899,13 +1074,14 @@ export function layoutDocument(rawText: string, settings: Settings, fonts: Layou
       const digit = /\d/.test(g.ch);
       const hb = hand.habit(g.ch);
       if (!connected || g.font !== main) {
-        gy += wn.dy(t) * 0.06 * xh * (0.3 + wob) + gr.gauss() * 0.012 * xh * wob + hb.dy * xh;
+        // Höhe: glatter Verlauf im Wort, kaum unabhängiges Zittern einzelner Zeichen
+        gy += wn.dy(t) * 0.055 * xh * (0.3 + wob) + gr.gauss() * 0.004 * xh * wob + hb.dy * xh;
         if (punct) {
           gx += gr.gauss() * 0.22 * MM * nat;
           gy += gr.gauss() * 0.16 * MM * nat;
         }
-        let jr = wn.rot(t) * 1.5 * DEG * irr + gr.gauss() * 0.3 * DEG * irr;
-        let js = 1 + wn.size(t) * 0.04 * sizeVar + gr.gauss() * 0.01 * sizeVar;
+        let jr = wn.rot(t) * 1.3 * DEG * irr + gr.gauss() * 0.1 * DEG * irr;
+        let js = 1 + wn.size(t) * 0.035 * sizeVar + gr.gauss() * 0.004 * sizeVar;
         js *= hb.scale;
         let sh = hb.shear;
         if (digit) {
@@ -928,8 +1104,10 @@ export function layoutDocument(rawText: string, settings: Settings, fonts: Layou
       prevV = v;
       const gxPage = x + gx;
       const pr = lm.pressure(gxPage);
-      const sw = baseStroke + (p.style.bold ? boldStroke : 0) + Math.max(0, 0.6 + pr * 0.45) * pressureWidth * (0.4 + nat * 0.6);
-      const extra = wordLight - pr * 0.025 * nat + (pen === 'bleistift' ? Math.abs(gr.gauss()) * 0.07 : 0) + (pen === 'fueller' ? (gi / Math.max(1, n)) * 0.07 * nat : 0);
+      // Fett: mehr Druck – kräftiger und dunkler, im Verlauf des Wortes leicht schwankend
+      const boldW = p.style.bold ? boldStroke * (0.9 + Math.max(-1, Math.min(1, pr)) * 0.18 * (0.4 + nat)) : 0;
+      const sw = baseStroke + boldW + Math.max(0, 0.6 + pr * 0.45) * pressureWidth * (0.4 + nat * 0.6);
+      const extra = wordLight - (p.style.bold ? 0.06 : 0) - pr * 0.025 * nat + (pen === 'bleistift' ? Math.abs(gr.gauss()) * 0.07 : 0) + (pen === 'fueller' ? (gi / Math.max(1, n)) * 0.07 * nat : 0);
       const glyph: PlacedGlyph = { f: g.font.key, glyphId: g.id, v, m, sw: Math.max(0, sw), color: colorFor(gr, extra, p.color) };
       if (nibWidth) {
         const w = nibWidth * (0.85 + Math.max(-0.5, Math.min(0.5, pr)) * 0.3) * k;

@@ -287,62 +287,109 @@ function splitDelimited(s: string): Piece[] {
   return out;
 }
 
-/** Wandelt **fett**, __fett__, <u>…</u>, *kursiv* in Stilabschnitte. */
+/** Zeichen, die mit einem Backslash als echtes Zeichen erhalten bleiben (Markdown-Maskierung). */
+const ESCAPABLE = new Set(['*', '_', '`', '|', '~', '#', '<', '>', '$']);
+
+/**
+ * Wandelt **fett**, __fett__, <u>…</u>, <b>…</b>, *kursiv* in Stilabschnitte.
+ *
+ * Die Auszeichnung wird mit dem Grundstil verknüpft, nicht umgeschaltet: In
+ * einer Tabellenkopfzelle (Grundstil fett) bleibt „**Atom**“ fett, statt dass
+ * das öffnende ** die Fettschrift ausschaltet und das schließende als Text
+ * übrig bleibt. Maskierte Zeichen (\*) und Sternchen ohne Gegenstück (3 * 4,
+ * x**2) bleiben als Text erhalten.
+ */
 function styleRuns(text: string, base: Style): { text: string; style: Style }[] {
   const out: { text: string; style: Style }[] = [];
-  const st: Style = { ...base };
+  let mdBold = false;
+  let tagBold = false;
+  let mdItalic = false;
+  let tagItalic = false;
+  let underline = false;
+  const style = (): Style => {
+    const st: Style = { ...base };
+    if (base.bold || mdBold || tagBold) st.bold = true;
+    if (base.italic || mdItalic || tagItalic) st.italic = true;
+    if (base.underline || underline) st.underline = true;
+    return st;
+  };
   let buf = '';
   const flush = () => {
-    if (buf) out.push({ text: buf, style: { ...st } });
+    if (buf) {
+      const st = style();
+      const last = out[out.length - 1];
+      if (last && !last.style.code && !st.code && last.style.bold === st.bold && last.style.italic === st.italic && last.style.underline === st.underline) last.text += buf;
+      else out.push({ text: buf, style: st });
+    }
     buf = '';
   };
-  const has = (re: RegExp, from: number) => {
-    re.lastIndex = from;
-    return re.test(text);
+  /** Gibt es ab `from` ein schließendes Gegenstück (direkt nach einem Nicht-Leerzeichen, nicht maskiert)? */
+  const closes = (mk: string, from: number) => {
+    for (let k = text.indexOf(mk, from); k > 0; k = text.indexOf(mk, k + 1)) {
+      if (/\s/.test(text[k - 1]) || text[k - 1] === '\\') continue;
+      return true;
+    }
+    return false;
   };
   for (let i = 0; i < text.length; ) {
-    const rest = text.slice(i);
-    if (text[i] === '\u0001') {
+    const c = text[i];
+    if (c === '\u0001') {
       flush();
       const end = text.indexOf('\u0002', i);
-      out.push({ text: text.slice(i + 1, end < 0 ? undefined : end), style: { ...st, code: true } });
+      out.push({ text: text.slice(i + 1, end < 0 ? undefined : end), style: { ...style(), code: true } });
       i = end < 0 ? text.length : end + 1;
       continue;
     }
-    if (rest.startsWith('**') || rest.startsWith('__')) {
-      const mk = rest.slice(0, 2);
-      if (st.bold || has(new RegExp(`\\S${mk === '**' ? '\\*\\*' : '__'}`, 'g'), i + 2)) {
+    if (c === '\\' && ESCAPABLE.has(text[i + 1])) {
+      buf += text[i + 1];
+      i += 2;
+      continue;
+    }
+    if ((c === '*' || c === '_') && text[i + 1] === c) {
+      const mk = c + c;
+      const prev = text[i - 1] ?? ' ';
+      const next = text[i + 2] ?? ' ';
+      if (mdBold && /\S/.test(prev)) {
         flush();
-        st.bold = !st.bold;
+        mdBold = false;
         i += 2;
         continue;
       }
+      // __ mitten im Wort (snake__case) ist keine Auszeichnung
+      if (!mdBold && /\S/.test(next) && !(c === '_' && /\w/.test(prev)) && closes(mk, i + 3)) {
+        flush();
+        mdBold = true;
+        i += 2;
+        continue;
+      }
+      buf += mk;
+      i += 2;
+      continue;
     }
-    const tag = /^<(\/?)(u|ins|b|strong|i|em)>/i.exec(rest);
+    const tag = /^<(\/?)(u|ins|b|strong|i|em)>/i.exec(text.slice(i, i + 9));
     if (tag) {
       flush();
       const on = tag[1] !== '/';
       const t = tag[2].toLowerCase();
-      if (t === 'u' || t === 'ins') st.underline = on;
-      else if (t === 'b' || t === 'strong') st.bold = on;
-      else st.italic = on;
+      if (t === 'u' || t === 'ins') underline = on;
+      else if (t === 'b' || t === 'strong') tagBold = on;
+      else tagItalic = on;
       i += tag[0].length;
       continue;
     }
-    if ((text[i] === '*' || text[i] === '_') && text[i + 1] !== text[i]) {
-      const c = text[i];
+    if (c === '*' || c === '_') {
       const prev = text[i - 1] ?? ' ';
       const next = text[i + 1] ?? ' ';
-      const opening = !st.italic && /\s|^|[(„"]/.test(prev) && /\S/.test(next) && text.indexOf(c, i + 2) > 0;
-      const closing = st.italic && /\S/.test(prev) && /\s|[.,;:!?)"“]|$/.test(next);
+      const opening = !mdItalic && /\s|^|[(„"]/.test(prev) && /\S/.test(next) && text.indexOf(c, i + 2) > 0;
+      const closing = mdItalic && /\S/.test(prev) && /\s|[.,;:!?)"“]|$/.test(next);
       if ((opening || closing) && !(c === '_' && /\w/.test(prev))) {
         flush();
-        st.italic = !st.italic;
+        mdItalic = !mdItalic;
         i++;
         continue;
       }
     }
-    buf += text[i];
+    buf += c;
     i++;
   }
   flush();
@@ -438,10 +485,22 @@ export function parseText(raw: string, opts: ParseOptions = { mathAuto: true, ma
         i = j + 1;
         continue;
       }
-      // unbekannter Codeblock: Zäune entfernen, Inhalt bleibt Text
-      lines.splice(i, 1);
-      const close = i + body.length;
-      if (close < lines.length && lines[close].trim().startsWith(fence[1])) lines.splice(close, 1);
+      // Anderer Codeblock: Inhalt wörtlich als Text (Sternchen, Unterstriche,
+      // Dollarzeichen bleiben erhalten; keine Formelerkennung)
+      body.forEach((codeLine, li) => {
+        const t = codeLine.replace(/\t/g, '    ').replace(/\s+$/, '');
+        if (!t.trim()) {
+          blocks.push({ kind: 'blank', key: `blank-${blocks.length}` });
+          return;
+        }
+        const codeLead = t.length - t.trimStart().length;
+        const inlines: Inline[] = t
+          .trim()
+          .split(/\s+/)
+          .map((w, wi) => ({ t: 'word' as const, text: w, style: { code: true }, space: wi > 0 }));
+        blocks.push({ kind: 'para', key: keyFor(`code|${li}|${t}`), inlines, heading: 0, indent: Math.min(4, Math.floor(codeLead / 2)), marker: null, result: false, task: false });
+      });
+      i = j + 1;
       continue;
     }
 
@@ -567,7 +626,7 @@ function splitCells(line: string): string[] {
   let inMath = false;
   for (let i = 0; i < l.length; i++) {
     const c = l[i];
-    if (c === '$') inMath = !inMath;
+    if (c === '$' && l[i - 1] !== '\\') inMath = !inMath;
     if (c === '\\' && l[i + 1] === '|') {
       cur += '|';
       i++;
