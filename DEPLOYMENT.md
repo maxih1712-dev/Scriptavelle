@@ -35,7 +35,7 @@ Die Seite läuft bereits auf Netlify (Auto-Deploy bei jedem Push auf `main`) –
    | `VITE_SUPABASE_URL` | Project URL, z. B. `https://abcd1234.supabase.co` |
    | `VITE_SUPABASE_ANON_KEY` | anon/publishable Schlüssel |
    | `VITE_SITE_URL` | `https://scriptavelle.netlify.app/` |
-   | `VITE_CONTACT_EMAIL` | öffentliche Kontaktadresse für Impressum/Datenschutz (optional, sonst bleibt der Platzhalter sichtbar) |
+   | `VITE_CONTACT_EMAIL` | öffentliche Kontaktadresse für Impressum/Datenschutz (optional; Standard: scriptavelle.app@gmail.com) |
    | `VITE_ENABLE_OAUTH_GOOGLE` / `VITE_ENABLE_OAUTH_APPLE` | nur `true`, wenn Schritt 11 erledigt ist |
    | `VITE_TURNSTILE_SITE_KEY` | optional, empfohlen: Cloudflare-Turnstile *Site Key* (Bot-Schutz). Den *Secret Key* nur in Supabase → Authentication → Attack Protection eintragen |
 

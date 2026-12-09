@@ -97,8 +97,8 @@ function Datenschutz() {
         Synchronisierung zwischen deinen Geräten (Art. 6 Abs. 1 lit. b DSGVO).
       </p>
       <p>
-        Wir nutzen dafür Supabase (Supabase Inc.) als Auftragsverarbeiter mit Serverstandort <Ph>Region, z. B. Frankfurt am Main (EU)</Ph>. Mit dem Anbieter besteht ein Vertrag zur Auftragsverarbeitung.{' '}
-        <Ph>Angaben zu Drittlandübermittlungen und Garantien prüfen, z. B. EU-Standardvertragsklauseln</Ph>. Bestätigungs- und Passwort-E-Mails werden über <Ph>E-Mail-Versanddienst</Ph> versendet.
+        Wir nutzen dafür Supabase (Supabase Inc.) als Auftragsverarbeiter mit Serverstandort Irland (EU, Rechenzentrumsregion eu-west-1). Mit dem Anbieter besteht ein Vertrag zur Auftragsverarbeitung.{' '}
+        <Ph>Angaben zu Drittlandübermittlungen und Garantien prüfen, z. B. EU-Standardvertragsklauseln</Ph>. Bestätigungs- und Passwort-E-Mails werden über ein E-Mail-Konto bei Google (Gmail) versendet; dabei verarbeitet Google deine E-Mail-Adresse und den Inhalt der jeweiligen E-Mail.
       </p>
       {(oauthProviders.google || oauthProviders.apple) && (
         <p>

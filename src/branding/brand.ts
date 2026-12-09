@@ -18,10 +18,10 @@ export const BRAND = {
     seal: '#c2414b',
   },
   /**
-   * Kontaktangaben für Impressum/Datenschutz. Bewusst leer: MHL Interactive
-   * muss sie vor der Veröffentlichung selbst eintragen (siehe DEPLOYMENT.md).
+   * Kontaktangaben für Fußzeile, Impressum und Datenschutz. Mit
+   * VITE_CONTACT_EMAIL überschreibbar.
    */
   contact: {
-    email: import.meta.env.VITE_CONTACT_EMAIL ?? '',
+    email: import.meta.env.VITE_CONTACT_EMAIL || 'scriptavelle.app@gmail.com',
   },
 } as const;
