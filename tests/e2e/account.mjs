@@ -439,6 +439,21 @@ async function closeClaim(p) {
   if (await keep.isVisible().catch(() => false)) await keep.click();
 }
 
+await check('Registrierung auf dem iPad hochkant: Seite scrollt bis zum Absenden-Knopf', async () => {
+  const p = third.page;
+  await p.goto(BASE + '?nointro#/konto/registrieren');
+  await p.getByLabel('Benutzername').waitFor();
+  const r = await p.evaluate(() => {
+    const a = document.querySelector('.auth-page');
+    const before = a.scrollHeight > a.clientHeight && /(auto|scroll)/.test(getComputedStyle(a).overflowY);
+    a.scrollTop = a.scrollHeight;
+    const btn = [...document.querySelectorAll('button')].find((b) => /Kostenlos registrieren/.test(b.textContent));
+    const br = btn.getBoundingClientRect();
+    return { before, visible: br.top >= 0 && br.bottom <= innerHeight };
+  });
+  assert(r.before && r.visible, `Anmeldeseite nicht scrollbar: ${JSON.stringify(r)}`);
+});
+
 await check('Registrierung nur mit Benutzername, Wiederherstellungscode wird gezeigt', async () => {
   const p = third.page;
   await fillRegister(p, { user: userC.user, pw: userC.pw });

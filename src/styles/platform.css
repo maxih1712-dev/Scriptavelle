@@ -10,7 +10,10 @@
 .ws-tab.active { background: var(--primary); border-color: var(--primary); color: var(--on-primary); }
 
 /* ---------- Anmeldeseiten (geteilt) ---------- */
-.auth-page { min-height: 100%; display: grid; grid-template-columns: minmax(0, 1.05fr) minmax(420px, 0.95fr); background: var(--panel); }
+.auth-page { height: 100%; overflow-y: auto; -webkit-overflow-scrolling: touch; overscroll-behavior-y: contain; display: grid; grid-template-columns: minmax(0, 1.05fr) minmax(420px, 0.95fr); align-items: start; background: var(--panel); }
+/* Die App scrollt nie das Dokument selbst (body overflow: hidden) – die Anmeldeseite ist daher ihr eigener Scrollbereich;
+   breit bleibt die Illustration stehen, nur das Formular scrollt */
+.auth-page > .auth-art { position: sticky; top: 0; height: 100vh; height: 100dvh; }
 .auth-art { position: relative; overflow: hidden; background:
     radial-gradient(1200px 600px at 20% 10%, rgba(255, 255, 255, 0.08), transparent 60%),
     linear-gradient(160deg, #1f2d78 0%, #18225c 55%, #121a46 100%); display: flex; align-items: center; justify-content: center; padding: 48px; }
@@ -45,7 +48,7 @@
 /* iPad hochkant, kleinere Fenster: Illustration oben als Streifen */
 @media (max-width: 980px) {
   .auth-page { grid-template-columns: 1fr; grid-template-rows: auto 1fr; }
-  .auth-art { padding: 28px 32px 0; height: 270px; align-items: stretch; }
+  .auth-page > .auth-art { position: relative; height: 270px; padding: 28px 32px 0; align-items: stretch; }
   .auth-art-inner { flex-direction: row; width: min(700px, 100%); height: 100%; align-items: center; gap: 36px; margin: 0 auto; }
   .auth-art-inner .auth-sheet { width: 50%; flex-shrink: 0; align-self: flex-start; }
   .auth-claim { text-align: left; font-size: 30px; }
@@ -53,7 +56,7 @@
   .auth-form-wrap { justify-content: flex-start; padding: 40px 0 32px; }
 }
 @media (max-width: 560px) {
-  .auth-art { height: 150px; padding: 16px 16px 0; }
+  .auth-page > .auth-art { height: 150px; padding: 16px 16px 0; }
   .auth-art-inner .auth-sheet { width: 82%; margin: 0 auto; }
   .auth-claim { display: none; }
   .auth-form-wrap { padding-top: 26px; }
