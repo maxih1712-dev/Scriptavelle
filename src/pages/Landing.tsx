@@ -5,6 +5,7 @@ import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { BRAND } from '../branding/brand';
 import { AccountButton } from '../components/AccountButton';
 import { BrandLogo } from '../components/Brand';
+import { AppIcon, InstallPromoInline, useInstallGuide } from '../components/InstallGuide';
 import { WritingSheet } from '../components/WritingSheet';
 import { openNewDoc } from '../data/actions';
 import { allDocs, initDocs, useLibrary } from '../data/docs';
@@ -190,10 +191,10 @@ const faqFor = (accounts: boolean): { q: string; a: ReactNode }[] => [
   },
   {
     q: 'Wie bekomme ich ein Blatt in Goodnotes?',
-    a: 'Tippe im Editor auf „Goodnotes“. Scriptavelle erstellt ein PDF und öffnet das Teilen-Menü deines iPads. Dort wählst du Goodnotes aus. Alternativ kannst du die Handschrift als PNG ohne Hintergrund auf eine bestehende Seite legen.',
+    a: 'Tippe im Editor auf „Für Goodnotes teilen“. Scriptavelle erstellt ein PDF und öffnet das Teilen-Menü deines iPads. Dort wählst du Goodnotes aus. Alternativ kannst du die Handschrift als PNG ohne Hintergrund auf eine bestehende Seite legen.',
   },
   { q: 'Darf ich damit Hausaufgaben abgeben?', a: 'Das entscheidet deine Lehrkraft. Scriptavelle ist zum Lernen, Strukturieren und Gestalten gedacht. Unterschriften oder Dokumente, mit denen andere getäuscht werden, sind ausdrücklich nicht erlaubt.' },
-  { q: 'Funktioniert das auf dem iPad?', a: 'Ja – in Safari, mit Touch und Apple Pencil. Über „Teilen → Zum Home-Bildschirm“ startet Scriptavelle wie eine App im Vollbild, auch ohne Internet.' },
+  { q: 'Funktioniert das auf dem iPad?', a: 'Ja – in Safari, mit Touch und Apple Pencil. Über „Teilen → Zum Home-Bildschirm“ startest du Scriptavelle mit einem Tipp wie eine App. Nach dem ersten Laden funktioniert der Editor auch ohne Internet.' },
   {
     q: 'Was passiert mit meiner eigenen Handschrift?',
     a: accounts
@@ -301,6 +302,7 @@ export function Landing() {
               )}
             </div>
             <p className="hint">Ohne Anmeldung · läuft im Browser · auch offline</p>
+            <InstallPromoInline />
           </div>
           <WritingSheet className="hero-writing" label="Beispielseite, die live in Handschrift geschrieben wird" />
         </section>
@@ -345,9 +347,10 @@ export function Landing() {
                   <strong>Gestalten</strong> – Handschrift, Stift und Papier wählen.
                 </li>
                 <li>
-                  <strong>Teilen</strong> – auf „Goodnotes“ tippen und im Teilen-Menü Goodnotes wählen. Fertig.
+                  <strong>Teilen</strong> – auf „Für Goodnotes teilen“ tippen und im Teilen-Menü Goodnotes wählen. Fertig.
                 </li>
               </ol>
+              <InstallEntry />
               <p className="hint">Goodnotes ist eine Marke der Goodnotes Limited. Scriptavelle ist ein unabhängiges Projekt und nicht mit Goodnotes verbunden.</p>
             </div>
             <div className="ipad-frame" aria-hidden>
@@ -476,6 +479,24 @@ export function Landing() {
           <a href={`#/${routes.legal('nutzungsbedingungen')}`}>Nutzungsbedingungen</a>
         </div>
       </footer>
+    </div>
+  );
+}
+
+/** Dauerhafter Einstieg zur Home-Bildschirm-Anleitung im Abschnitt „iPad & Goodnotes“. */
+function InstallEntry() {
+  const g = useInstallGuide();
+  return (
+    <div className="install-entry">
+      <AppIcon size={56} />
+      <div>
+        <strong>Scriptavelle mit einem Tipp öffnen</strong>
+        <p className="hint">Leg Scriptavelle neben Goodnotes auf deinen Home-Bildschirm – das blaue S startet die App ohne Browserleiste.</p>
+        <button type="button" className="btn btn-secondary btn-small" onClick={g.open} data-action="install-guide-entry">
+          So geht’s
+        </button>
+      </div>
+      {g.sheet}
     </div>
   );
 }

@@ -15,11 +15,13 @@ interface PwaState {
   canPrompt: boolean;
   installed: boolean;
   fonts: { cached: number; total: number } | null;
+  /** Ein Programmteil dieser (alten) Version ist nicht mehr abrufbar – Neuladen nötig */
+  stale: boolean;
 }
 
 const standalone = () => typeof window !== 'undefined' && (window.matchMedia?.('(display-mode: standalone)').matches || (navigator as unknown as { standalone?: boolean }).standalone === true);
 
-let state: PwaState = { supported: false, updateReady: false, canPrompt: false, installed: standalone(), fonts: null };
+let state: PwaState = { supported: false, updateReady: false, canPrompt: false, installed: standalone(), fonts: null, stale: false };
 const listeners = new Set<() => void>();
 const set = (p: Partial<PwaState>) => {
   state = { ...state, ...p };
@@ -45,6 +47,11 @@ export const isIos = () => /iPad|iPhone|iPod/.test(navigator.userAgent) || (navi
 
 export function registerPwa() {
   if (typeof window === 'undefined') return;
+  // Nach einem Update fehlen alte Programmteile: ehrlich Bescheid geben statt abzustürzen
+  window.addEventListener('vite:preloadError', (e) => {
+    e.preventDefault();
+    set({ stale: true });
+  });
   window.addEventListener('beforeinstallprompt', (e) => {
     e.preventDefault();
     deferred = e as BeforeInstallPromptEvent;
@@ -89,10 +96,20 @@ export function registerPwa() {
   });
 }
 
-/** Neue Version aktivieren (lädt die Seite neu). */
-export function applyUpdate() {
+/** Wartet, bis das automatische Speichern des Editors (450 ms nach der letzten Eingabe) durch ist. */
+const settle = () => new Promise((r) => setTimeout(r, 700));
+
+/** Neue Version aktivieren (lädt die Seite neu) – erst nach dem letzten Speichern, nie mitten im Schreiben von selbst. */
+export async function applyUpdate() {
+  await settle();
   if (waiting) waiting.postMessage({ type: 'skip-waiting' });
   else location.reload();
+}
+
+/** Neu laden, nachdem offene Änderungen gespeichert sind. */
+export async function safeReload() {
+  await settle();
+  location.reload();
 }
 
 export async function promptInstall(): Promise<boolean> {

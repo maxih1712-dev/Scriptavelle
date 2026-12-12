@@ -18,7 +18,7 @@
 | A Startlogik, Intro, Demo, Markenhinweis | erledigt | `5046e22`, `8bee07c` |
 | B Übersicht, Text einfügen, Goodnotes, Leiste | erledigt (E2E alle grün, 3 Browser) | `2b40793` |
 | Design System 1.0 (`docs/DESIGN_SYSTEM.md`) | erledigt, im README verlinkt; `--muted`/`--focus` für Kontrast angepasst | `11a4d92` |
-| C Home-Bildschirm-Anleitung, Sicherung, Offline | offen | |
+| C Home-Bildschirm-Anleitung, Sicherung, Offline | erledigt (Prüfskripte `blockc`, `backupcheck`, `swcheck` grün; E2E grün) | siehe Log |
 | D Konto, Registrierung, Sync-Status | offen | |
 | E Tabellen-Kopfzeile, Wortzähler, Mobil | offen | |
 | F Fachordner, KI-Plan, Abnahme, Version 2.1.0 | offen | |
@@ -28,6 +28,15 @@ Einfügen `src/data/quick.ts` + `src/components/PasteSheet.tsx`, Goodnotes-Schne
 (Schlüssel `scriptavelle.goodnotes.last`) + `.gn-split` im Editor. Schmale Leiste: CSS-`order` in `platform.css`
 (Zeile 1 Zurück/Titel/Goodnotes/Export, Zeile 2 Ansicht/Stil/Status). Prüfskripte im Scratchpad `v21/`
 (`dashcheck`, `pastecheck`, `editorcheck`, `gncheck`).
+
+**Block C (Kurz):** Anleitung `src/components/InstallGuide.tsx` (Landing-Hero, Abschnitt „iPad & Goodnotes“, Übersicht, Einstellungen
+„App & Offline“). Empfehlungen `src/data/recommend.ts` (`scriptavelle.reco.v1`, Sitzung `scriptavelle.reco.session`).
+Sicherung v2 `src/data/backupFormat.ts` (rein, getestet) + `src/data/backup.ts` (IO) + `src/components/BackupUi.tsx`:
+Dokumente, Ordner, eigene Handschriften/Schriften, Schreibprofile, Papiervorlagen, Favoriten; liest auch den 2.0-Export.
+Import: Duplikate übersprungen, hier geänderte → Kopie „(Sicherung)“, IDs bleiben (UUID) für Wiedererkennung.
+Web-App ohne Dokumente: „Schon in Safari gearbeitet?“. Manifest `start_url` jetzt `./` (id unverändert `./`).
+Service Worker behält vorherige App-Hülle einen Wechsel lang; `vite:preloadError` → Hinweis „Neu laden“;
+Update/Neuladen wartet 700 ms aufs Autospeichern. Editor: Schriftfehler blieb nie sichtbar (Rückfall löschte ihn) – behoben.
 
 **Startlogik (Block A):** `public/boot.js` (synchron, vor dem ersten Bild) + `src/start.ts`.
 Marker `scriptavelle.used` (Editor geöffnet). Neutraler Start `#/` → Web-App/Wiederkehrer nach `#/start`,

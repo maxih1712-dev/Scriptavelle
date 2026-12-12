@@ -5,7 +5,7 @@
   "lang": "de",
   "dir": "ltr",
   "id": "./",
-  "start_url": "./#/start",
+  "start_url": "./",
   "scope": "./",
   "display": "standalone",
   "display_override": ["standalone", "minimal-ui"],

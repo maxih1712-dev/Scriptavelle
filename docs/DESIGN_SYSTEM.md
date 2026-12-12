@@ -143,6 +143,9 @@ Richtwerte für neue Komponenten:
 | Exportdialog | `ExportDialog` (`src/components/ExportDialogs.tsx`) | Alle Formate. Auf schmalen Breiten auch PDF (kein eigener Knopf). |
 | Dokumentkarte | `DocThumb`, `.doc-card` (`src/components/LibraryParts.tsx`) | Echte Miniatur, voller Titel als zugänglicher Name, Zeitangabe. |
 | Markenhinweis | `.brand-attribution` | Dezenter Text, keine Grafik. |
+| Home-Bildschirm-Anleitung | `InstallGuideSheet`, `InstallPromoInline`, `useInstallGuide` (`src/components/InstallGuide.tsx`) | Eine Komponente für Landingpage, Übersicht und Einstellungen. Echtes App-Icon (`AppIcon`), lokale Symbole, Schritte 1–4, „Verstanden“. Gastdaten in Safari → zuerst „Deine Dokumente mitnehmen“. Web-App: „Als Web-App geöffnet“. |
+| Empfehlung | `.dash-reco` (`DashRecommendation` in `Dashboard.tsx`), Logik `src/data/recommend.ts` | Höchstens eine pro Sitzung. „Später“ = 7 Tage, „Nicht mehr anzeigen“ = dauerhaft, × = diese Sitzung. Konto- und Installationshinweis stapeln sich nie. |
+| Sicherung | `useBackup`, `BackupControls` (`src/components/BackupUi.tsx`), Logik `src/data/backup.ts` + `backupFormat.ts` | „Sicherung speichern“ / „Sicherung importieren“. Vor dem Import Bestätigung mit Inhalt. Nichts wird überschrieben. |
 
 Für jede geänderte Komponente werden geprüft: normal, gedrückt, Tastaturfokus, ausgewählt,
 deaktiviert, lädt, leer, offline, Fehler. Die Ergebnisse stehen in §7.

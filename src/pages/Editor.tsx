@@ -260,18 +260,26 @@ export function Editor({ doc }: { doc: DocRecord }) {
   }, []);
 
   // Gewählte Schrift laden (mit Strichstärke)
+  const fontFallback = useRef(false);
   useEffect(() => {
     let alive = true;
-    setFontError(null);
     const id = settings.fontId;
     const weight = settings.strokeWeight;
     loadFont(id, weight)
-      .then((f) => alive && setMain({ font: f, id, weight }))
+      .then((f) => {
+        if (!alive) return;
+        setMain({ font: f, id, weight });
+        // Nach dem Rückfall auf die Standardschrift bleibt der Hinweis stehen (sonst wäre er sofort weg)
+        if (fontFallback.current) fontFallback.current = false;
+        else setFontError(null);
+      })
       .catch((e: Error) => {
         if (!alive) return;
         setFontError(e.message);
-        if (id !== DEFAULT_FONT_ID)
+        if (id !== DEFAULT_FONT_ID) {
+          fontFallback.current = true;
           setSettings((s) => ({ ...s, fontId: DEFAULT_FONT_ID }));
+        }
       });
     return () => {
       alive = false;
@@ -1426,7 +1434,7 @@ export function Editor({ doc }: { doc: DocRecord }) {
         />
       )}
 
-      {(fontError || layout?.mathErrors.length) && !notice ? (
+      {fontError || (layout?.mathErrors.length && !notice) ? (
         <div
           className={`toast${fontError ? " toast-error" : ""}`}
           role={fontError ? "alert" : "status"}
@@ -1456,7 +1464,7 @@ export function Editor({ doc }: { doc: DocRecord }) {
           </button>
         </div>
       )}
-      {notice && (
+      {notice && !fontError && (
         <div className="toast" role="status">
           <span>{notice}</span>
           <button

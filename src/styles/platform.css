@@ -428,3 +428,59 @@ img.avatar { object-fit: cover; display: block; background: var(--chip); }
   outline: 2px solid var(--focus);
   outline-offset: 2px;
 }
+
+/* ---------- 2.1: Home-Bildschirm-Anleitung, Empfehlungen, Sicherung ---------- */
+.app-icon { flex: 0 0 auto; border-radius: 22.5%; box-shadow: 0 1px 2px var(--shadow), 0 0 0 1px var(--line); background: var(--surface); }
+.install-promo {
+  display: flex; align-items: center; gap: 12px; margin-top: 16px; padding: 10px 12px 10px 10px;
+  border: 1px solid var(--line); border-radius: var(--radius); background: var(--panel); max-width: 460px;
+}
+.install-promo-text { display: grid; gap: 2px; flex: 1 1 auto; min-width: 0; }
+.install-promo-text strong { font-size: 15px; color: var(--text); }
+.install-promo-text span { font-size: 13.5px; color: var(--muted); }
+.install-promo .btn { min-height: 44px; flex: 0 0 auto; }
+.install-entry { display: flex; gap: 16px; align-items: flex-start; margin-top: 24px; padding: 16px; border: 1px solid var(--line); border-radius: var(--radius); background: var(--panel); }
+.install-entry > div { display: grid; gap: 6px; justify-items: start; }
+.install-entry .hint { margin: 0; }
+.install-entry.compact { margin-top: 4px; padding: 12px; }
+.install-entry .btn { min-height: 44px; }
+
+.dash-reco {
+  position: relative; display: flex; align-items: center; gap: 12px; flex-wrap: wrap;
+  margin: 0 0 24px; padding: 12px 52px 12px 12px; border: 1px solid var(--line); border-radius: var(--radius); background: var(--panel);
+}
+.dash-reco-icon { display: grid; place-items: center; width: 40px; height: 40px; border-radius: 10px; background: var(--accent-soft); color: var(--accent); flex: 0 0 auto; }
+.dash-reco-text { display: grid; gap: 2px; flex: 1 1 240px; min-width: 0; }
+.dash-reco-text strong { font-size: 15px; }
+.dash-reco-text span { font-size: 13.5px; color: var(--muted); line-height: 1.4; }
+.dash-reco-actions { display: flex; flex-wrap: wrap; gap: 4px 8px; align-items: center; }
+.dash-reco-actions .btn { min-height: 44px; }
+.dash-reco-close { position: absolute; top: 8px; right: 8px; width: 44px; height: 44px; }
+
+.install-guide { max-width: 520px; }
+.install-guide .modal-body { display: grid; gap: 16px; }
+.ig-head { display: flex; gap: 12px; align-items: center; }
+.ig-head strong { font-size: 17px; }
+.ig-head .hint { margin: 2px 0 0; }
+.ig-prep { display: grid; gap: 12px; padding: 16px; border-radius: var(--radius); background: var(--accent-tint); border: 1px solid var(--accent-soft); }
+.ig-prep p { margin: 0; }
+.ig-prep-title { margin: 0; font-size: 17px; }
+.ig-prep .btn { min-height: 44px; }
+.ig-steps { list-style: none; margin: 0; padding: 0; display: grid; gap: 12px; }
+.ig-step { display: grid; grid-template-columns: 28px 40px 1fr; gap: 12px; align-items: center; line-height: 1.45; font-size: 16px; }
+.ig-num { display: grid; place-items: center; width: 28px; height: 28px; border-radius: 50%; background: var(--primary); color: var(--on-primary); font-weight: 700; font-size: 14px; }
+.ig-icon { display: grid; place-items: center; width: 40px; height: 40px; border-radius: 10px; background: var(--chip); color: var(--accent); }
+.ig-done { margin: 0; font-weight: 600; }
+.ig-school { margin: 0; }
+.ig-foot { display: flex; justify-content: flex-end; }
+.ig-foot .btn { min-height: 44px; min-width: 140px; }
+@media (max-width: 440px) {
+  .install-promo { flex-wrap: wrap; }
+  .install-promo .btn { width: 100%; }
+  .ig-step { grid-template-columns: 28px 1fr; }
+  .ig-step .ig-icon { display: none; }
+  .ig-foot .btn { width: 100%; }
+}
+.install-guide [data-stage='steps'] { display: grid; gap: 16px; }
+.install-guide .ig-done { padding-top: 4px; border-top: 1px solid var(--line); padding-top: 12px; }
+.dash-main.home .dash-reco { margin-bottom: 8px; }

@@ -84,7 +84,7 @@ export function SampleCanvas({ entry, settings, fallback, text }: { entry: FontE
     drawSnippet(c, lay, { pad: 2 });
   }, [font, s, entry, fallback, text, width]);
 
-  if (failed) return <span className="font-sample-error">Vorschau nicht verfügbar</span>;
+  if (failed) return <span className="font-sample-error">{typeof navigator !== "undefined" && navigator.onLine === false ? "Offline noch nicht verfügbar" : "Vorschau nicht verfügbar"}</span>;
   return <canvas ref={ref} className="font-sample" aria-hidden />;
 }
 

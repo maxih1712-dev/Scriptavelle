@@ -72,7 +72,7 @@ function fontData(id: string): Promise<ArrayBuffer> {
       } catch {
         throw new Error(
           typeof navigator !== 'undefined' && navigator.onLine === false
-            ? `„${def.name}“ ist offline noch nicht verfügbar. Mit Internet einmal öffnen oder in den Einstellungen alle Schriften offline speichern.`
+            ? `„${def.name}“ ist offline noch nicht verfügbar. Öffne sie einmal mit Internet oder mache in den Einstellungen unter „App & Offline“ alle Handschriften offline verfügbar.`
             : `„${def.name}“ konnte nicht geladen werden. Bitte Verbindung prüfen.`,
         );
       }

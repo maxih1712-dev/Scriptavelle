@@ -289,7 +289,13 @@ export function titleFromText(text: string): string {
   return (first || 'Ohne Titel').slice(0, 60);
 }
 
-export async function createDoc(init: Partial<DocRecord> = {}): Promise<DocRecord> {
+const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+/**
+ * Neues Dokument. `keepId` (nur Sicherungs-Import): eine freie, gültige UUID aus `init.id`
+ * übernehmen, damit ein späterer Import dasselbe Dokument wiedererkennt.
+ */
+export async function createDoc(init: Partial<DocRecord> = {}, opts: { keepId?: boolean } = {}): Promise<DocRecord> {
   await initDocs();
   const now = Date.now();
   const settings = migrateSettings((init.settings ?? {}) as unknown as Record<string, unknown>);
@@ -300,7 +306,7 @@ export async function createDoc(init: Partial<DocRecord> = {}): Promise<DocRecor
   const d = sanitizeDoc({
     ...init,
     ownerId: init.ownerId !== undefined ? init.ownerId : activeUser,
-    id: newId(),
+    id: opts.keepId && typeof init.id === 'string' && UUID_RE.test(init.id) && !docs.has(init.id) ? init.id : newId(),
     title: init.title ?? (init.text ? titleFromText(init.text) : 'Ohne Titel'),
     settings,
     createdAt: now,

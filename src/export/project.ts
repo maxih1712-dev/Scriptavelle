@@ -98,7 +98,7 @@ const num = (v: unknown, d: number): number => (typeof v === 'number' && Number.
 const bool = (v: unknown): boolean => v === true;
 const isObj = (v: unknown): v is Record<string, unknown> => !!v && typeof v === 'object' && !Array.isArray(v);
 
-function cleanGlyphs(raw: unknown): DrawnGlyph[] {
+export function cleanGlyphs(raw: unknown): DrawnGlyph[] {
   if (!Array.isArray(raw)) return [];
   const out: DrawnGlyph[] = [];
   for (const g of raw.slice(0, LIMITS.glyphs)) {

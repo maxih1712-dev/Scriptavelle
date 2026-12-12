@@ -4,7 +4,7 @@
 // oder in Ordner ziehen, mehrfach auswählen und über den Versionsverlauf
 // zurücksetzen.
 
-import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties, type DragEvent, type MouseEvent, type PointerEvent as ReactPointerEvent } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode, type DragEvent, type MouseEvent, type PointerEvent as ReactPointerEvent } from 'react';
 import { useAuth } from '../backend/auth';
 import { markRestore } from '../backend/sync';
 import { BRAND } from '../branding/brand';
@@ -13,6 +13,12 @@ import { BrandLogo } from '../components/Brand';
 import { FOLDER_COLOR_HEX, FolderGlyph } from '../components/FolderIcon';
 import { DocThumb, FolderDialog, Menu, NameDialog, folderOptions, type FolderDraft } from '../components/LibraryParts';
 import { SyncBadge } from '../components/SyncBadge';
+import { AppIcon, useInstallGuide } from '../components/InstallGuide';
+import { useBackup } from '../components/BackupUi';
+import { closeRecommendation, neverRecommend, pickRecommendation, snoozeRecommendations, type RecoId } from '../data/recommend';
+import { isIos } from '../pwa/pwa';
+import { isHosted } from '../platform';
+import { isStandalone } from '../start';
 import { Dialog } from '../components/ui';
 import { PasteSheet, type PasteReason } from '../components/PasteSheet';
 import { createFromPastedText, readClipboardText } from '../data/quick';
@@ -241,6 +247,10 @@ export function Dashboard({ view }: { view: string }) {
   // Beispiel-Dokumente zählen nicht als eigene Arbeit
   const lastOwn = useMemo(() => live.filter((d) => !d.sample).sort((a, b) => b.updatedAt - a.updatedAt)[0] ?? null, [live]);
   const hasOwn = !!lastOwn;
+  const hasProfile = prefs.handPresets.length > 0 || hands.some((h) => h.id.startsWith('hand:'));
+  /** Web-App ohne eigene Dokumente: vermutlich gerade aus Safari gewechselt */
+  const standaloneEmpty = lib.loaded && !hasOwn && isStandalone();
+  const backup = useBackup((text) => setToast({ text }));
   const pinned = useMemo(() => live.filter((d) => d.pinned), [live]);
   const favorites = useMemo(() => live.filter((d) => d.favorite).sort((a, b) => b.updatedAt - a.updatedAt), [live]);
   const favFonts = prefs.favoriteFonts.map((id) => BUILTIN_FONTS.find((f) => f.id === id)).filter((f): f is (typeof BUILTIN_FONTS)[number] => !!f);
@@ -322,26 +332,18 @@ export function Dashboard({ view }: { view: string }) {
     if (!files) return;
     let n = 0;
     for (const f of [...files].slice(0, 20)) {
+      if (/\.json$/i.test(f.name)) {
+        // Sicherung: prüfen, Inhalt zeigen, erst nach Bestätigung importieren (keine Duplikate, nichts überschreiben)
+        await backup.openFile(f);
+        continue;
+      }
       if (f.size > 2_000_000) {
         setToast({ text: `${f.name} ist zu groß (max. 2 MB).` });
         continue;
       }
       const text = await f.text();
-      if (/\.json$/i.test(f.name)) {
-        try {
-          const data = JSON.parse(text) as { docs?: Partial<DocRecord>[] };
-          for (const d of (data.docs ?? []).slice(0, 500)) {
-            if (typeof d.text !== 'string') continue;
-            await createDoc({ text: d.text, title: typeof d.title === 'string' ? d.title : undefined, titleLocked: !!d.titleLocked, settings: d.settings, favorite: !!d.favorite });
-            n++;
-          }
-        } catch {
-          setToast({ text: `${f.name} ist keine gültige Scriptavelle-Sicherung.` });
-        }
-      } else {
-        await createDoc({ text: text.replace(/\r\n?/g, '\n'), folderId });
-        n++;
-      }
+      await createDoc({ text: text.replace(/\r\n?/g, '\n'), folderId });
+      n++;
     }
     if (n) setToast({ text: `${n} ${n === 1 ? 'Dokument' : 'Dokumente'} importiert.` });
     if (importRef.current) importRef.current.value = '';
@@ -884,6 +886,8 @@ export function Dashboard({ view }: { view: string }) {
                 )}
               </section>
 
+              {standaloneEmpty ? <SafariMoveCard onImport={backup.pick} /> : <DashRecommendation hasOwn={hasOwn} hasProfile={hasProfile} />}
+
               {pinned.length > 0 && (
                 <section className="dash-section" aria-labelledby="h-pin">
                   <h2 id="h-pin" className="dash-title">
@@ -908,8 +912,6 @@ export function Dashboard({ view }: { view: string }) {
                   <div className="doc-strip">{recent.map((d) => card(d, { compact: true }))}</div>
                 </section>
               )}
-
-              <DashRecommendation />
 
               <section className="dash-section" aria-labelledby="h-new">
                 <h2 id="h-new" className="dash-title">
@@ -1134,6 +1136,15 @@ export function Dashboard({ view }: { view: string }) {
         </div>
       )}
 
+      {backup.ui}
+      {backup.msg?.kind === 'error' && (
+        <div className="toast toast-error" role="alert">
+          <span>{backup.msg.text}</span>
+          <button type="button" className="btn btn-ghost btn-small" onClick={() => backup.setMsg(null)}>
+            OK
+          </button>
+        </div>
+      )}
       {pasteSheet && <PasteSheet reason={pasteSheet} onCancel={cancelPaste} onSubmit={(t) => void submitPaste(t)} />}
 
       {prompt?.kind === 'rename-doc' && (
@@ -1285,55 +1296,128 @@ export function Dashboard({ view }: { view: string }) {
   );
 }
 
-/** Höchstens eine aktive Empfehlung unter den Arbeitsaktionen (Abschnitt 05/10). */
-function DashRecommendation() {
-  return <CloudHint />;
+/** Höchstens eine aktive Empfehlung unter den Arbeitsaktionen (Abschnitte 05 und 10). */
+function DashRecommendation({ hasOwn, hasProfile }: { hasOwn: boolean; hasProfile: boolean }) {
+  const auth = useAuth();
+  const guide = useInstallGuide();
+  const [gone, setGone] = useState(false);
+  const installable = isIos() && !isStandalone() && !isHosted;
+  const accountable = auth.status === 'signed-out' && (hasOwn || hasProfile);
+  const candidates: RecoId[] = [...(installable ? (['install'] as const) : []), ...(accountable ? (['account'] as const) : [])];
+  const key = candidates.join(',');
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  const id = useMemo(() => (key ? pickRecommendation(candidates) : null), [key]);
+  if (!id || gone) return guide.sheet;
+  const done = (f: () => void) => () => {
+    f();
+    setGone(true);
+  };
+  const actions = (primary: ReactNode) => (
+    <div className="dash-reco-actions">
+      {primary}
+      <button type="button" className="btn btn-ghost btn-small" onClick={done(snoozeRecommendations)} data-action="reco-later">
+        Später
+      </button>
+      <button type="button" className="btn btn-ghost btn-small" onClick={done(() => neverRecommend(id))} data-action="reco-never">
+        Nicht mehr anzeigen
+      </button>
+    </div>
+  );
+  return (
+    <aside className="dash-reco" data-reco={id} aria-label="Empfehlung">
+      {id === 'install' ? (
+        <>
+          <AppIcon size={40} />
+          <div className="dash-reco-text">
+            <strong>Scriptavelle mit einem Tipp öffnen</strong>
+            <span>Direkt vom Home-Bildschirm starten.</span>
+          </div>
+          {actions(
+            <button type="button" className="btn btn-secondary btn-small" onClick={guide.open} data-action="install-guide">
+              So geht’s
+            </button>,
+          )}
+        </>
+      ) : (
+        <>
+          <span className="dash-reco-icon" aria-hidden>
+            <svg viewBox="0 0 24 24" width="24" height="24">
+              <path d="M7 18.5h10.2a4.3 4.3 0 00.6-8.56A6 6 0 006.3 9.2 4.7 4.7 0 007 18.5z" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinejoin="round" />
+            </svg>
+          </span>
+          <div className="dash-reco-text">
+            <strong>{hasProfile ? 'Deinen Stil auf allen Geräten nutzen?' : 'Auf einem zweiten Gerät weiterschreiben?'}</strong>
+            <span>Mit einem kostenlosen Konto – auch ohne E-Mail-Adresse – synchronisierst du Dokumente, eigene Handschriften und Schreibprofile.</span>
+          </div>
+          {actions(
+            <>
+              <button type="button" className="btn btn-primary btn-small" onClick={() => navigate(routes.account('registrieren'))} data-action="reco-register">
+                {hasProfile ? 'Kostenloses Konto erstellen' : 'Synchronisierung einrichten'}
+              </button>
+              <button type="button" className="btn btn-ghost btn-small" onClick={() => navigate(routes.account('anmelden'))}>
+                Anmelden
+              </button>
+            </>,
+          )}
+        </>
+      )}
+      <button type="button" className="icon-btn dash-reco-close" aria-label="Empfehlung schließen" onClick={done(closeRecommendation)}>
+        <svg viewBox="0 0 24 24" width="16" height="16" aria-hidden>
+          <path d="M6 6l12 12M18 6L6 18" stroke="currentColor" strokeWidth="2" strokeLinecap="round" />
+        </svg>
+      </button>
+      {guide.sheet}
+    </aside>
+  );
 }
 
-const CLOUD_HINT_KEY = 'scriptavelle.cloudHint.hidden';
-
-/** Hinweis für Gäste: Dokumente liegen nur auf diesem Gerät. */
-function CloudHint() {
+/** Erster Start als Web-App ohne lokale Dokumente: Safari und Web-App haben getrennte Speicher (Abschnitt 06). */
+function SafariMoveCard({ onImport }: { onImport: () => void }) {
   const auth = useAuth();
-  const [hidden, setHidden] = useState(() => {
+  const [closed, setClosed] = useState(() => {
     try {
-      return Number(localStorage.getItem(CLOUD_HINT_KEY) ?? 0) > Date.now();
+      return sessionStorage.getItem('scriptavelle.safariMove.closed') === '1';
     } catch {
       return false;
     }
   });
-  if (auth.status !== 'signed-out' || hidden) return null;
+  if (closed) return null;
   return (
-    <aside className="cloud-hint" aria-label="Cloud-Speicherung">
-      <svg viewBox="0 0 24 24" width="26" height="26" aria-hidden>
-        <path d="M7 18.5h10.2a4.3 4.3 0 00.6-8.56A6 6 0 006.3 9.2 4.7 4.7 0 007 18.5z" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinejoin="round" />
-      </svg>
-      <div>
-        <strong>Deine Dokumente liegen nur auf diesem Gerät.</strong>
-        <p>Mit einem kostenlosen Konto – auch ganz ohne E-Mail-Adresse – sind Dokumente, Handschriften und Einstellungen in der Cloud gesichert und auf iPad, Mac und Smartphone verfügbar.</p>
-        <div className="button-row">
-          <button type="button" className="btn btn-primary btn-small" onClick={() => navigate(routes.account('registrieren'))}>
-            Kostenlos registrieren
-          </button>
-          <button type="button" className="btn btn-ghost btn-small" onClick={() => navigate(routes.account('anmelden'))}>
+    <aside className="dash-reco safari-move" aria-label="Aus Safari übernehmen">
+      <AppIcon size={40} />
+      <div className="dash-reco-text">
+        <strong>Schon in Safari gearbeitet?</strong>
+        <span>
+          Die Web-App hat einen eigenen Speicher. Hol deine Dokumente {auth.status === 'disabled' ? 'mit einer Sicherung' : 'mit deinem Konto oder einer Sicherung'} hierher.
+        </span>
+      </div>
+      <div className="dash-reco-actions">
+        {auth.status === 'signed-out' && (
+          <button type="button" className="btn btn-secondary btn-small" onClick={() => navigate(routes.account('anmelden'))} data-action="safari-login">
             Anmelden
           </button>
-          <button
-            type="button"
-            className="btn btn-ghost btn-small"
-            onClick={() => {
-              try {
-                localStorage.setItem(CLOUD_HINT_KEY, String(Date.now() + 14 * 86400_000));
-              } catch {
-                /* egal */
-              }
-              setHidden(true);
-            }}
-          >
-            Später
-          </button>
-        </div>
+        )}
+        <button type="button" className="btn btn-secondary btn-small" onClick={onImport} data-action="safari-import">
+          Sicherung importieren
+        </button>
       </div>
+      <button
+        type="button"
+        className="icon-btn dash-reco-close"
+        aria-label="Hinweis schließen"
+        onClick={() => {
+          try {
+            sessionStorage.setItem('scriptavelle.safariMove.closed', '1');
+          } catch {
+            /* egal */
+          }
+          setClosed(true);
+        }}
+      >
+        <svg viewBox="0 0 24 24" width="16" height="16" aria-hidden>
+          <path d="M6 6l12 12M18 6L6 18" stroke="currentColor" strokeWidth="2" strokeLinecap="round" />
+        </svg>
+      </button>
     </aside>
   );
 }

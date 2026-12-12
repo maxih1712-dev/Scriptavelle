@@ -2,9 +2,9 @@ import { useState } from 'react';
 import { BRAND } from '../branding/brand';
 import { BrandLogo } from '../components/Brand';
 import { Dialog, Segmented, Toggle } from '../components/ui';
-import { clearLocalLibrary, exportLibrary } from '../data/docs';
-import { DEFAULT_PREFS, getPrefs, setPrefs, usePrefs, type IntroMode, type ThemePref } from '../data/prefs';
-import { downloadFile } from '../export/deliver';
+import { clearLocalLibrary } from '../data/docs';
+import { BackupControls } from '../components/BackupUi';
+import { DEFAULT_PREFS, setPrefs, usePrefs, type IntroMode, type ThemePref } from '../data/prefs';
 import { navigate, routes } from '../router';
 import { useAuth } from '../backend/auth';
 import { InstallSection } from '../components/PwaUi';
@@ -24,12 +24,6 @@ export function SettingsPage() {
   const [fbState, setFbState] = useState<{ kind: 'ok' | 'error'; text: string } | null>(null);
   const [fbBusy, setFbBusy] = useState(false);
 
-  const exportAll = async () => {
-    const data = { app: BRAND.product, exportedAt: new Date().toISOString(), ...exportLibrary(), prefs: getPrefs() };
-    const file = new File([JSON.stringify(data, null, 2)], `${BRAND.product}-Sicherung-${new Date().toISOString().slice(0, 10)}.json`, { type: 'application/json' });
-    const r = await downloadFile(file);
-    setMsg(r.kind === 'error' ? r.message : 'Sicherung gespeichert. Du kannst sie in der Bibliothek über „Importieren“ wieder einlesen.');
-  };
 
   return (
     <div className="simple-page">
@@ -171,12 +165,14 @@ export function SettingsPage() {
           </section>
         )}
         <InstallSection />
-        <section className="card-section">
-          <h2>Daten auf diesem Gerät</h2>
+        <section className="card-section" id="sicherung">
+          <h2>Sicherung</h2>
+          <p className="hint">
+            Eine Sicherung ist eine Datei, die du später wieder importieren kannst – auf diesem Gerät, in der Web-App oder auf einem anderen Gerät. Sie enthält deine Dokumente, Ordner,
+            eigenen Handschriften und Schriften, Schreibprofile und Papiervorlagen. Keine Zugangsdaten. Eine exportierte PDF ersetzt keine Sicherung.
+          </p>
+          <BackupControls />
           <div className="button-row">
-            <button type="button" className="btn btn-secondary" onClick={exportAll}>
-              Alle Daten exportieren (JSON)
-            </button>
             <button type="button" className="btn btn-ghost danger-text" onClick={() => setConfirmClear(true)}>
               Lokale Daten löschen …
             </button>

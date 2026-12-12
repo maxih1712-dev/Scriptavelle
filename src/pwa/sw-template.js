@@ -17,8 +17,18 @@ self.addEventListener('install', (event) => {
 self.addEventListener('activate', (event) => {
   event.waitUntil(
     (async () => {
+      // Die vorherige App-Hülle bleibt einen Versionswechsel lang erhalten: Noch offene Tabs der
+      // alten Version können so nachgeladene Programmteile weiter laden (kein Absturz beim Update).
+      const meta = await caches.open('scriptavelle-meta');
+      const prevRes = await meta.match('active-version');
+      const prev = prevRes ? await prevRes.text() : null;
+      if (prev !== VERSION) await meta.put('active-version', new Response(VERSION));
+      const keep = new Set([SHELL_CACHE]);
+      if (prev && prev !== VERSION) keep.add(`scriptavelle-shell-${prev}`);
       const keys = await caches.keys();
-      await Promise.all(keys.filter((k) => k.startsWith('scriptavelle-shell-') && k !== SHELL_CACHE).map((k) => caches.delete(k)));
+      // Erste Aktivierung nach 2.0 (Vorversion unbekannt): alte Hüllen dieses eine Mal behalten,
+      // beim nächsten Versionswechsel werden sie aufgeräumt.
+      if (prev) await Promise.all(keys.filter((k) => k.startsWith('scriptavelle-shell-') && !keep.has(k)).map((k) => caches.delete(k)));
       await self.clients.claim();
     })(),
   );
