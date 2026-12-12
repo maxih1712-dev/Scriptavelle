@@ -34,6 +34,7 @@ Die E2E-Tests brauchen Playwright (`npm i -D playwright && npx playwright instal
 
 | Datei | Inhalt |
 | --- | --- |
+| [docs/DESIGN_SYSTEM.md](docs/DESIGN_SYSTEM.md) | **Design System 1.0 – verbindlich für jede UI-Änderung:** Marke, Farbvariablen, Typografie, Komponenten, Bewegung, Corporate Language, geprüfte Zustände |
 | [DEPLOYMENT.md](DEPLOYMENT.md) | Supabase einrichten, Migrationen, Admin, Auth-Mails, Hosting, Sicherheit, Monitoring, benötigte Zugangsdaten |
 | [PROJECT_STATUS.md](PROJECT_STATUS.md) | Erledigt / offen, Entscheidungen, bekannte Probleme, Testergebnisse, nächste Schritte |
 | [docs/TESTBERICHT.md](docs/TESTBERICHT.md) | Testergebnisse 2.0, was simuliert ist, manuelle Prüfliste |
