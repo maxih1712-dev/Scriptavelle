@@ -15,12 +15,19 @@
 
 | Block | Stand | Commit |
 | --- | --- | --- |
-| A Startlogik, Intro, Demo, Markenhinweis | erledigt (Designhandbuch folgt mit B) | `5046e22` |
-| B Übersicht, Text einfügen, Goodnotes | offen | |
+| A Startlogik, Intro, Demo, Markenhinweis | erledigt | `5046e22`, `8bee07c` |
+| B Übersicht, Text einfügen, Goodnotes, Leiste | erledigt (E2E alle grün, 3 Browser) | `2b40793` |
+| Design System 1.0 (`docs/DESIGN_SYSTEM.md`) | erledigt, im README verlinkt; `--muted`/`--focus` für Kontrast angepasst | `11a4d92` |
 | C Home-Bildschirm-Anleitung, Sicherung, Offline | offen | |
 | D Konto, Registrierung, Sync-Status | offen | |
 | E Tabellen-Kopfzeile, Wortzähler, Mobil | offen | |
 | F Fachordner, KI-Plan, Abnahme, Version 2.1.0 | offen | |
+
+**Block B (Kurz):** Übersicht `src/pages/Dashboard.tsx` (`.quick-row`, Klassen `home`/`no-resume` statt `:has()` – WebKit!),
+Einfügen `src/data/quick.ts` + `src/components/PasteSheet.tsx`, Goodnotes-Schnellteilen `src/export/goodnotes.ts`
+(Schlüssel `scriptavelle.goodnotes.last`) + `.gn-split` im Editor. Schmale Leiste: CSS-`order` in `platform.css`
+(Zeile 1 Zurück/Titel/Goodnotes/Export, Zeile 2 Ansicht/Stil/Status). Prüfskripte im Scratchpad `v21/`
+(`dashcheck`, `pastecheck`, `editorcheck`, `gncheck`).
 
 **Startlogik (Block A):** `public/boot.js` (synchron, vor dem ersten Bild) + `src/start.ts`.
 Marker `scriptavelle.used` (Editor geöffnet). Neutraler Start `#/` → Web-App/Wiederkehrer nach `#/start`,
