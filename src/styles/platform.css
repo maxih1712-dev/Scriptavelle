@@ -531,3 +531,10 @@ img.avatar { object-fit: cover; display: block; background: var(--chip); }
 .folder-head .folder-profile { flex-basis: 100%; order: 3; margin: -6px 0 0; font-size: 14px; color: var(--muted); }
 .folder-head .folder-profile strong { color: var(--text); font-weight: 600; }
 .folder-form .field .hint { font-size: 13px; color: var(--muted); }
+
+/* Touch (iPad/Telefon): Bedienelemente der Übersicht ≥ 44 px (§12) */
+@media (pointer: coarse) {
+  .sync-badge { min-height: 44px; min-width: 44px; justify-content: center; }
+  .select.small { min-height: 44px; }
+  .segmented.small button { min-height: 44px; min-width: 44px; }
+}

@@ -2,7 +2,10 @@
 
 > **Zuerst lesen.** Diese Datei ist der Einstiegspunkt, um nahtlos weiterzuarbeiten.
 
-## ★ Aktuell: Scriptavelle 2.1.0 (Release-Kandidat in Arbeit)
+## ★ Aktuell: Scriptavelle 2.1.0 – Release-Kandidat fertig, wartet auf Gerätetest und Freigabe
+
+**Nächster Schritt:** Nur noch Gerätetest (Checkliste in `docs/RELEASE_2.1_BERICHT.md`, Abschnitt 5) und ausdrückliche Freigabe
+des Owners für `main`. Ohne Freigabe nichts veröffentlichen.
 
 - **Auftrag:** Masterprompt v2 für 2.1 (16 Abschnitte, Blöcke A–F). Zieltermin RC: Mo, 14.12.2026.
   Kein Push auf `main` ohne ausdrückliche Freigabe des Auftraggebers.
@@ -23,7 +26,7 @@
 | E Tabellen-Kopfzeile, Wortzähler, Mobil, iPad | erledigt (E2E inkl. Testfall 2 + 3 grün, 3 Profile; `ipadcheck`, `mobilecheck`, `tidycheck` grün) | siehe Log |
 | F1 Fachordner (§14A) | erledigt (Unit 9 Tests, E2E „Fachordner“ grün in 3 Profilen) | siehe Log |
 | F2 KI-Plan (§14B), Version 2.1.0, CHANGELOG | erledigt | siehe Log |
-| F3 Gesamttest §15, Vorher/Nachher, Abschlussbericht §16 | **in Arbeit** – nächster Schritt: Regression (build, lint, vitest, e2e, test:db, Sync-PG, Konto-E2E, ipadcheck, mobilecheck) | |
+| F3 Gesamttest §15, Vorher/Nachher, Abschlussbericht §16 | erledigt – Bericht `docs/RELEASE_2.1_BERICHT.md`, Bilder `docs/screenshots/v2.1/` | siehe Log |
 
 **Block B (Kurz):** Übersicht `src/pages/Dashboard.tsx` (`.quick-row`, Klassen `home`/`no-resume` statt `:has()` – WebKit!),
 Einfügen `src/data/quick.ts` + `src/components/PasteSheet.tsx`, Goodnotes-Schnellteilen `src/export/goodnotes.ts`
