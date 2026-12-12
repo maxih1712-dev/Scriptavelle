@@ -45,6 +45,7 @@ import { fontSelectPatch, SettingsPanel } from "../components/SettingsPanel";
 import type { GlyphFont } from "../engine/hb";
 import { layoutDocument } from "../engine/layout";
 import { hasBold, normalizeText, stripBold } from "../engine/parse";
+import { markUsed } from "../start";
 import { convertClipboard } from "../engine/paste";
 import type { DocumentLayout, Settings } from "../engine/types";
 import { downloadFile } from "../export/deliver";
@@ -168,6 +169,8 @@ const PanelIcon = ({ side }: { side: "left" | "right" }) => (
 
 export function Editor({ doc }: { doc: DocRecord }) {
   const mode = useMode();
+  // Startentscheidung: wer den Editor einmal geöffnet hat, startet künftig in der Übersicht
+  useEffect(markUsed, []);
   const [panels, setPanelsState] = useState(readPanels);
   const [focusMode, setFocusMode] = useState(false);
   const setPanels = (patch: Partial<{ text: boolean; style: boolean }>) =>

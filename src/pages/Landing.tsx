@@ -26,15 +26,43 @@ const PREVIEW_FONTS = [
 const COMPARE = ['clean', 'everyday', 'quick', 'fountain', 'pencil'];
 const COMPARE_TEXT = 'Die Würde des Menschen ist unantastbar.';
 
-async function startWriting() {
-  await initDocs();
-  // Vorhandenes, noch unverändertes Beispiel wiederverwenden statt immer neue Kopien anzulegen
-  const existing = allDocs().find((d) => d.sample && !d.deletedAt);
-  if (existing) {
-    navigate(routes.doc(existing.id));
-    return existing;
+/** Zustand der Demo „Probier es aus“ – bestimmt, womit „Jetzt losschreiben“ startet. */
+interface DemoState {
+  text: string;
+  fontId: string;
+  style: string;
+  /** Hat die Person Text, Schrift oder Stil bewusst verändert? */
+  touched: boolean;
+}
+const DEMO_DEFAULT: DemoState = { text: 'Heute lerne ich für die Mathearbeit: x² − 5x + 6 = 0', fontId: 'mynerve', style: 'everyday', touched: false };
+
+/** Einstellungen eines neuen Dokuments aus der Demo: gleiche Schrift, gleicher Stil, gleiche Variante wie die Vorschau. */
+function demoSettings(demo: Pick<DemoState, 'fontId' | 'style'>): Settings {
+  const values = STYLE_PRESETS.find((p) => p.id === demo.style)?.values ?? {};
+  return { ...DEFAULT_SETTINGS, ...STARTERS[0].settings, ...values, stylePreset: demo.style, fontId: demo.fontId, seed: DEMO_SEED } as Settings;
+}
+const DEMO_SEED = 3;
+
+let opening = false;
+async function startWriting(demo?: DemoState) {
+  if (opening) return; // doppeltes Antippen erzeugt kein zweites Dokument
+  opening = true;
+  try {
+    await initDocs();
+    if (demo?.touched) {
+      // Eigene Eingabe übernehmen – auch bewusst geleert (dann leeres Blatt mit gewählter Schrift)
+      return await openNewDoc({ text: demo.text.trim() ? demo.text : '', settings: demoSettings(demo) });
+    }
+    // Vorhandenes, noch unverändertes Beispiel wiederverwenden statt immer neue Kopien anzulegen
+    const existing = allDocs().find((d) => d.sample && !d.deletedAt);
+    if (existing) {
+      navigate(routes.doc(existing.id));
+      return existing;
+    }
+    return await openNewDoc({ text: SAMPLE_TEXT, title: 'Mein erstes Blatt', sample: true, settings: { ...DEFAULT_SETTINGS, ...STARTERS[0].settings } as Settings });
+  } finally {
+    window.setTimeout(() => (opening = false), 800);
   }
-  return openNewDoc({ text: SAMPLE_TEXT, title: 'Mein erstes Blatt', sample: true, settings: { ...DEFAULT_SETTINGS, ...STARTERS[0].settings } as Settings });
 }
 
 function Canvas({ draw, className, label }: { draw: (c: HTMLCanvasElement) => void; className?: string; label: string }) {
@@ -45,35 +73,40 @@ function Canvas({ draw, className, label }: { draw: (c: HTMLCanvasElement) => vo
   return <canvas ref={ref} className={className} role="img" aria-label={label} />;
 }
 
-function TryIt({ r }: { r: HandRenderer | null }) {
-  const [text, setText] = useState('Heute lerne ich für die Mathearbeit: x² − 5x + 6 = 0');
-  const [fontId, setFontId] = useState('mynerve');
-  const [style, setStyle] = useState('everyday');
+function TryIt({ r, demo, onChange, onOpen }: { r: HandRenderer | null; demo: DemoState; onChange: (d: DemoState) => void; onOpen: () => void }) {
+  const { text, fontId, style } = demo;
+  const set = (p: Partial<DemoState>) => onChange({ ...demo, ...p, touched: true });
   const values = STYLE_PRESETS.find((p) => p.id === style)!.values;
   return (
     <div className="try">
       <label className="try-input">
         <span className="group-label">Dein Text</span>
-        <textarea className="text-field textarea" value={text} maxLength={160} rows={3} onChange={(e) => setText(e.target.value)} />
+        <textarea className="text-field textarea" value={text} maxLength={160} rows={3} onChange={(e) => set({ text: e.target.value })} />
       </label>
       <div className="try-options">
         <div className="chips wrap" role="radiogroup" aria-label="Handschrift">
           {PREVIEW_FONTS.map((f) => (
-            <button key={f.id} type="button" role="radio" aria-checked={fontId === f.id} className={`chip${fontId === f.id ? ' active' : ''}`} onClick={() => setFontId(f.id)}>
+            <button key={f.id} type="button" role="radio" aria-checked={fontId === f.id} className={`chip${fontId === f.id ? ' active' : ''}`} onClick={() => set({ fontId: f.id })}>
               {f.label}
             </button>
           ))}
         </div>
         <div className="chips wrap" role="radiogroup" aria-label="Schreibstil">
           {STYLE_PRESETS.filter((p) => p.id !== 'math').map((p) => (
-            <button key={p.id} type="button" role="radio" aria-checked={style === p.id} className={`chip${style === p.id ? ' active' : ''}`} onClick={() => setStyle(p.id)}>
+            <button key={p.id} type="button" role="radio" aria-checked={style === p.id} className={`chip${style === p.id ? ' active' : ''}`} onClick={() => set({ style: p.id })}>
               {p.label}
             </button>
           ))}
         </div>
       </div>
       <div className="try-out paper-strip">
-        {r ? <Canvas className="try-canvas" label={`Vorschau: ${text}`} draw={(c) => r.snippet(c, text || ' ', { ...values, fontId, seed: 3 }, { maxScale: 2.2 })} /> : <div className="sheet-skeleton small" />}
+        {r ? <Canvas className="try-canvas" label={`Vorschau: ${text}`} draw={(c) => r.snippet(c, text || ' ', { ...values, fontId, seed: DEMO_SEED }, { maxScale: 2.2 })} /> : <div className="sheet-skeleton small" />}
+      </div>
+      <div className="try-actions">
+        <button type="button" className="btn btn-primary" onClick={onOpen} data-action="demo-open">
+          Im Editor öffnen
+        </button>
+        <span className="hint">{text.trim() ? 'Übernimmt deinen Text mit dieser Schrift und diesem Stil.' : 'Öffnet ein leeres Blatt mit dieser Schrift und diesem Stil.'}</span>
       </div>
     </div>
   );
@@ -172,6 +205,8 @@ const faqFor = (accounts: boolean): { q: string; a: ReactNode }[] => [
 
 export function Landing() {
   const auth = useAuth();
+  const [demo, setDemo] = useState<DemoState>(DEMO_DEFAULT);
+  const write = () => void startWriting(demo);
   const lib = useLibrary();
   const hasDocs = lib.docs.some((d) => !d.sample);
   const lower = useRef<HTMLDivElement>(null);
@@ -207,7 +242,7 @@ export function Landing() {
   return (
     <div className="landing" ref={root}>
       <header className="land-top">
-        <a href="#/" className="land-brand" aria-label={`${BRAND.product} – Startseite`}>
+        <a href="#/willkommen" className="land-brand" aria-label={`${BRAND.product} – Startseite`}>
           <BrandLogo size={30} sub />
         </a>
         <nav className="land-nav" aria-label="Seitennavigation">
@@ -233,7 +268,7 @@ export function Landing() {
             </>
           ) : (
             <>
-              <button type="button" className="btn btn-primary" onClick={() => (hasDocs || auth.status === 'signed-in' ? navigate(routes.dashboard()) : startWriting())}>
+              <button type="button" className="btn btn-primary" onClick={() => (hasDocs || auth.status === 'signed-in' ? navigate(routes.dashboard()) : write())}>
                 {hasDocs || auth.status === 'signed-in' ? 'Zur Bibliothek' : 'Jetzt losschreiben'}
               </button>
               {auth.status === 'signed-in' && <AccountButton />}
@@ -245,7 +280,6 @@ export function Landing() {
       <main>
         <section className="land-hero">
           <div className="hero-copy">
-            <p className="eyebrow">{BRAND.slogan}</p>
             <h1>
               Your words.
               <br />
@@ -253,7 +287,7 @@ export function Landing() {
             </h1>
             <p className="hero-lead">{BRAND.product} verwandelt getippten Text in natürliche Handschrift auf echtem Heftpapier – mit Formeln, Graphen und deiner eigenen Schrift. Fertig für Goodnotes.</p>
             <div className="hero-cta">
-              <button type="button" className="btn btn-primary btn-large" onClick={() => void startWriting()}>
+              <button type="button" className="btn btn-primary btn-large" onClick={write}>
                 Jetzt losschreiben
               </button>
               {hasDocs ? (
@@ -274,7 +308,7 @@ export function Landing() {
         <section className="land-section" id="ausprobieren">
           <h2>Probier es aus</h2>
           <p className="section-lead">Tippe etwas ein und wähle Schrift und Stil – die Vorschau entsteht direkt hier in deinem Browser.</p>
-          <TryIt r={r} />
+          <TryIt r={r} demo={demo} onChange={setDemo} onOpen={() => void startWriting({ ...demo, touched: true })} />
         </section>
 
         <section className="land-section">
@@ -397,10 +431,10 @@ export function Landing() {
         </section>
 
         <section className="land-cta">
-          <h2>Make it yours.</h2>
+          <h2>{BRAND.campaign}</h2>
           <p>{accounts ? 'Leg direkt los – und erstelle ein Konto, wenn du deine Blätter auf allen Geräten haben möchtest.' : 'Leg direkt los – deine Blätter werden auf diesem Gerät gespeichert.'}</p>
           <div className="hero-cta center">
-            <button type="button" className="btn btn-primary btn-large" onClick={() => void startWriting()}>
+            <button type="button" className="btn btn-primary btn-large" onClick={write}>
               Jetzt losschreiben
             </button>
             {accounts && auth.status === 'signed-out' && (
@@ -420,8 +454,9 @@ export function Landing() {
       <footer className="land-foot">
         <div>
           <BrandLogo size={24} />
-          <p className="hint">
-            {BRAND.claim} Ein Produkt von {BRAND.studio}.
+          <p className="hint">{BRAND.claim}</p>
+          <p className="brand-attribution">
+            {BRAND.attribution} · Version {__APP_VERSION__}
           </p>
         </div>
         <div className="foot-links">

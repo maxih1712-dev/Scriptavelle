@@ -5,7 +5,13 @@
 export const BRAND = {
   product: 'Scriptavelle',
   studio: 'MHL Interactive',
-  slogan: 'Make it yours.',
+  /** Dachmarke (laut Markenblatt nur im Absenderbereich, ohne eigenes Logo, solange das Original fehlt). */
+  umbrella: 'MINT-Cochem',
+  /** Verbindlicher Markenhinweis für Footer und „Über Scriptavelle“. */
+  attribution: 'MHL Interactive · Part of MINT-Cochem',
+  /** Kampagnenzeile 2.1 – höchstens einmal in der Ankündigung verwenden. */
+  campaign: 'Make it yours.',
+  /** Maßgeblicher Produktclaim. */
   claim: 'Your words. Your style.',
   /** Kurzbeschreibung (Meta-Tags, Manifest) */
   description: 'Verwandelt getippten Text – auch Mathe – in natürlich wirkende Handschrift auf echtem Papier. Als PDF für Goodnotes, zum Drucken und Teilen.',

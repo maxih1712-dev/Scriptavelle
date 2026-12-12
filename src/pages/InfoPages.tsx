@@ -53,6 +53,10 @@ export function AboutPage() {
               <dt>Entwickelt von</dt>
               <dd>{BRAND.studio}</dd>
             </div>
+            <div>
+              <dt>Gehört zu</dt>
+              <dd>{BRAND.umbrella}</dd>
+            </div>
           </dl>
         </section>
         <section>
@@ -81,6 +85,7 @@ export function AboutPage() {
           <a href={`#/${routes.legal('impressum')}`}>Impressum</a> · <a href={`#/${routes.legal('datenschutz')}`}>Datenschutz</a> ·{' '}
           <a href={`#/${routes.legal('nutzungsbedingungen')}`}>Nutzungsbedingungen</a>
         </p>
+        <p className="brand-attribution">{BRAND.attribution}</p>
         <p className="about-copy">© 2026 {BRAND.studio}. Alle Rechte vorbehalten.</p>
       </main>
     </div>

@@ -4,7 +4,7 @@
 import { useSyncExternalStore } from 'react';
 
 export type Route =
-  | { name: 'landing' }
+  | { name: 'landing'; neutral?: boolean }
   | { name: 'dashboard'; view: string }
   | { name: 'editor'; id: string }
   | { name: 'account'; tab: string }
@@ -24,6 +24,9 @@ export function parseHash(hash: string): Route {
   switch (parts[0]) {
     case undefined:
     case '':
+      // neutraler Start: src/start.ts entscheidet zwischen Übersicht und Startseite
+      return { name: 'landing', neutral: true };
+    case 'willkommen':
       return { name: 'landing' };
     case 'start':
     case 'bibliothek':
@@ -83,7 +86,8 @@ export function navigate(path: string, replace = false) {
 }
 
 export const routes = {
-  landing: () => '',
+  /** Öffentliche Startseite als bewusster Einstieg (ohne automatische Weiterleitung). */
+  landing: () => 'willkommen',
   dashboard: (view = 'alle') => (view === 'alle' ? 'start' : `start/${encodeURIComponent(view)}`),
   doc: (id: string) => `doc/${encodeURIComponent(id)}`,
   account: (tab = 'profil') => `konto/${tab}`,

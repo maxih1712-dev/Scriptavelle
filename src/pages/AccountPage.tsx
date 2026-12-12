@@ -71,7 +71,7 @@ function AuthLayout({ title, lead, children }: { title: string; lead?: ReactNode
       </aside>
       <main className="auth-main">
         <header className="auth-top">
-          <a href="#/" className="auth-logo" aria-label={`${BRAND.product} – Startseite`}>
+          <a href="#/willkommen" className="auth-logo" aria-label={`${BRAND.product} – Startseite`}>
             <BrandLogo size={28} />
           </a>
           <button type="button" className="btn btn-ghost btn-small" onClick={() => navigate(routes.dashboard())}>

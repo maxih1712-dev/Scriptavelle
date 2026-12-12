@@ -13,6 +13,8 @@ import { initBackend } from './backend/session';
 import { GuestClaimDialog, SystemBanners } from './components/Banners';
 import { UpdateToast } from './components/PwaUi';
 import { IntroGate } from './intro/IntroGate';
+import { allDocs } from './data/docs';
+import { markUsed, neutralGoesToOverview } from './start';
 
 const SettingsPage = lazy(() => import('./pages/SettingsPage').then((m) => ({ default: m.SettingsPage })));
 const AccountPage = lazy(() => import('./pages/AccountPage').then((m) => ({ default: m.AccountPage })));
@@ -45,6 +47,35 @@ function EditorRoute({ id }: { id: string }) {
       </div>
     );
   return <Editor key={doc.id} doc={doc} />;
+}
+
+/**
+ * Neutraler Start (#/): Wiederkehrende Nutzer mit eigener Arbeit gelangen zur Übersicht,
+ * Erstbesucher sehen die Startseite. Wartet höchstens kurz auf die lokale Bibliothek,
+ * damit langsame Speicher die Oberfläche nicht blockieren.
+ */
+function NeutralStart() {
+  const [decided, setDecided] = useState<'landing' | null>(null);
+  useEffect(() => {
+    let alive = true;
+    const fallback = window.setTimeout(() => alive && setDecided('landing'), 1500);
+    initDocs()
+      .catch(() => undefined)
+      .then(() => {
+        if (!alive) return;
+        window.clearTimeout(fallback);
+        if (neutralGoesToOverview(allDocs())) {
+          markUsed();
+          navigate(routes.dashboard(), true);
+        } else setDecided('landing');
+      });
+    return () => {
+      alive = false;
+      window.clearTimeout(fallback);
+    };
+  }, []);
+  if (!decided) return <div className="page-loading" aria-busy="true" />;
+  return <Landing />;
 }
 
 export default function App() {
@@ -83,7 +114,7 @@ export default function App() {
       page = <LegalPage page={route.page} />;
       break;
     case 'landing':
-      page = <Landing />;
+      page = route.neutral ? <NeutralStart /> : <Landing />;
       break;
     case 'dashboard':
     default:

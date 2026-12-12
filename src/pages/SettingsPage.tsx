@@ -59,9 +59,9 @@ export function SettingsPage() {
             value={prefs.introMode}
             onChange={(introMode) => setPrefs({ introMode, introSet: true })}
             options={[
-              { value: 'auto', label: 'Automatisch', title: 'Beim ersten Besuch vollständig, danach kurz' },
-              { value: 'full', label: 'Vollständig', title: 'Vollständige Startanimation (einmal pro Sitzung)' },
-              { value: 'short', label: 'Kurz', title: 'Kurze Startanimation (einmal pro Sitzung)' },
+              { value: 'auto', label: 'Einmalig', title: 'Nur beim ersten Besuch auf diesem Gerät' },
+              { value: 'full', label: 'Vollständig', title: 'Vollständige Startanimation bei jedem neuen Besuch der Startseite' },
+              { value: 'short', label: 'Kurz', title: 'Kurze Startanimation bei jedem neuen Besuch der Startseite' },
               ...(prefs.introMode === 'first' ? [{ value: 'first' as IntroMode, label: 'Erster Besuch', title: 'Nur beim ersten Besuch auf diesem Gerät' }] : []),
               { value: 'off', label: 'Aus', title: 'Animation deaktivieren' },
             ]}
@@ -69,9 +69,9 @@ export function SettingsPage() {
           <p className="hint">
             {
               {
-                auto: 'Beim ersten Besuch die vollständige Startanimation (rund 5,5 Sekunden), danach einmal pro Sitzung die Kurzfassung (rund 2,5 Sekunden). Jederzeit mit „Überspringen“ oder Esc abbrechbar.',
-                full: 'Vollständige Startanimation, einmal pro Sitzung. Jederzeit mit „Überspringen“ oder Esc abbrechbar.',
-                short: 'Kurze Startanimation (rund 2,5 Sekunden), einmal pro Sitzung.',
+                auto: 'Die Startanimation läuft nur beim ersten Besuch auf diesem Gerät. Danach startest du direkt in der Übersicht. Mit „Überspringen“ oder Esc jederzeit abbrechbar.',
+                full: 'Vollständige Startanimation bei jedem neuen Besuch der Startseite im Browser, höchstens einmal pro Sitzung. Nicht in der Web-App und nicht beim direkten Öffnen eines Dokuments.',
+                short: 'Kurze Startanimation (rund 2,5 Sekunden) bei jedem neuen Besuch der Startseite im Browser, höchstens einmal pro Sitzung.',
                 first: 'Die Startanimation läuft nur beim allerersten Besuch auf diesem Gerät.',
                 off: 'Keine Startanimation.',
               }[prefs.introMode]
