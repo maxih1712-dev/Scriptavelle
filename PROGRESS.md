@@ -22,7 +22,8 @@
 | D Konto, Registrierung, Sync-Status | erledigt (Konto-E2E 38 Prüfungen gegen lokale Testumgebung grün, `test:db` grün, Sync-Tests mit Postgres 11/11) | siehe Log |
 | E Tabellen-Kopfzeile, Wortzähler, Mobil, iPad | erledigt (E2E inkl. Testfall 2 + 3 grün, 3 Profile; `ipadcheck`, `mobilecheck`, `tidycheck` grün) | siehe Log |
 | F1 Fachordner (§14A) | erledigt (Unit 9 Tests, E2E „Fachordner“ grün in 3 Profilen) | siehe Log |
-| F2 KI-Plan, Regression, Version 2.1.0, Bericht | **in Arbeit** – nächster Schritt: `docs/AI_ARCHITECTURE.md` ergänzen, dann Gesamttest | |
+| F2 KI-Plan (§14B), Version 2.1.0, CHANGELOG | erledigt | siehe Log |
+| F3 Gesamttest §15, Vorher/Nachher, Abschlussbericht §16 | **in Arbeit** – nächster Schritt: Regression (build, lint, vitest, e2e, test:db, Sync-PG, Konto-E2E, ipadcheck, mobilecheck) | |
 
 **Block B (Kurz):** Übersicht `src/pages/Dashboard.tsx` (`.quick-row`, Klassen `home`/`no-resume` statt `:has()` – WebKit!),
 Einfügen `src/data/quick.ts` + `src/components/PasteSheet.tsx`, Goodnotes-Schnellteilen `src/export/goodnotes.ts`

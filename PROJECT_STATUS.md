@@ -1,7 +1,10 @@
 # Scriptavelle – Projektstatus
 
 **Produkt:** Scriptavelle („Your words. Your style.“) · **Studio:** MHL Interactive
-**Version:** 2.0.0 · **Stand:** 08.12.2026 · **Branch:** `claude/scriptavelle-v2` (noch nicht auf `main`)
+**Version:** 2.1.0 (Release-Kandidat) · **Stand:** 12.12.2026 · **Branch:** `claude/scriptavelle-v2` · Live auf `main`: 2.0.0 (`a687324`)
+
+> **2.1.0:** Änderungen siehe [CHANGELOG.md](CHANGELOG.md), Arbeitsstand und Übergabe in [PROGRESS.md](PROGRESS.md).
+> Veröffentlichung auf `main` erst nach ausdrücklicher Freigabe des Owners.
 
 ## Kurzfassung
 

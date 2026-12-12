@@ -1,6 +1,6 @@
 # Scriptavelle AI – Architekturentwurf
 
-Stand: Version 2.0. **Scriptavelle AI ist nicht aktiv.** Die App enthält nur die
+Stand: Version 2.1.0 (Plan ergänzt, §14B). **Scriptavelle AI ist nicht aktiv.** Die App enthält nur die
 Ankündigung „Scriptavelle AI – Think it. Write it. – Demnächst verfügbar“ (`#/ai`) mit
 einer **gekennzeichneten Demo aus vorbereiteten, von Hand geschriebenen Beispieltexten**
 (`src/pages/InfoPages.tsx`). Es gibt keinen KI-Aufruf, keinen API-Schlüssel und keine
@@ -92,3 +92,54 @@ Browser (Editor)                         Supabase
 4. Schalter `ai` zunächst nur für Owner/Admin testen, dann freigeben.
 
 Bis dahin bleibt es bei der Ankündigung; produktive KI-Anfragen sind nicht eingebaut.
+
+---
+
+## Ergänzung 2.1: Ablauf „Frage → Antwort bearbeiten → In Handschrift übernehmen“
+
+Nur Planung. In 2.1 gibt es **keinen** KI-Aufruf, **kein** Anbieter-SDK im Bundle, keinen
+Schlüssel im Client, kein Gratis-Kontingent und keine erfundenen Antworten. Die vorhandene
+Seite `#/ai` bleibt als „Demnächst verfügbar“ mit der Kennzeichnung
+„Demo · vorbereitete Beispiele, keine echte KI“ und lässt sich über `ai_teaser` ausblenden.
+
+### Schritte für Nutzerinnen und Nutzer
+
+1. **Frage stellen** – im Editor-Panel „Scriptavelle AI“ (nur mit Flag `ai` und Konto).
+   Optional: **„Markierten Text mitsenden“**. Ohne Markierung geht nur die Frage raus.
+2. **Antwort ansehen und bearbeiten** – die Antwort erscheint in einem eigenen, editierbaren
+   Feld (nicht im Dokument). Anzeige: Anbieter, Zeichenzahl, „Von einer KI erstellt – bitte prüfen“.
+3. **In Handschrift übernehmen** – „Einfügen an der Cursorposition“, „Markierung ersetzen“
+   oder „Verwerfen“. Erst dieser Tipp verändert das Dokument; „Rückgängig“ wie beim
+   Formatieren (15 s). Danach ist es normaler Dokumenttext und wird wie jeder Text gerendert.
+
+### Nur ausdrücklich ausgewählten Text übergeben
+
+- Der Client liest ausschließlich `textarea.value.slice(selectionStart, selectionEnd)` im Moment
+  des Absendens. Kein Zugriff auf `allDocs()`, Titel, Ordner, andere Dokumente oder den Verlauf.
+- Vor dem Senden zeigt das Panel genau den Ausschnitt, der übertragen wird
+  („Wird gesendet: 312 Zeichen“, aufklappbar). Grenze z. B. 4 000 Zeichen; mehr → Hinweis statt Kürzen.
+- Anfrage-Objekt (Vorschlag): `{ question: string, selection?: string, locale: 'de' }` – sonst nichts.
+  Keine Dokument-ID, keine Gerätedaten. Serverseitig wird es nicht gespeichert (nur Metadaten, s. o.).
+- Die lokale Funktion **„Formatierung optimieren“** (`src/engine/tidy.ts`) bleibt vollständig
+  unabhängig und funktioniert offline ohne Konto.
+
+### Technische Leitplanken für die spätere Umsetzung
+
+- Panel als eigener dynamischer Import (`lazyPage`), der nur bei aktivem Flag geladen wird –
+  das initiale Bundle wächst nicht.
+- Aufruf nur über die Edge Function `ai-write` (siehe oben); der Client kennt keinen Anbieter.
+- Abbrechen per `AbortController`; offline: „Scriptavelle AI braucht eine Internetverbindung.
+  Dein Dokument ist auf diesem Gerät gespeichert.“
+- Keine unfertige KI-Funktion im öffentlichen Dashboard; bis zur Freigabe nur die Ankündigung.
+
+### Offene Entscheidungen (Owner)
+
+| Punkt | Stand |
+|---|---|
+| Anbieter (EU-Verarbeitung, AVV, kein Training mit Kundendaten) | **offen** |
+| Kosten und Betriebsgrenzen (Tages-Kontingent pro Konto, Monatsbudget, Not-Aus) | **offen** |
+| Datenschutz: Folgenabschätzung, Datenschutzerklärung, Einwilligungstext, Mindestalter | **offen** |
+| Gastnutzung (vorgeschlagen: nein, nur mit Konto) | **offen** |
+| Kennzeichnung KI-erstellter Inhalte im Dokument (z. B. Randnotiz) | **offen** |
+
+Bis diese Punkte entschieden sind, wird nichts davon gebaut oder aktiviert.
