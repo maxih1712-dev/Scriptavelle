@@ -1,0 +1,260 @@
+{
+  "_hinweis": "Zentrale Bildliste. Jedes Bild lässt sich einzeln ersetzen: Originaldatei nach media/originals/ legen, Eintrag anpassen (file, caption, credit …), dann `npm run images`. bw = Schwarz-Weiß-Umsetzung (Kanalmischung r/g/b, gamma, contrast). crop = Ausschnitt in Anteilen des Originals [x, y, Breite, Höhe]. focus = wichtiger Bildpunkt (Anteile des Ausschnitts) je Format; daraus wird object-position berechnet.",
+  "photos": {
+    "titel-ballon": {
+      "file": "ballon-paranal-eso.jpg",
+      "alt": "Ein heller Wetterballon steigt vor fast schwarzem Himmel auf, eine dünne Schnur führt hinab zu einer Person, die ihn losgelassen hat.",
+      "caption": "Start einer Radiosonde am Paranal-Observatorium, Chile, 2009.",
+      "credit": "ESO/G. Gillet",
+      "license": "CC BY 4.0",
+      "licenseUrl": "https://creativecommons.org/licenses/by/4.0/deed.de",
+      "source": "https://www.eso.org/public/images/img_4773-potw/",
+      "changes": "in Schwarz-Weiß umgesetzt, Tonwerte angepasst",
+      "bw": {
+        "r": 1.0,
+        "g": 0.18,
+        "b": -0.18,
+        "gamma": 1.55,
+        "contrast": 1.05
+      },
+      "widths": [
+        640,
+        960,
+        1280,
+        1728
+      ],
+      "focus": {
+        "landscape": [
+          0.38,
+          0.2
+        ],
+        "portrait": [
+          0.42,
+          0.3
+        ]
+      },
+      "balloon": {
+        "cx": 0.3808,
+        "cy": 0.1749,
+        "r": 0.129
+      }
+    },
+    "intro-kante": {
+      "file": "ballon-start-iusb-025.jpg",
+      "alt": "",
+      "caption": "Wetterballon-Start der Indiana University South Bend, 2024.",
+      "credit": "Indiana University South Bend (Photouploadforscience)",
+      "license": "CC BY 4.0",
+      "licenseUrl": "https://creativecommons.org/licenses/by/4.0/deed.de",
+      "source": "https://commons.wikimedia.org/wiki/File:2024-07-02_Weather_Balloon_Launch_025_(1).jpg",
+      "changes": "Ausschnitt, in Schwarz-Weiß umgesetzt, Tonwerte angepasst",
+      "crop": [
+        0.5,
+        0.0,
+        0.34,
+        0.3
+      ],
+      "bw": {
+        "r": 1.0,
+        "g": 0.1,
+        "b": -0.25,
+        "gamma": 2.1,
+        "contrast": 1.15
+      },
+      "widths": [
+        960,
+        1306
+      ]
+    },
+    "intro-sonde": {
+      "file": "ballon-sonde-iusb-027.jpg",
+      "alt": "Im Gegenlicht steigt ein Wetterballon auf, darunter hängt an einer langen Schnur die Messsonde, am Boden stehen Menschen als Silhouetten.",
+      "caption": "Ballon mit Sonde kurz nach dem Start, Indiana University South Bend, 2024.",
+      "credit": "Indiana University South Bend (Photouploadforscience)",
+      "license": "CC BY 4.0",
+      "licenseUrl": "https://creativecommons.org/licenses/by/4.0/deed.de",
+      "source": "https://commons.wikimedia.org/wiki/File:2024-07-02_Weather_Balloon_Launch_027_(1).jpg",
+      "changes": "in Schwarz-Weiß umgesetzt, Tonwerte angepasst",
+      "bw": {
+        "r": 0.85,
+        "g": 0.3,
+        "b": -0.15,
+        "gamma": 1.25,
+        "contrast": 1.1
+      },
+      "widths": [
+        960,
+        1440,
+        1920,
+        2560
+      ],
+      "focus": {
+        "landscape": [
+          0.5,
+          0.35
+        ],
+        "portrait": [
+          0.503,
+          0.4
+        ]
+      },
+      "balloon": {
+        "cx": 0.503,
+        "cy": 0.2125,
+        "r": 0.0713
+      }
+    },
+    "ballon-start": {
+      "file": "ballon-start-iusb-025.jpg",
+      "alt": "Ein großer weißer Ballon vor dunklem Himmel mit hellen Wolkenschleiern; unten hält eine Hand die Leine.",
+      "caption": "Kurz vor dem Loslassen, Ausschnitt: Wetterballon-Start der Indiana University South Bend, 2024.",
+      "credit": "Indiana University South Bend (Photouploadforscience)",
+      "license": "CC BY 4.0",
+      "licenseUrl": "https://creativecommons.org/licenses/by/4.0/deed.de",
+      "source": "https://commons.wikimedia.org/wiki/File:2024-07-02_Weather_Balloon_Launch_025_(1).jpg",
+      "changes": "Ausschnitt, in Schwarz-Weiß umgesetzt, Tonwerte angepasst",
+      "crop": [
+        0.115,
+        0.0,
+        0.568,
+        0.49
+      ],
+      "bw": {
+        "r": 1.0,
+        "g": 0.15,
+        "b": -0.2,
+        "gamma": 1.7,
+        "contrast": 1.08
+      },
+      "widths": [
+        960,
+        1440,
+        2160
+      ],
+      "focus": {
+        "landscape": [
+          0.7,
+          0.45
+        ],
+        "portrait": [
+          0.74,
+          0.45
+        ]
+      }
+    },
+    "cochem-nebel": {
+      "file": "reichsburg-cochem-nebel.jpg",
+      "alt": "Die Reichsburg Cochem auf ihrem Berg, fast vollständig von dichtem Nebel umgeben; im Vordergrund Baumkronen.",
+      "caption": "Die Reichsburg Cochem im Herbstnebel.",
+      "credit": "Mmpabst",
+      "license": "CC BY-SA 4.0",
+      "licenseUrl": "https://creativecommons.org/licenses/by-sa/4.0/deed.de",
+      "source": "https://commons.wikimedia.org/wiki/File:Reichsburg_cochem_im_nebel.jpg",
+      "changes": "in Schwarz-Weiß umgesetzt, Tonwerte angepasst; die bearbeitete Fassung steht ebenfalls unter CC BY-SA 4.0",
+      "bw": {
+        "r": 0.38,
+        "g": 0.5,
+        "b": 0.12,
+        "gamma": 1.15,
+        "contrast": 1.06
+      },
+      "widths": [
+        960,
+        1440,
+        1920,
+        2560,
+        3840
+      ],
+      "focus": {
+        "landscape": [
+          0.48,
+          0.4
+        ],
+        "portrait": [
+          0.42,
+          0.42
+        ]
+      }
+    },
+    "scriptavelle-blatt": {
+      "file": "scriptavelle-export-a5-600dpi.png",
+      "alt": "Ein liniertes Blatt mit rotem Rand. Oben steht getippt und darunter in blauer Handschrift derselbe Satz: Über der Mosel liegt noch Nebel.",
+      "caption": "Echter Scriptavelle-Export (A5, PNG, 600 dpi), Schreibstil „Saubere iPad-Mitschrift“, liniertes Papier mit Rand.",
+      "credit": "MHL-Interactive",
+      "license": "eigenes Material",
+      "licenseUrl": "",
+      "source": "https://scriptavelle.netlify.app/",
+      "changes": "Ausschnitt",
+      "color": true,
+      "crop": [
+        0.0,
+        0.0,
+        1.0,
+        0.4031
+      ],
+      "widths": [
+        960,
+        1440,
+        1920,
+        2880,
+        3496
+      ],
+      "focus": {
+        "landscape": [
+          0.3,
+          0.2
+        ],
+        "portrait": [
+          0.3,
+          0.2
+        ]
+      }
+    },
+    "scriptavelle-blatt-hoch": {
+      "file": "scriptavelle-export-a5-600dpi.png",
+      "alt": "Ein Blatt mit blauen Linien. Auf der ersten Zeile steht in blauer Handschrift: Über der Mosel liegt noch Nebel.",
+      "caption": "Echter Scriptavelle-Export (PNG, 600 dpi), Ausschnitt für schmale Bildschirme.",
+      "credit": "MHL-Interactive",
+      "license": "eigenes Material",
+      "licenseUrl": "",
+      "source": "https://scriptavelle.netlify.app/",
+      "changes": "Ausschnitt",
+      "color": true,
+      "crop": [
+        0.07151,
+        0.0,
+        0.62929,
+        0.66519
+      ],
+      "widths": [
+        640,
+        960,
+        1440,
+        2200
+      ]
+    },
+    "scriptavelle-formel": {
+      "file": "scriptavelle-export-formel-600dpi.png",
+      "alt": "Handschriftlich auf liniertem Papier: Die Lösungsformel, x eins zwei gleich minus b plus minus Wurzel aus b Quadrat minus vier a c, geteilt durch zwei a.",
+      "caption": "Echter Scriptavelle-Export: eingegeben als Text mit LaTeX-Formel, ausgegeben als Handschrift.",
+      "credit": "MHL-Interactive",
+      "license": "eigenes Material",
+      "licenseUrl": "",
+      "source": "https://scriptavelle.netlify.app/",
+      "changes": "Ausschnitt",
+      "color": true,
+      "crop": [
+        0.06,
+        0.062,
+        0.5,
+        0.1
+      ],
+      "widths": [
+        640,
+        960,
+        1440,
+        2480
+      ]
+    }
+  }
+}

@@ -1,0 +1,21 @@
+{
+  "name": "mint-cochem-website",
+  "private": true,
+  "version": "1.0.0",
+  "description": "Website der MINT-Cochem Gruppe (MHL-Foundation Inc. und MHL-Interactive)",
+  "type": "module",
+  "scripts": {
+    "dev": "vite",
+    "build": "tsc --noEmit && vite build",
+    "preview": "vite preview",
+    "start": "vite build && vite preview",
+    "test": "vite build && node tests/e2e.mjs",
+    "shots": "node tests/screenshots.mjs",
+    "images": "python3 scripts/build_images.py"
+  },
+  "devDependencies": {
+    "@types/node": "^22.20.7",
+    "typescript": "^5.9.3",
+    "vite": "^7.3.8"
+  }
+}

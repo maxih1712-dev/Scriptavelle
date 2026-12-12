@@ -1,0 +1,97 @@
+{
+ "titel-ballon": {
+  "width": 1728,
+  "height": 2624,
+  "widths": [
+   640,
+   960,
+   1280,
+   1728
+  ],
+  "fallback": 960,
+  "tone": 75
+ },
+ "intro-kante": {
+  "width": 1306,
+  "height": 768,
+  "widths": [
+   960,
+   1306
+  ],
+  "fallback": 1306,
+  "tone": 64
+ },
+ "intro-sonde": {
+  "width": 3840,
+  "height": 2560,
+  "widths": [
+   960,
+   1440,
+   1920,
+   2560
+  ],
+  "fallback": 1440,
+  "tone": 85
+ },
+ "ballon-start": {
+  "width": 2181,
+  "height": 1254,
+  "widths": [
+   960,
+   1440,
+   2160
+  ],
+  "fallback": 1440,
+  "tone": 157
+ },
+ "cochem-nebel": {
+  "width": 3840,
+  "height": 1870,
+  "widths": [
+   960,
+   1440,
+   1920,
+   2560,
+   3840
+  ],
+  "fallback": 1440,
+  "tone": 181
+ },
+ "scriptavelle-blatt": {
+  "width": 3496,
+  "height": 2000,
+  "widths": [
+   960,
+   1440,
+   1920,
+   2880,
+   3496
+  ],
+  "fallback": 1440,
+  "tone": 252
+ },
+ "scriptavelle-blatt-hoch": {
+  "width": 2200,
+  "height": 3300,
+  "widths": [
+   640,
+   960,
+   1440,
+   2200
+  ],
+  "fallback": 960,
+  "tone": 252
+ },
+ "scriptavelle-formel": {
+  "width": 2480,
+  "height": 702,
+  "widths": [
+   640,
+   960,
+   1440,
+   2480
+  ],
+  "fallback": 960,
+  "tone": 250
+ }
+}
