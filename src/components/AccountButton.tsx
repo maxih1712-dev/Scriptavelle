@@ -6,6 +6,7 @@ import { useAuth } from '../backend/auth';
 import { signOutSafely } from '../backend/session';
 import { useSync } from '../backend/sync';
 import { navigate, routes } from '../router';
+import { goToAccount } from '../data/authReturn';
 import { SAVE_LABELS, saveKind } from './SyncBadge';
 
 const HUES = [214, 168, 28, 340, 262, 196, 12, 140];
@@ -56,7 +57,7 @@ export function AccountButton({ guestCta = 'both' }: { guestCta?: 'both' | 'logi
   if (auth.status === 'disabled' || auth.status === 'loading') return null;
   if (auth.status !== 'signed-in' && guestCta === 'icon')
     return (
-      <button type="button" className="icon-btn account-guest" onClick={() => navigate(routes.account('anmelden'))} aria-label="Anmelden oder kostenlos registrieren" title="Anmelden">
+      <button type="button" className="icon-btn account-guest" onClick={() => goToAccount('anmelden')} aria-label="Anmelden oder kostenlos registrieren" title="Anmelden">
         <svg viewBox="0 0 24 24" width="20" height="20" aria-hidden>
           <circle cx="12" cy="8.5" r="3.6" fill="none" stroke="currentColor" strokeWidth="1.8" />
           <path d="M4.8 19.5c1.3-3.3 4-5 7.2-5s5.9 1.7 7.2 5" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" />
@@ -66,11 +67,11 @@ export function AccountButton({ guestCta = 'both' }: { guestCta?: 'both' | 'logi
   if (auth.status !== 'signed-in')
     return (
       <div className="account-cta">
-        <button type="button" className="btn btn-ghost btn-small" onClick={() => navigate(routes.account('anmelden'))}>
+        <button type="button" className="btn btn-ghost btn-small" onClick={() => goToAccount('anmelden')}>
           Anmelden
         </button>
         {guestCta === 'both' && (
-          <button type="button" className="btn btn-primary btn-small hide-xs" onClick={() => navigate(routes.account('registrieren'))}>
+          <button type="button" className="btn btn-primary btn-small hide-xs" onClick={() => goToAccount('registrieren')}>
             Kostenlos registrieren
           </button>
         )}

@@ -244,20 +244,40 @@ export function ownedFolders(uid: string): FolderRecord[] {
 
 /** Anzahl der Gast-Dokumente (ohne Beispiele), die in ein Konto übernommen werden könnten. */
 export function guestDocCount(): number {
-  return [...docs.values()].filter((d) => d.ownerId === null && !d.sample).length;
+  return guestDocs().length;
+}
+/** Gast-Dokumente (ohne Beispiele und Papierkorb), neueste zuerst. */
+export function guestDocs(): DocRecord[] {
+  return [...docs.values()].filter((d) => d.ownerId === null && !d.sample && !d.deletedAt).sort((a, b) => b.updatedAt - a.updatedAt);
 }
 
-/** Gast-Dokumente und -Ordner dem Konto zuordnen (nach Zustimmung). */
-export async function claimGuestData(uid: string): Promise<number> {
+/**
+ * Gast-Dokumente und -Ordner dem Konto zuordnen (nach Zustimmung). Mit `ids` nur
+ * die ausgewählten Dokumente und die Ordner, in denen sie liegen (samt
+ * Elternordnern); ohne `ids` alles einschließlich Papierkorb und leerer Ordner.
+ */
+export async function claimGuestData(uid: string, ids?: Iterable<string>): Promise<number> {
+  const pick = ids ? new Set(ids) : null;
+  const take = (d: DocRecord) => d.ownerId === null && !d.sample && (pick ? pick.has(d.id) : true);
+  const folderIds = new Set<string>();
+  if (pick) {
+    for (const d of docs.values()) {
+      if (!take(d)) continue;
+      for (let f = d.folderId, n = 0; f && n < 30; n++) {
+        folderIds.add(f);
+        f = folders.get(f)?.parentId ?? null;
+      }
+    }
+  }
   let n = 0;
   for (const f of [...folders.values()]) {
-    if (f.ownerId !== null) continue;
+    if (f.ownerId !== null || (pick && !folderIds.has(f.id))) continue;
     const next = { ...f, ownerId: uid, dirty: true };
     folders.set(f.id, next);
     await writeFolder(next).catch(() => undefined);
   }
   for (const d of [...docs.values()]) {
-    if (d.ownerId !== null || d.sample) continue;
+    if (!take(d)) continue;
     const next = { ...d, ownerId: uid, dirty: true };
     docs.set(d.id, next);
     await writeDoc(next).catch(() => undefined);

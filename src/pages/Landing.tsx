@@ -13,6 +13,7 @@ import { STARTERS, paper } from '../data/starters';
 import { DEFAULT_SETTINGS, STYLE_PRESETS } from '../engine/settings';
 import type { Settings } from '../engine/types';
 import { navigate, routes } from '../router';
+import { goToAccount } from '../data/authReturn';
 import { useAuth } from '../backend/auth';
 import { useHandRenderer, useNearViewport, type HandRenderer } from '../render/useHandRenderer';
 import { SAMPLE_TEXT } from '../sample';
@@ -260,10 +261,10 @@ export function Landing() {
         <div className="land-actions">
           {accounts && auth.status === 'signed-out' ? (
             <>
-              <button type="button" className="btn btn-ghost" onClick={() => navigate(routes.account('anmelden'))}>
+              <button type="button" className="btn btn-ghost" onClick={() => goToAccount('anmelden')}>
                 Anmelden
               </button>
-              <button type="button" className="btn btn-primary" onClick={() => navigate(routes.account('registrieren'))}>
+              <button type="button" className="btn btn-primary" onClick={() => goToAccount('registrieren')}>
                 Kostenlos registrieren
               </button>
             </>
@@ -375,10 +376,10 @@ export function Landing() {
               </p>
               {auth.status === 'signed-out' && (
                 <div className="hero-cta">
-                  <button type="button" className="btn btn-primary btn-large" onClick={() => navigate(routes.account('registrieren'))}>
+                  <button type="button" className="btn btn-primary btn-large" onClick={() => goToAccount('registrieren')}>
                     Kostenlos registrieren
                   </button>
-                  <button type="button" className="btn btn-ghost btn-large" onClick={() => navigate(routes.account('anmelden'))}>
+                  <button type="button" className="btn btn-ghost btn-large" onClick={() => goToAccount('anmelden')}>
                     Anmelden
                   </button>
                 </div>
@@ -442,10 +443,10 @@ export function Landing() {
             </button>
             {accounts && auth.status === 'signed-out' && (
               <>
-                <button type="button" className="btn btn-secondary btn-large" onClick={() => navigate(routes.account('registrieren'))}>
+                <button type="button" className="btn btn-secondary btn-large" onClick={() => goToAccount('registrieren')}>
                   Konto erstellen
                 </button>
-                <button type="button" className="btn btn-ghost btn-large" onClick={() => navigate(routes.account('anmelden'))}>
+                <button type="button" className="btn btn-ghost btn-large" onClick={() => goToAccount('anmelden')}>
                   Anmelden
                 </button>
               </>

@@ -40,6 +40,7 @@ import { Captcha } from '../components/account/Captcha';
 import { MIN_PW, PasswordField, passwordProblem, Status, StrengthMeter, UsernameField, useForm } from '../components/account/fields';
 import { RecoveryCodeDialog, SecuritySection } from '../components/account/Security';
 import { allDocs } from '../data/docs';
+import { cancelAuth, finishAuth, peekReturn } from '../data/authReturn';
 
 function Shell({ title, children }: { title: string; children: ReactNode }) {
   return (
@@ -59,6 +60,7 @@ function Shell({ title, children }: { title: string; children: ReactNode }) {
 }
 
 function AuthLayout({ title, lead, children }: { title: string; lead?: ReactNode; children: ReactNode }) {
+  const back = peekReturn();
   return (
     <div className="auth-page">
       <aside className="auth-art">
@@ -74,13 +76,18 @@ function AuthLayout({ title, lead, children }: { title: string; lead?: ReactNode
           <a href="#/willkommen" className="auth-logo" aria-label={`${BRAND.product} – Startseite`}>
             <BrandLogo size={28} />
           </a>
-          <button type="button" className="btn btn-ghost btn-small" onClick={() => navigate(routes.dashboard())}>
-            Ohne Konto weiter ›
+          <button type="button" className="btn btn-ghost btn-small" onClick={cancelAuth} data-action="auth-cancel">
+            {back ? `‹ ${back.label}` : 'Ohne Konto weiter ›'}
           </button>
         </header>
         <div className="auth-form-wrap">
           <h1>{title}</h1>
           {lead && <p className="lead">{lead}</p>}
+          {back?.docTitle && (
+            <p className="auth-return" role="note" data-return>
+              „{back.docTitle}“ ist auf diesem Gerät gespeichert. Danach geht es dort weiter.
+            </p>
+          )}
           {children}
         </div>
         <footer className="auth-foot">
@@ -126,7 +133,7 @@ function MfaPrompt() {
         e.preventDefault();
         f.run(async () => {
           await mfaVerify(code);
-          navigate(routes.dashboard());
+          finishAuth();
         });
       }}
     >
@@ -159,7 +166,7 @@ function Login() {
     f.run(async () => {
       try {
         const r = await signIn(ident, pw, remember, captcha ?? undefined);
-        if (r === 'ok') navigate(routes.dashboard());
+        if (r === 'ok') finishAuth();
       } catch (err) {
         setUnconfirmed(/bestätige zuerst|not confirmed/i.test(String((err as Error).message)) && ident.includes('@'));
         throw err;
@@ -176,6 +183,7 @@ function Login() {
         <span>Benutzername oder E-Mail-Adresse</span>
         <input
           className="text-field"
+          name="username"
           autoComplete="username"
           autoCapitalize="none"
           autoCorrect="off"
@@ -185,7 +193,7 @@ function Login() {
           onChange={(e) => setIdent(e.target.value)}
         />
       </label>
-      <PasswordField label="Passwort" autoComplete="current-password" value={pw} onChange={setPw} />
+      <PasswordField label="Passwort" name="password" autoComplete="current-password" value={pw} onChange={setPw} />
       <div className="auth-row">
         <label className="check">
           <input type="checkbox" checked={remember} onChange={(e) => setRemember(e.target.checked)} />
@@ -228,13 +236,14 @@ function Register() {
   const [captcha, setCaptcha] = useState<string | null>(null);
   const [captchaKey, setCaptchaKey] = useState(0);
   const [done, setDone] = useState<string | null>(null);
+  const [moreOpen, setMoreOpen] = useState(false);
   const fileInput = useRef<HTMLInputElement>(null);
   const f = useForm();
   if (!cfg.flags.signup)
     return (
       <div className="card-section">
         <p>Neue Registrierungen sind derzeit geschlossen. Du kannst {BRAND.product} trotzdem ohne Konto nutzen – deine Dokumente bleiben dann auf diesem Gerät.</p>
-        <button type="button" className="btn btn-primary" onClick={() => navigate(routes.dashboard())}>
+        <button type="button" className="btn btn-primary" onClick={cancelAuth}>
           Ohne Konto weiter
         </button>
       </div>
@@ -281,40 +290,46 @@ function Register() {
     <form className="auth-card card-section" onSubmit={submit} noValidate={false}>
       <OAuthButtons />
       <UsernameField value={username} onChange={setUsernameV} onValid={setNameOk} />
-      <PasswordField label="Passwort" autoComplete="new-password" minLength={MIN_PW} value={pw} onChange={setPw} />
+      <PasswordField label="Passwort" name="new-password" autoComplete="new-password" minLength={MIN_PW} value={pw} onChange={setPw} />
       <StrengthMeter password={pw} username={username} />
-      <PasswordField label="Passwort wiederholen" autoComplete="new-password" value={pw2} onChange={setPw2} />
+      <PasswordField label="Passwort wiederholen" name="confirm-password" autoComplete="new-password" value={pw2} onChange={setPw2} />
       {pw2 && pw !== pw2 && <small className="hint warn">Die Passwörter stimmen noch nicht überein.</small>}
-      <label className="field">
-        <span>
-          E-Mail-Adresse <em>(optional)</em>
-        </span>
-        <input className="text-field" type="email" autoComplete="email" autoCapitalize="none" value={email} onChange={(e) => setEmail(e.target.value)} />
-        <small className="hint">
-          {email.trim()
-            ? 'Wir schicken dir einen Bestätigungslink. Damit kannst du ein vergessenes Passwort per E-Mail zurücksetzen.'
-            : 'Ohne E-Mail-Adresse erhältst du nach der Registrierung einen Wiederherstellungscode. Eine Adresse kannst du jederzeit nachtragen.'}
-        </small>
-      </label>
-      <label className="field">
-        <span>
-          Anzeigename <em>(optional)</em>
-        </span>
-        <input className="text-field" autoComplete="nickname" maxLength={60} value={name} onChange={(e) => setName(e.target.value)} placeholder="Vorname oder Spitzname genügt" />
-      </label>
-      <div className="field">
-        <span className="field-label">
-          Profilbild <em>(optional)</em>
-        </span>
-        <div className="button-row">
-          <button type="button" className="btn btn-secondary btn-small" onClick={() => fileInput.current?.click()}>
-            {avatar ? 'Anderes Bild wählen' : 'Bild auswählen'}
-          </button>
-          {avatar && <span className="muted">{avatar.name}</span>}
+      <details className="auth-more" open={moreOpen} onToggle={(e) => setMoreOpen((e.currentTarget as HTMLDetailsElement).open)} data-more>
+        <summary>
+          E-Mail, Anzeigename, Profilbild <em>(optional)</em>
+        </summary>
+        <label className="field">
+          <span>
+            E-Mail-Adresse <em>(optional)</em>
+          </span>
+          <input className="text-field" type="email" autoComplete="email" autoCapitalize="none" inputMode="email" value={email} onChange={(e) => setEmail(e.target.value)} />
+          <small className="hint">
+            {email.trim()
+              ? 'Wir schicken dir einen Bestätigungslink. Damit kannst du ein vergessenes Passwort per E-Mail zurücksetzen.'
+              : 'Ohne E-Mail-Adresse erhältst du nach der Registrierung einen Wiederherstellungscode. Eine Adresse kannst du jederzeit nachtragen.'}
+          </small>
+        </label>
+        <label className="field">
+          <span>
+            Anzeigename <em>(optional)</em>
+          </span>
+          <input className="text-field" autoComplete="nickname" maxLength={60} value={name} onChange={(e) => setName(e.target.value)} placeholder="Vorname oder Spitzname genügt" />
+        </label>
+        <div className="field">
+          <span className="field-label">
+            Profilbild <em>(optional)</em>
+          </span>
+          <div className="button-row">
+            <button type="button" className="btn btn-secondary btn-small" onClick={() => fileInput.current?.click()}>
+              {avatar ? 'Anderes Bild wählen' : 'Bild auswählen'}
+            </button>
+            {avatar && <span className="muted">{avatar.name}</span>}
+          </div>
+          {avatar && email.trim() && <small className="hint">Das Bild kannst du nach der Bestätigung der E-Mail-Adresse in „Mein Konto“ hochladen.</small>}
+          <input ref={fileInput} type="file" accept="image/png,image/jpeg,image/webp,image/heic" hidden onChange={(e) => (setAvatar(e.target.files?.[0] ?? null), (e.target.value = ''))} />
         </div>
-        {avatar && email.trim() && <small className="hint">Das Bild kannst du nach der Bestätigung der E-Mail-Adresse in „Mein Konto“ hochladen.</small>}
-        <input ref={fileInput} type="file" accept="image/png,image/jpeg,image/webp,image/heic" hidden onChange={(e) => (setAvatar(e.target.files?.[0] ?? null), (e.target.value = ''))} />
-      </div>
+        <small className="hint">Anzeigename und Profilbild kannst du jederzeit unter „Mein Konto“ ändern.</small>
+      </details>
       <label className="hp-field" aria-hidden="true">
         Webseite
         <input tabIndex={-1} autoComplete="off" value={website} onChange={(e) => setWebsite(e.target.value)} />
@@ -322,7 +337,15 @@ function Register() {
       <label className="check">
         <input type="checkbox" checked={privacy} onChange={(e) => setPrivacy(e.target.checked)} />
         <span>
-          Ich habe die <a href={`#/${routes.legal('datenschutz')}`}>Datenschutzerklärung</a> und die <a href={`#/${routes.legal('nutzungsbedingungen')}`}>Nutzungsbedingungen</a> gelesen.
+          Ich habe die{' '}
+          <a href={`#/${routes.legal('datenschutz')}`} target="_blank" rel="noopener">
+            Datenschutzerklärung
+          </a>{' '}
+          und die{' '}
+          <a href={`#/${routes.legal('nutzungsbedingungen')}`} target="_blank" rel="noopener">
+            Nutzungsbedingungen
+          </a>{' '}
+          gelesen.
         </span>
       </label>
       <label className="check">
@@ -817,6 +840,8 @@ export function AccountPage({ tab }: { tab: string }) {
             const file = pendingAvatar;
             pendingAvatar = null;
             if (file) void uploadAvatar(file).catch(() => undefined);
+            // Aus Editor oder Anleitung gekommen: dorthin zurück
+            if (peekReturn()) finishAuth(null);
           }}
         />
       </Shell>

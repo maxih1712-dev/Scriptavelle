@@ -113,6 +113,16 @@ function saveCursor(uid: string, c: Cursor) {
     /* ignorieren */
   }
 }
+/** Einstellungen beim nächsten Durchgang vollständig vom Konto holen (nach Kontowechsel). */
+export function forgetPrefsCursor(uid: string) {
+  const c = loadCursor(uid);
+  saveCursor(uid, { ...c, prefsVersion: 0, prefsSyncedAt: 0 });
+  try {
+    localStorage.removeItem(prefsBaseKey(uid));
+  } catch {
+    /* ignorieren */
+  }
+}
 export function forgetCursor(uid: string) {
   try {
     localStorage.removeItem(cursorKey(uid));
@@ -208,6 +218,24 @@ export function decideRemote(local: Pick<DocRecord, 'remoteVersion' | 'dirty'> |
   return local.dirty ? 'conflict' : 'apply';
 }
 
+const stable = (v: unknown): string =>
+  v && typeof v === 'object' && !Array.isArray(v)
+    ? `{${Object.keys(v as object)
+        .sort()
+        .map((k) => `${JSON.stringify(k)}:${stable((v as Record<string, unknown>)[k])}`)
+        .join(',')}}`
+    : JSON.stringify(v ?? null);
+
+/**
+ * Gleicher Inhalt auf beiden Seiten (Titel, Text, Blatt)? Dann ist eine
+ * „Konfliktkopie“ überflüssig – z. B. wenn ein übernommenes Gastdokument aus
+ * einer Sicherung schon unverändert im Konto liegt. Verhindert Duplikate bei
+ * wiederholter Anmeldung oder Übernahme.
+ */
+export function sameDocContent(local: Pick<DocRecord, 'title' | 'text' | 'settings'>, remote: { title: string; body: string; settings: Record<string, unknown> }): boolean {
+  return local.text === remote.body && (local.title || 'Ohne Titel') === (remote.title || 'Ohne Titel') && stable(migrateSettings(local.settings as unknown as Record<string, unknown>)) === stable(migrateSettings(remote.settings));
+}
+
 /**
  * Einstellungen zusammenführen, wenn beide Seiten geändert wurden.
  * Mit `base` (Stand des letzten Abgleichs) als Drei-Wege-Abgleich: Was eine Seite
@@ -299,6 +327,10 @@ async function applyDocRow(r: DocRow): Promise<boolean> {
       await putRemoteDoc(docFromRow(r, local));
       return false;
     case 'conflict':
+      if (sameDocContent(local!, r)) {
+        await putRemoteDoc(docFromRow(r, local));
+        return false;
+      }
       await conflictCopy(local!);
       await putRemoteDoc(docFromRow(r, local));
       return true;

@@ -150,6 +150,7 @@ export function UsernameField({ value, onChange, onValid, check = true, label = 
       <label htmlFor={id}>{label}</label>
       <input
         id={id}
+        name="username"
         className="text-field"
         autoComplete="username"
         autoCapitalize="none"

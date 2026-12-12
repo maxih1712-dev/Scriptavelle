@@ -178,6 +178,21 @@ describe.skipIf(!enabled)('Cloud-Synchronisierung (zwei Geräte, echte Datenbank
     expect(rows.length).toBe(1);
   });
 
+  it('legt bei identischem Inhalt keine Konfliktkopie an (keine Duplikate)', async () => {
+    const d = await A.act(({ docs }) => docs.createDoc({ text: 'Aus der Sicherung' }));
+    await A.sync();
+    // Gerät B hat dasselbe Dokument als Gast (z. B. Sicherung importiert) und übernimmt es
+    await B.act(({ docs }) => docs.createDoc({ id: d.id, text: d.text, title: d.title, settings: d.settings, ownerId: null }, { keepId: true }));
+    const before = (await pool.query('select count(*)::int n from public.documents where not purged')).rows[0].n;
+    await B.act(({ docs }) => docs.claimGuestData(UID));
+    const st = await B.sync();
+    expect(st.conflicts).toBe(0);
+    expect(B.m.docs.allDocs().filter((x) => x.text === 'Aus der Sicherung')).toHaveLength(1);
+    expect(B.m.docs.getDoc(d.id)).toMatchObject({ dirty: false, ownerId: UID });
+    const after = (await pool.query('select count(*)::int n from public.documents where not purged')).rows[0].n;
+    expect(after).toBe(before);
+  });
+
   it('synchronisiert eigene Handschriften', async () => {
     await A.act(({ fonts }) =>
       fonts.saveHandwriting({ id: 'hand:test-1', name: 'Meine Schrift', glyphs: [{ ch: 'a', strokes: [{ pts: [0, 0, 0.5, 10, 10, 0.5] }] }] as never, thickness: 60, source: 'drawn', createdAt: Date.now(), updatedAt: Date.now() }),

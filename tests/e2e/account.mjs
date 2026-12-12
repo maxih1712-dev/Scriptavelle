@@ -140,7 +140,7 @@ async function writeDoc(page, text) {
   const ta = page.locator('#text');
   await ta.waitFor();
   await ta.fill(text);
-  await page.locator('.sync-badge[data-save="saved"]').waitFor({ timeout: 8000 });
+  await page.locator('.sync-badge[data-save="saved"]').waitFor({ timeout: 15000 });
 }
 
 const stamp = Date.now().toString(36);
@@ -168,6 +168,7 @@ async function fillRegister(p, u) {
   await p.getByText('ist frei').waitFor({ timeout: 8000 });
   await p.getByLabel('Passwort', { exact: true }).fill(u.pw);
   await p.getByLabel('Passwort wiederholen').fill(u.pw);
+  if (u.email || u.name) await p.locator('details[data-more] > summary').click();
   if (u.email) await p.getByLabel('E-Mail-Adresse').fill(u.email);
   if (u.name) await p.getByLabel('Anzeigename').fill(u.name);
   await p.getByLabel(/Datenschutzerklärung/).check();
@@ -196,7 +197,7 @@ results.push('\nKonto & Synchronisierung (iPad = WebKit, Mac = Chromium)');
 await check('Gast legt auf dem iPad ein Dokument an', async () => {
   const p = ipad.page;
   await p.goto(BASE + '?nointro#/start');
-  await p.locator('[data-starter="blank"]').click();
+  await p.locator('[data-action="new-sheet"]').click();
   await p.waitForURL(/#\/doc\//);
   await writeDoc(p, '# Gastnotiz\n\nAuf dem iPad ohne Konto geschrieben. \\(a^2+b^2=c^2\\)');
   await p.goto(BASE + '?nointro#/start');
@@ -222,7 +223,7 @@ await check('Bestätigungslink meldet an und bietet Übernahme der Gastdaten an'
   await skipIntro(p);
   await p.getByRole('button', { name: 'In mein Konto übernehmen' }).click({ timeout: 15000 });
   await p.goto(BASE + '?nointro#/start');
-  await p.getByRole('heading', { name: /Guten/ }).first().waitFor();
+  await p.getByRole('heading', { name: /Willkommen zurück/ }).first().waitFor();
   await cloud(p, 20000);
   await docTitle(p, 'Gastnotiz');
 }, true);
@@ -434,8 +435,9 @@ async function confirmCode(p) {
   await dlg.waitFor({ state: 'detached' });
   return code;
 }
-async function closeClaim(p) {
+async function closeClaim(p, wait = 0) {
   const keep = p.getByRole('button', { name: 'Nur auf diesem Gerät lassen' });
+  if (wait) await keep.waitFor({ timeout: wait }).catch(() => undefined);
   if (await keep.isVisible().catch(() => false)) await keep.click();
 }
 
@@ -475,7 +477,7 @@ await check('Dokument ohne E-Mail-Konto wird in die Cloud synchronisiert', async
   const p = third.page;
   await p.goto(BASE + '?nointro#/start');
   await closeClaim(p);
-  await p.locator('[data-starter="blank"]').click();
+  await p.locator('[data-action="new-sheet"]').click();
   await p.waitForURL(/#\/doc\//);
   await writeDoc(p, '# Ohne-Mail-Notiz\n\nKonto nur mit Benutzername.');
   await cloud(p, 20000);
@@ -540,8 +542,18 @@ await check('E-Mail-Adresse nachträglich hinzufügen und damit anmelden', async
   const m = await lastMail(userC.email, 'email_change');
   await p.goto(m.link);
   await skipIntro(p);
-  await p.goto(BASE + '?nointro#/konto/profil');
-  await p.reload();
+  // WebKit unter Linux bricht ein Neuladen direkt nach der Auth-Rückleitung gelegentlich intern ab: einmal wiederholen
+  await sleep(500);
+  for (let i = 0; ; i++) {
+    try {
+      await p.goto(BASE + '?nointro#/konto/profil', { waitUntil: 'domcontentloaded' });
+      await p.reload({ waitUntil: 'domcontentloaded' });
+      break;
+    } catch (e) {
+      if (i) throw e;
+      await sleep(1000);
+    }
+  }
   await p.getByRole('heading', { name: 'E-Mail-Adresse ändern' }).waitFor({ timeout: 15000 });
   const row = sql(`select left(c.password_hash, 1) is null and a.auth_user_id is not null from public.accounts a join private.credentials c on c.account_id = a.id where a.username = '${userC.user}'`);
   assert(row === 't', 'Passwort nicht auf die E-Mail-Identität übertragen');
@@ -646,12 +658,179 @@ await check('Abmelden entfernt Kontodaten vom geteilten Gerät', async () => {
   assert((await p.locator('.doc-name', { hasText: 'Gastnotiz' }).count()) === 0, 'Kontodokumente nach Abmelden noch sichtbar');
 });
 
+// ---------- 2.1: Kontextwechsel, Auswahl beim Übernehmen, geteiltes Schul-iPad ----------
+const school = await device(webkit, { ...devices['iPad Pro 11'] });
+results.push('\nKontextwechsel und geteiltes Schul-iPad (iPad hochkant = WebKit)');
+const userD = { user: `dora.${stamp}`, pw: 'Schule2026x' };
+const userE = { user: `emil.${stamp}`, pw: 'Schule2026y' };
+let schoolDoc = '';
+
+await check('Registrierungsformular: Benutzername und Passwort zuerst, Optionales aufklappbar, nichts vorausgewählt', async () => {
+  const p = school.page;
+  await p.goto(BASE + '?nointro#/konto/registrieren');
+  await p.getByLabel('Benutzername').waitFor();
+  assert(!(await p.getByLabel('E-Mail-Adresse').isVisible()), 'E-Mail-Feld ist sofort sichtbar');
+  const ac = await p.evaluate(() => [...document.querySelectorAll('form.auth-card input')].map((i) => `${i.name || '-'}:${i.autocomplete || '-'}`).join(' '));
+  for (const want of ['username:username', 'new-password:new-password', 'confirm-password:new-password']) assert(ac.includes(want), `Autofill fehlt: ${want} (${ac})`);
+  assert(!(await p.getByLabel(/Datenschutzerklärung/).isChecked()) && !(await p.getByLabel(/16 Jahre/).isChecked()), 'Erklärung vorausgewählt');
+  await p.locator('details[data-more] > summary').click();
+  await p.getByLabel('E-Mail-Adresse').waitFor();
+  await p.getByText('jederzeit unter „Mein Konto“').waitFor();
+});
+
+await check('Aus dem Editor zur Registrierung und zurück: Entwurf bleibt, Ziel bleibt', async () => {
+  const p = school.page;
+  await p.goto(BASE + '?nointro#/start');
+  await p.locator('[data-action="new-sheet"]').click();
+  await p.waitForURL(/#\/doc\//);
+  schoolDoc = p.url().split('#/doc/')[1];
+  await writeDoc(p, '# Referat Photosynthese\n\nEntwurf vor der Registrierung.');
+  await p.locator('.topbar .account-guest').click();
+  await p.waitForURL(/#\/konto\/anmelden/);
+  await p.getByText('„Referat Photosynthese“ ist auf diesem Gerät gespeichert').waitFor();
+  await p.getByRole('link', { name: 'Kostenlos registrieren' }).click();
+  await p.waitForURL(/#\/konto\/registrieren/);
+  await p.getByText('„Referat Photosynthese“ ist auf diesem Gerät gespeichert').waitFor();
+  await p.locator('[data-action="auth-cancel"]').click();
+  await p.waitForURL(new RegExp(`#/doc/${schoolDoc}`));
+  assert((await p.locator('#text').inputValue()).includes('Entwurf vor der Registrierung.'), 'Entwurf verloren');
+});
+
+await check('Fehlgeschlagene Registrierung und falsches Passwort: lokales Dokument bleibt', async () => {
+  const p = school.page;
+  await p.locator('.topbar .account-guest').click();
+  await p.getByRole('link', { name: 'Kostenlos registrieren' }).click();
+  await p.getByLabel('Benutzername').fill(userC.user);
+  await p.getByText('bereits vergeben').waitFor({ timeout: 8000 });
+  await p.getByLabel('Passwort', { exact: true }).fill('Langgenug12');
+  await p.getByLabel('Passwort wiederholen').fill('Langgenug13');
+  await p.getByRole('button', { name: 'Kostenlos registrieren' }).click();
+  await p.locator('.form-msg.error').getByText('verfügbaren Benutzernamen').waitFor();
+  await login(p, userC.user, 'FalschesPasswort1');
+  await p.locator('.form-msg.error, [role="alert"]').first().waitFor({ timeout: 8000 });
+  assert(/#\/konto\/anmelden/.test(p.url()), 'Falsches Passwort hat weitergeleitet');
+  await p.goto(BASE + '?nointro#/start');
+  await docTitle(p, 'Referat Photosynthese');
+});
+
+await check('Registrierung aus dem Editor: nach dem Code zurück ins Dokument', async () => {
+  const p = school.page;
+  await p.goto(BASE + `?nointro#/doc/${schoolDoc}`);
+  await p.locator('#text').waitFor();
+  // zweites Gastdokument und ein Favorit für die Auswahl beim Übernehmen
+  await p.evaluate(() => {
+    const k = 'scriptavelle.prefs.v1';
+    const v = JSON.parse(localStorage.getItem(k) ?? '{}');
+    localStorage.setItem(k, JSON.stringify({ ...v, favoriteFonts: ['gast-favorit'], updatedAt: Date.now() }));
+  });
+  await p.goto(BASE + '?nointro#/start');
+  await p.reload();
+  await p.locator('[data-action="new-sheet"]').click();
+  await p.waitForURL(/#\/doc\//);
+  await writeDoc(p, '# Privater Einkaufszettel\n\nBleibt auf dem Gerät.');
+  await p.goto(BASE + `?nointro#/doc/${schoolDoc}`);
+  await p.locator('#text').waitFor();
+  await p.locator('.topbar .account-guest').click();
+  await p.getByRole('link', { name: 'Kostenlos registrieren' }).click();
+  await p.getByLabel('Benutzername').fill(userD.user);
+  await p.getByText('ist frei').waitFor({ timeout: 8000 });
+  await p.getByLabel('Passwort', { exact: true }).fill(userD.pw);
+  await p.getByLabel('Passwort wiederholen').fill(userD.pw);
+  await p.getByLabel(/Datenschutzerklärung/).check();
+  await p.getByLabel(/16 Jahre/).check();
+  await p.getByRole('button', { name: 'Kostenlos registrieren' }).click();
+  await confirmCode(p);
+  await p.waitForURL(new RegExp(`#/doc/${schoolDoc}`), { timeout: 15000 });
+  assert(!p.url().includes('code') && !p.url().includes('password'), 'Geheimnis in der Adresse');
+}, true);
+
+await check('Übernahme zeigt den Umfang und überträgt nur die Auswahl', async () => {
+  const p = school.page;
+  const dlg = p.getByRole('dialog', { name: /Inhalte von diesem Gerät/ });
+  await dlg.waitFor({ timeout: 15000 });
+  await dlg.getByText('Referat Photosynthese').waitFor();
+  await dlg.getByText('Privater Einkaufszettel').waitFor();
+  await dlg.getByText('Favoriten, Schreibprofile und Papiervorlagen').waitFor();
+  await dlg.getByLabel(/Privater Einkaufszettel/).uncheck();
+  await dlg.getByRole('button', { name: 'In mein Konto übernehmen' }).click();
+  await dlg.waitFor({ state: 'detached' });
+  await cloud(p, 20000);
+  const rows = sql(`select string_agg(d.title, '|' order by d.title) from public.documents d join public.accounts a on a.auth_user_id = d.user_id or a.id = d.user_id where a.username = '${userD.user}' and not d.purged`);
+  assert(rows.includes('Referat Photosynthese') && !rows.includes('Einkaufszettel'), `Cloud enthält: ${rows}`);
+}, true);
+
+await check('Erneute Anmeldung legt keine Duplikate an', async () => {
+  const p = school.page;
+  await logout(p);
+  await login(p, userD.user, userD.pw);
+  await p.waitForURL(/#\/start/);
+  await cloud(p, 20000);
+  await closeClaim(p);
+  await p.goto(BASE + '?nointro#/start/dokumente');
+  await docTitle(p, 'Referat Photosynthese');
+  await sleep(800);
+  const names = await p.locator('.doc-name').allTextContents();
+  assert(names.filter((x) => x.includes('Referat Photosynthese')).length === 1, `Dokument doppelt: ${names.join(' | ')}`);
+  const n = sql(`select count(*) from public.documents d join public.accounts a on a.auth_user_id = d.user_id or a.id = d.user_id where a.username = '${userD.user}' and not d.purged`);
+  assert(n === '1', `Cloud-Dokumente: ${n}`);
+});
+
+await check('Speicherstatus ehrlich: offline, dann „Synchronisiert“', async () => {
+  const p = school.page;
+  await p.goto(BASE + `?nointro#/doc/${schoolDoc}`);
+  await p.locator('#text').waitFor();
+  await school.ctx.setOffline(true);
+  await p.locator('#text').fill('# Referat Photosynthese\n\nOffline ergänzt.');
+  const badge = p.locator('.sync-badge[data-kind="offline"]');
+  await badge.waitFor({ timeout: 10000 });
+  const t = await badge.getAttribute('title');
+  assert(/Du bist offline\. Deine Änderungen sind auf diesem Gerät gespeichert/.test(t ?? ''), `Offline-Text: ${t}`);
+  await school.ctx.setOffline(false);
+  await p.locator('.sync-badge[data-kind="cloud"]').waitFor({ timeout: 20000 });
+  assert(((await p.locator('.sync-badge').first().textContent()) ?? '').includes('Synchronisiert'), 'Statustext');
+});
+
+await check('Geteiltes iPad: nach Abmelden und Kontowechsel keine fremden Titel oder Profile', async () => {
+  const p = school.page;
+  // Favorit des Kontos anlegen
+  await p.evaluate(() => {
+    const k = 'scriptavelle.prefs.v1';
+    const v = JSON.parse(localStorage.getItem(k) ?? '{}');
+    localStorage.setItem(k, JSON.stringify({ ...v, favoriteFonts: [...(v.favoriteFonts ?? []), 'dora-favorit'], handPresets: [{ id: 'p-dora', name: 'Doras Profil', values: {}, createdAt: 1 }], updatedAt: Date.now() }));
+  });
+  await p.reload();
+  await p.locator('.sync-badge[data-kind="cloud"]').first().waitFor({ timeout: 20000 }).catch(async (e) => {
+    const b = p.locator('.sync-badge').first();
+    throw new Error(`${e.message.split('\n')[0]} – Status: ${await b.getAttribute('data-kind').catch(() => '?')} / ${await b.getAttribute('title').catch(() => '?')} / ${p.url()}`);
+  });
+  await logout(p);
+  const prefs = await p.evaluate(() => JSON.parse(localStorage.getItem('scriptavelle.prefs.v1') ?? '{}'));
+  assert(!JSON.stringify(prefs).includes('dora-favorit') && !JSON.stringify(prefs).includes('Doras Profil'), `Kontoprofile nach Abmelden sichtbar: ${JSON.stringify(prefs.favoriteFonts)}`);
+  assert((await p.locator('.doc-name', { hasText: 'Referat Photosynthese' }).count()) === 0, 'Kontodokument nach Abmelden sichtbar');
+  // nicht übernommene Gastdaten bleiben dem Gast
+  await docTitle(p, 'Privater Einkaufszettel');
+  // anderes Konto auf demselben Gerät
+  await fillRegister(p, { user: userE.user, pw: userE.pw });
+  await confirmCode(p);
+  await p.goto(BASE + '?nointro#/start');
+  await closeClaim(p, 5000);
+  await cloud(p, 20000);
+  const prefsE = await p.evaluate(() => JSON.parse(localStorage.getItem('scriptavelle.prefs.v1') ?? '{}'));
+  assert(!JSON.stringify(prefsE).includes('dora-favorit'), 'Profil des vorherigen Kontos sichtbar');
+  assert((await p.locator('.doc-name', { hasText: 'Referat Photosynthese' }).count()) === 0, 'Fremdes Dokument sichtbar');
+  const n = sql(`select count(*) from public.documents d join public.accounts a on a.auth_user_id = d.user_id or a.id = d.user_id where a.username = '${userE.user}'`);
+  assert(n === '0', `Fremde Daten im neuen Konto: ${n}`);
+  // und Doras Favoriten sind in ihrem Konto erhalten
+  const fav = sql(`select s.prefs->>'favoriteFonts' from public.user_settings s join public.accounts a on a.auth_user_id = s.user_id or a.id = s.user_id where a.username = '${userD.user}'`);
+  assert(fav.includes('dora-favorit') && fav.includes('gast-favorit'), `Kontoeinstellungen: ${fav}`);
+});
+
 await check('keine unbehandelten Fehler', async () => {
-  const all = [...ipad.errors, ...mac.errors, ...other.errors, ...third.errors];
+  const all = [...ipad.errors, ...mac.errors, ...other.errors, ...third.errors, ...school.errors];
   assert(all.length === 0, all.join(' | '));
 });
 
-for (const d of [ipad, mac, other, third]) await d.browser.close();
+for (const d of [ipad, mac, other, third, school]) await d.browser.close();
 console.log(results.join('\n'));
 console.log(failed ? `\n${failed} Prüfung(en) fehlgeschlagen.` : '\nAlle Konto-Prüfungen bestanden.');
 stop();

@@ -6,7 +6,8 @@ import { getAuth, initAuth, onUserChange, signOut } from './auth';
 import { getSupabase } from './client';
 import { installErrorReporter } from './errors';
 import { refreshRemoteConfig } from './remoteConfig';
-import { forgetCursor, startSync, stopSync, syncNow } from './sync';
+import { forgetCursor, forgetPrefsCursor, startSync, stopSync, syncNow } from './sync';
+import { guestPrefsStash, hasPersonalContent, initPrefsOwner, switchPrefsOwner } from '../data/prefsOwner';
 
 let started = false;
 export function initBackend() {
@@ -16,6 +17,8 @@ export function initBackend() {
   void refreshRemoteConfig();
   onUserChange(async (user) => {
     setActiveUser(user?.id ?? null);
+    // Persönliche Einstellungen gehören dem angemeldeten Konto (geteilte Geräte)
+    if (switchPrefsOwner(user?.id ?? null) === 'entered' && user) forgetPrefsCursor(user.id);
     if (!user) {
       stopSync();
       return;
@@ -23,7 +26,7 @@ export function initBackend() {
     const sb = await getSupabase();
     if (sb && getAuth().user?.id === user.id) startSync(sb, user.id);
   });
-  void initAuth();
+  void initAuth().then(() => initPrefsOwner(getAuth().user?.id ?? null));
   // Konfiguration gelegentlich auffrischen (Wartungsmodus, Schalter)
   window.setInterval(() => document.visibilityState === 'visible' && void refreshRemoteConfig(), 5 * 60_000);
 }
@@ -31,7 +34,7 @@ export function initBackend() {
 /** Gast-Daten, die nach der Anmeldung übernommen werden könnten. */
 export async function guestDataCounts() {
   const hands = (await allHandwritings()).filter((h) => !h.ownerId).length;
-  return { docs: guestDocCount(), hands };
+  return { docs: guestDocCount(), hands, prefs: hasPersonalContent(guestPrefsStash()) };
 }
 
 /**

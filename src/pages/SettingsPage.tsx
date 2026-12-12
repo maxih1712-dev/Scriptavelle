@@ -6,6 +6,7 @@ import { clearLocalLibrary } from '../data/docs';
 import { BackupControls } from '../components/BackupUi';
 import { DEFAULT_PREFS, setPrefs, usePrefs, type IntroMode, type ThemePref } from '../data/prefs';
 import { navigate, routes } from '../router';
+import { goToAccount } from '../data/authReturn';
 import { useAuth } from '../backend/auth';
 import { InstallSection } from '../components/PwaUi';
 import { germanError } from '../backend/client';
@@ -108,10 +109,10 @@ export function SettingsPage() {
             <>
               <p>Ohne Konto bleiben deine Dokumente auf diesem Gerät. Mit Konto synchronisierst du sie zwischen iPad, Laptop und Handy.</p>
               <div className="button-row">
-                <button type="button" className="btn btn-primary" onClick={() => navigate(routes.account('anmelden'))}>
+                <button type="button" className="btn btn-primary" onClick={() => goToAccount('anmelden')}>
                   Anmelden
                 </button>
-                <button type="button" className="btn btn-secondary" onClick={() => navigate(routes.account('registrieren'))}>
+                <button type="button" className="btn btn-secondary" onClick={() => goToAccount('registrieren')}>
                   Konto erstellen
                 </button>
               </div>

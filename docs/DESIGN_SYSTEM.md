@@ -194,9 +194,12 @@ Namen („Quick Flow“, „Smart Engine“) gehören nicht in die Oberfläche.
 | Letzte Arbeit | „Weiter an ‚‹Titel›‘“, bei wenig Platz „Weiterarbeiten“ + Titel |
 | Home-Bildschirm | „Scriptavelle mit einem Tipp öffnen“ · „So geht’s“ |
 | Konto-Hinweis | „Deinen Stil auf allen Geräten nutzen?“ · „Kostenloses Konto erstellen“ · „Später“ |
-| Speicherstatus | „Auf diesem Gerät gespeichert.“ / „Alle Änderungen synchronisiert.“ |
+| Speicherstatus | „Auf diesem Gerät gespeichert.“ / „Alle Änderungen synchronisiert.“ – Kurzform in der Leiste: „Auf diesem Gerät gespeichert“ · „Synchronisierung läuft“ · „Synchronisiert“ · „Offline“ · „Synchronisierung fehlgeschlagen“ (nie „Synchronisiert“, solange etwas aussteht) |
+| Registrierung | Benutzername und Passwort zuerst; „E-Mail, Anzeigename, Profilbild (optional)“ aufklappbar; Erklärungen nie vorausgewählt |
+| Rücksprung | „‹ Zurück zu ‚‹Titel›‘“ · „‚‹Titel›‘ ist auf diesem Gerät gespeichert. Danach geht es dort weiter.“ |
+| Gastdaten übernehmen | „Inhalte von diesem Gerät in dein Konto übernehmen?“ · Auswahl je Dokument · „Nur auf diesem Gerät lassen“ |
 | Offline | „Du bist offline. Deine Änderungen sind auf diesem Gerät gespeichert.“ |
-| Speicherfehler | „Speichern fehlgeschlagen. Lass das Dokument geöffnet und versuche es erneut.“ |
+| Speicherfehler | „Speichern fehlgeschlagen. Lass das Dokument geöffnet und versuche es erneut.“ · „Erneut versuchen“ · „Text sichern“ (Datei) |
 | Zwischenablage verweigert | „Halte das Textfeld gedrückt und wähle ‚Einsetzen‘.“ |
 | Teilen bereit | „Deine PDF ist fertig.“ · „Jetzt teilen“ |
 | Leere Suche | „Keine Dokumente für diese Suche gefunden.“ · „Suche löschen“ |

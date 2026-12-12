@@ -1,6 +1,7 @@
 // Speicher- und Synchronisierungsstatus. Fünf feste Zustände, überall gleich
-// benannt: „Auf diesem Gerät gespeichert“, „Wird synchronisiert“, „In der Cloud
-// gespeichert“, „Offline“, „Synchronisierung fehlgeschlagen“.
+// benannt (docs/DESIGN_SYSTEM.md, Corporate Language): „Auf diesem Gerät
+// gespeichert“, „Synchronisierung läuft“, „Synchronisiert“, „Offline“,
+// „Synchronisierung fehlgeschlagen“. Nie „synchronisiert“, solange etwas aussteht.
 
 import { useAuth } from '../backend/auth';
 import { useSync, type SyncState } from '../backend/sync';
@@ -12,8 +13,8 @@ export type SaveKind = 'local' | 'syncing' | 'cloud' | 'offline' | 'failed';
 
 export const SAVE_LABELS: Record<SaveKind, string> = {
   local: 'Auf diesem Gerät gespeichert',
-  syncing: 'Wird synchronisiert',
-  cloud: 'In der Cloud gespeichert',
+  syncing: 'Synchronisierung läuft',
+  cloud: 'Synchronisiert',
   offline: 'Offline',
   failed: 'Synchronisierung fehlgeschlagen',
 };
@@ -31,19 +32,19 @@ export function saveKind(s: SyncState, signedIn: boolean): SaveKind {
 function detail(kind: SaveKind, s: SyncState): string {
   switch (kind) {
     case 'syncing':
-      return 'Änderungen werden gerade übertragen.';
+      return 'Deine Änderungen werden gerade übertragen. Sie sind bereits auf diesem Gerät gespeichert.';
     case 'cloud':
-      return s.lastSync ? `Alles ist in deinem Konto gesichert · zuletzt ${timeFmt.format(s.lastSync)}` : 'Alles ist in deinem Konto gesichert.';
+      return s.lastSync ? `Alle Änderungen synchronisiert · zuletzt ${timeFmt.format(s.lastSync)}.` : 'Alle Änderungen synchronisiert.';
     case 'offline':
-      return `Keine Verbindung. Alles ist auf diesem Gerät gespeichert und wird übertragen, sobald du wieder online bist${s.pending ? ` (${s.pending} ausstehend)` : ''}.`;
+      return `Du bist offline. Deine Änderungen sind auf diesem Gerät gespeichert${s.pending ? ` (${s.pending} ${s.pending === 1 ? 'Änderung wartet' : 'Änderungen warten'} auf die Übertragung)` : ''}.`;
     case 'failed':
-      return `${s.error ?? 'Unbekannter Fehler'}. Deine Änderungen sind auf diesem Gerät sicher und werden erneut gesendet.`;
+      return `${(s.error ?? 'Unbekannter Fehler').replace(/\.$/, '')}. Deine Änderungen sind auf diesem Gerät gespeichert. Tippe in „Mein Konto“ auf „Jetzt synchronisieren“, um es erneut zu versuchen.`;
     default:
       return s.status === 'paused'
         ? 'Synchronisierung pausiert (Wartung). Alles bleibt auf diesem Gerät gespeichert.'
         : s.status === 'off'
-          ? 'Ohne Konto bleiben deine Dokumente auf diesem Gerät.'
-          : 'Wird in Kürze in deinem Konto gesichert.';
+          ? 'Auf diesem Gerät gespeichert. Ohne Konto bleiben deine Dokumente auf diesem Gerät.'
+          : `Auf diesem Gerät gespeichert. ${s.pending ? 'Die Synchronisierung startet gleich.' : 'Die Synchronisierung startet, sobald eine Verbindung besteht.'}`;
   }
 }
 

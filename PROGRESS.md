@@ -19,7 +19,7 @@
 | B Übersicht, Text einfügen, Goodnotes, Leiste | erledigt (E2E alle grün, 3 Browser) | `2b40793` |
 | Design System 1.0 (`docs/DESIGN_SYSTEM.md`) | erledigt, im README verlinkt; `--muted`/`--focus` für Kontrast angepasst | `11a4d92` |
 | C Home-Bildschirm-Anleitung, Sicherung, Offline | erledigt (Prüfskripte `blockc`, `backupcheck`, `swcheck` grün; E2E grün) | siehe Log |
-| D Konto, Registrierung, Sync-Status | offen | |
+| D Konto, Registrierung, Sync-Status | erledigt (Konto-E2E 38 Prüfungen gegen lokale Testumgebung grün, `test:db` grün, Sync-Tests mit Postgres 11/11) | siehe Log |
 | E Tabellen-Kopfzeile, Wortzähler, Mobil | offen | |
 | F Fachordner, KI-Plan, Abnahme, Version 2.1.0 | offen | |
 
@@ -37,6 +37,22 @@ Import: Duplikate übersprungen, hier geänderte → Kopie „(Sicherung)“, ID
 Web-App ohne Dokumente: „Schon in Safari gearbeitet?“. Manifest `start_url` jetzt `./` (id unverändert `./`).
 Service Worker behält vorherige App-Hülle einen Wechsel lang; `vite:preloadError` → Hinweis „Neu laden“;
 Update/Neuladen wartet 700 ms aufs Autospeichern. Editor: Schriftfehler blieb nie sichtbar (Rückfall löschte ihn) – behoben.
+
+**Block D (Kurz):** Registrierung: Benutzername/Passwort zuerst, Optionales in `details[data-more]`, `name`/`autocomplete` für
+Passwortmanager, Rechtstexte öffnen im neuen Tab (Formular bleibt). Rücksprung `src/data/authReturn.ts` (`goToAccount`,
+`finishAuth`, `cancelAuth`; sessionStorage `scriptavelle.auth.return`, nur Pfad, 30 min, Positivliste) – alle Konto-Einstiege
+laufen darüber; Anleitung öffnet sich nach der Anmeldung wieder. Gastdaten: `GuestClaimDialog` zeigt Titel, Auswahl je
+Dokument + Handschriften + Favoriten/Profile; `claimGuestData(uid, ids)` nimmt Elternordner mit. Keine Duplikate:
+`sameDocContent` in `src/backend/sync.ts` (gleicher Inhalt → keine Konfliktkopie). Geteilte iPads: `src/data/prefsOwner.ts`
+(Favoriten, Schreibprofile, Vorlagen gehören dem Konto; Gast-Stand wird gemerkt und nach dem Abmelden wiederhergestellt;
+Kennung `scriptavelle.prefs.owner`). Status-Texte nach §04 in `SyncBadge`; Editor-Speicherfehler mit „Erneut versuchen“ und
+„Text sichern“. Leere Suche „Keine Dokumente für diese Suche gefunden.“ + „Suche löschen“.
+Gefundene Fehler: Neuladen im Editor mit Konto zeigte manchmal „Dokument nicht gefunden“ (Anmeldung noch nicht
+wiederhergestellt) – `EditorRoute` wartet jetzt; `lazyPage` (`src/lazyPage.tsx`) fängt leere Modul-Ergebnisse nach
+abgefangenem `vite:preloadError` ab (vorher Absturz `e._result.default`).
+Lokale Testumgebung: Postgres 16 unter `/var/lib/postgresql/sv-test` (Port 54329, `PGHOST=localhost PGUSER=postgres`),
+Emulator `bash scripts/local-backend.sh`. Hinweis: Der Emulator begrenzt Registrierungen – vor jedem Lauf neu starten
+(frische Datenbank), sonst „Zu viele Versuche“.
 
 **Startlogik (Block A):** `public/boot.js` (synchron, vor dem ersten Bild) + `src/start.ts`.
 Marker `scriptavelle.used` (Editor geöffnet). Neutraler Start `#/` → Web-App/Wiederkehrer nach `#/start`,

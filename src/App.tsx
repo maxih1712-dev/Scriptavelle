@@ -1,7 +1,9 @@
 // App-Hülle: Routing zwischen Landingpage, Bibliothek, Editor, Konto,
 // Einstellungen, Admin und Rechtsseiten.
 
-import { lazy, Suspense, useEffect, useState } from 'react';
+import { Suspense, useEffect, useState } from 'react';
+import { lazyPage } from './lazyPage';
+import { useAuth } from './backend/auth';
 import { getDoc, initDocs, useLibrary, type DocRecord } from './data/docs';
 import { Dashboard } from './pages/Dashboard';
 import { Editor } from './pages/Editor';
@@ -16,17 +18,18 @@ import { IntroGate } from './intro/IntroGate';
 import { allDocs } from './data/docs';
 import { markUsed, neutralGoesToOverview } from './start';
 
-const SettingsPage = lazy(() => import('./pages/SettingsPage').then((m) => ({ default: m.SettingsPage })));
-const AccountPage = lazy(() => import('./pages/AccountPage').then((m) => ({ default: m.AccountPage })));
-const AdminPage = lazy(() => import('./pages/AdminPage').then((m) => ({ default: m.AdminPage })));
-const LegalPage = lazy(() => import('./pages/LegalPage').then((m) => ({ default: m.LegalPage })));
-const Landing = lazy(() => import('./pages/Landing').then((m) => ({ default: m.Landing })));
-const AboutPage = lazy(() => import('./pages/InfoPages').then((m) => ({ default: m.AboutPage })));
-const AiPage = lazy(() => import('./pages/InfoPages').then((m) => ({ default: m.AiPage })));
-const AuthCallback = lazy(() => import('./pages/AuthCallback').then((m) => ({ default: m.AuthCallback })));
+const SettingsPage = lazyPage(() => import('./pages/SettingsPage').then((m) => m?.SettingsPage));
+const AccountPage = lazyPage(() => import('./pages/AccountPage').then((m) => m?.AccountPage));
+const AdminPage = lazyPage(() => import('./pages/AdminPage').then((m) => m?.AdminPage));
+const LegalPage = lazyPage(() => import('./pages/LegalPage').then((m) => m?.LegalPage));
+const Landing = lazyPage(() => import('./pages/Landing').then((m) => m?.Landing));
+const AboutPage = lazyPage(() => import('./pages/InfoPages').then((m) => m?.AboutPage));
+const AiPage = lazyPage(() => import('./pages/InfoPages').then((m) => m?.AiPage));
+const AuthCallback = lazyPage(() => import('./pages/AuthCallback').then((m) => m?.AuthCallback));
 
 function EditorRoute({ id }: { id: string }) {
   const lib = useLibrary();
+  const auth = useAuth();
   const [doc, setDoc] = useState<DocRecord | null | undefined>(undefined);
   useEffect(() => {
     let alive = true;
@@ -35,7 +38,15 @@ function EditorRoute({ id }: { id: string }) {
       alive = false;
     };
   }, [id]);
-  if (doc === undefined || !lib.loaded) return <div className="page-loading">Dokument wird geöffnet …</div>;
+  // Dokumente eines Kontos werden erst sichtbar, wenn die Anmeldung beim Start
+  // wiederhergestellt ist (z. B. Neuladen im Editor): dann erneut nachsehen.
+  useEffect(() => {
+    if (doc === null) {
+      const d = getDoc(id);
+      if (d) setDoc(d);
+    }
+  }, [lib, doc, id]);
+  if (doc === undefined || !lib.loaded || (doc === null && auth.status === 'loading')) return <div className="page-loading">Dokument wird geöffnet …</div>;
   if (doc === null)
     return (
       <div className="page-empty">

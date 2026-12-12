@@ -7,12 +7,12 @@
 // • Gastdaten liegen in Safari und der Web-App getrennt → vorher Hinweis auf Sicherung/Konto.
 // • Kleine lokale Symbole, keine nachgebauten Systemdialoge, keine Pfeile auf Browserleisten.
 
-import { useState, type ReactNode } from 'react';
+import { useEffect, useState, type ReactNode } from 'react';
 import { useAuth } from '../backend/auth';
 import { useSync } from '../backend/sync';
 import { allDocs } from '../data/docs';
 import { isIos, promptInstall, usePwa } from '../pwa/pwa';
-import { navigate, routes } from '../router';
+import { consumeReopen, goToAccount } from '../data/authReturn';
 import { isStandalone } from '../start';
 import { useBackup } from './BackupUi';
 import { Dialog } from './ui';
@@ -148,7 +148,7 @@ export function InstallGuideSheet({ onClose }: { onClose: () => void }) {
                 className="btn btn-ghost"
                 onClick={() => {
                   onClose();
-                  navigate(routes.account('registrieren'));
+                  goToAccount('registrieren', { reopen: 'install-guide' });
                 }}
               >
                 Mit Konto synchronisieren
@@ -220,6 +220,17 @@ export function InstallGuideSheet({ onClose }: { onClose: () => void }) {
 /** Knopf + Sheet in einem (für Einstiege, die nur „So geht’s“ brauchen). */
 export function useInstallGuide() {
   const [open, setOpen] = useState(false);
+  // Nach Anmeldung aus der Anleitung heraus: dort weitermachen (erst, wenn kein anderer Dialog offen ist)
+  useEffect(() => {
+    if (!consumeReopen('install-guide')) return;
+    let n = 0;
+    const t = window.setInterval(() => {
+      if (document.querySelector('.modal-backdrop, [role="dialog"]') && n++ < 240) return;
+      window.clearInterval(t);
+      setOpen(true);
+    }, 500);
+    return () => window.clearInterval(t);
+  }, []);
   return { open: () => setOpen(true), sheet: open ? <InstallGuideSheet onClose={() => setOpen(false)} /> : null };
 }
 

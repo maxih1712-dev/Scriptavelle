@@ -1,5 +1,4 @@
 import {
-  lazy,
   Suspense,
   useCallback,
   useDeferredValue,
@@ -8,27 +7,12 @@ import {
   useRef,
   useState,
 } from "react";
+import { lazyPage } from "../lazyPage";
 // Export (pdf-lib, fflate), Vorlagen-Scan und Handschrift-Editor erst bei Bedarf laden
-const ExportDialog = lazy(() =>
-  import("../components/ExportDialogs").then((m) => ({
-    default: m.ExportDialog,
-  })),
-);
-const GoodnotesSheet = lazy(() =>
-  import("../components/ExportDialogs").then((m) => ({
-    default: m.GoodnotesSheet,
-  })),
-);
-const HandwritingCreator = lazy(() =>
-  import("../components/HandwritingCreator").then((m) => ({
-    default: m.HandwritingCreator,
-  })),
-);
-const TemplateWizard = lazy(() =>
-  import("../components/TemplateWizard").then((m) => ({
-    default: m.TemplateWizard,
-  })),
-);
+const ExportDialog = lazyPage(() => import("../components/ExportDialogs").then((m) => m?.ExportDialog));
+const GoodnotesSheet = lazyPage(() => import("../components/ExportDialogs").then((m) => m?.GoodnotesSheet));
+const HandwritingCreator = lazyPage(() => import("../components/HandwritingCreator").then((m) => m?.HandwritingCreator));
+const TemplateWizard = lazyPage(() => import("../components/TemplateWizard").then((m) => m?.TemplateWizard));
 const exporters = () => import("../export/exporters");
 const raster = () => import("../export/raster");
 import { FontBrowser, type FontBrowserLayout } from "../components/FontBrowser";
@@ -431,6 +415,16 @@ export function Editor({ doc }: { doc: DocRecord }) {
     return () => window.removeEventListener("pagehide", onHide);
   }, [saved, flush]);
   useEffect(() => () => void flush(), [flush]);
+  /** Rettung, wenn der Gerätespeicher versagt: den Text als Datei sichern. */
+  const rescueText = useCallback(async () => {
+    const v = latest.current;
+    const name = `${(v.title || "Dokument").replace(/[\\/:*?"<>|]+/g, "-").slice(0, 60)}.md`;
+    const file = new File([v.text], name, { type: "text/markdown" });
+    let r = canShareFiles(file) ? await shareFile(file) : await downloadFile(file);
+    if (r.kind === "needs-tap") r = await downloadFile(file);
+    if (r.kind === "error") setNotice(r.message);
+    else if (r.kind !== "cancelled") setNotice("Text gesichert. Du kannst ihn später über „Importieren“ wieder öffnen.");
+  }, []);
   useEffect(() => {
     sessionStorage.setItem("scriptavelle.view", view);
   }, [view]);
@@ -1434,6 +1428,36 @@ export function Editor({ doc }: { doc: DocRecord }) {
         />
       )}
 
+      {(saved === "error" || saved === "memory") && (
+        <div className="toast toast-error save-rescue" role="alert" data-rescue>
+          <span>
+            {saved === "error"
+              ? "Speichern fehlgeschlagen. Lass das Dokument geöffnet und versuche es erneut."
+              : "Dieser Browser speichert gerade nur bis zum Schließen. Sichere deinen Text, bevor du das Dokument schließt."}
+          </span>
+          {saved === "error" && (
+            <button
+              type="button"
+              className="btn btn-secondary btn-small"
+              onClick={() => {
+                setSaved("saving");
+                flush().catch(() => setSaved("error"));
+              }}
+              data-action="save-retry"
+            >
+              Erneut versuchen
+            </button>
+          )}
+          <button
+            type="button"
+            className="btn btn-primary btn-small"
+            onClick={() => void rescueText()}
+            data-action="save-rescue"
+          >
+            Text sichern
+          </button>
+        </div>
+      )}
       {fontError || (layout?.mathErrors.length && !notice) ? (
         <div
           className={`toast${fontError ? " toast-error" : ""}`}

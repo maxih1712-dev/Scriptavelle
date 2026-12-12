@@ -47,6 +47,7 @@ import type { Settings } from '../engine/types';
 import { FONTS_CHANGED, HANDS_CHANGED, listCustomFonts, type FontEntry } from '../fonts/manager';
 import { BUILTIN_FONTS } from '../fonts/registry';
 import { navigate, routes } from '../router';
+import { goToAccount } from '../data/authReturn';
 import { FestiveGreeting, useFestive } from '../components/Festive';
 import { useRemoteConfig } from '../backend/remoteConfig';
 
@@ -814,10 +815,15 @@ export function Dashboard({ view }: { view: string }) {
         )
       ) : (
         <div className="empty-state">
-          <p>{q ? 'Nichts gefunden.' : isTrash ? 'Der Papierkorb ist leer.' : isFav ? 'Markiere Dokumente mit dem Herz, um sie hier zu sammeln.' : 'Hier ist noch nichts.'}</p>
+          <p>{q ? 'Keine Dokumente für diese Suche gefunden.' : isTrash ? 'Der Papierkorb ist leer.' : isFav ? 'Markiere Dokumente mit dem Herz, um sie hier zu sammeln.' : 'Hier ist noch nichts.'}</p>
           {!isTrash && !q && (
             <button type="button" className="btn btn-primary" onClick={() => openNewDoc({ folderId })}>
               Neues Dokument
+            </button>
+          )}
+          {q && (
+            <button type="button" className="btn btn-secondary" onClick={() => setQ('')} data-action="search-clear">
+              Suche löschen
             </button>
           )}
         </div>
@@ -1351,10 +1357,10 @@ function DashRecommendation({ hasOwn, hasProfile }: { hasOwn: boolean; hasProfil
           </div>
           {actions(
             <>
-              <button type="button" className="btn btn-primary btn-small" onClick={() => navigate(routes.account('registrieren'))} data-action="reco-register">
+              <button type="button" className="btn btn-primary btn-small" onClick={() => goToAccount('registrieren')} data-action="reco-register">
                 {hasProfile ? 'Kostenloses Konto erstellen' : 'Synchronisierung einrichten'}
               </button>
-              <button type="button" className="btn btn-ghost btn-small" onClick={() => navigate(routes.account('anmelden'))}>
+              <button type="button" className="btn btn-ghost btn-small" onClick={() => goToAccount('anmelden')}>
                 Anmelden
               </button>
             </>,
@@ -1393,7 +1399,7 @@ function SafariMoveCard({ onImport }: { onImport: () => void }) {
       </div>
       <div className="dash-reco-actions">
         {auth.status === 'signed-out' && (
-          <button type="button" className="btn btn-secondary btn-small" onClick={() => navigate(routes.account('anmelden'))} data-action="safari-login">
+          <button type="button" className="btn btn-secondary btn-small" onClick={() => goToAccount('anmelden')} data-action="safari-login">
             Anmelden
           </button>
         )}
