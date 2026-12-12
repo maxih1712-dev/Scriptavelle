@@ -107,6 +107,8 @@ interface Built {
   ch: string;
   outline: GlyphOutline;
   advance: number;
+  /** Stiftpfade (x, y im Wechsel), auf die Vorbreite verschoben; nur bei gezeichneten Glyphen. */
+  pen?: number[][];
 }
 
 export class DrawnFont implements GlyphFont {
@@ -117,7 +119,10 @@ export class DrawnFont implements GlyphFont {
   private glyphs: Built[] = [];
   private byChar = new Map<string, number[]>();
 
+  private readonly thickness: number;
+
   constructor(set: HandwritingSet) {
+    this.thickness = set.thickness;
     this.key = `${set.id}#${set.updatedAt}`;
     this.metrics = { ...DRAWN_METRICS, space: 330 };
     this.glyphs.push({ ch: '', outline: { cmds: [], bbox: [0, 0, 0, 0] }, advance: 0 });
@@ -132,7 +137,14 @@ export class DrawnFont implements GlyphFont {
       const moved = cmds.map((c) => (c.t === 'Z' ? c : ({ t: c.t, v: c.v.map((v, i) => (i % 2 === 0 ? v + dx : v)) } as PathCmd)));
       const outline = { cmds: moved, bbox: [bb[0] + dx, bb[1], bb[2] + dx, bb[3]] as [number, number, number, number] };
       const id = this.glyphs.length;
-      this.glyphs.push({ ch: g.ch, outline, advance: bb[2] - bb[0] + 2 * side });
+      const pen = g.contours?.length
+        ? undefined
+        : g.strokes.map((st) => {
+            const pts: number[] = [];
+            for (let i = 0; i + 2 < st.pts.length; i += 3) pts.push(st.pts[i] + dx, st.pts[i + 1]);
+            return pts;
+          });
+      this.glyphs.push({ ch: g.ch, outline, advance: bb[2] - bb[0] + 2 * side, pen });
       if (!this.byChar.has(g.ch)) this.byChar.set(g.ch, []);
       this.byChar.get(g.ch)!.push(id);
     }
@@ -181,6 +193,12 @@ export class DrawnFont implements GlyphFont {
 
   outline(id: number): GlyphOutline {
     return this.glyphs[id]?.outline ?? this.glyphs[0].outline;
+  }
+
+  pen(id: number): { pts: number[]; width: number }[] | null {
+    const g = this.glyphs[id];
+    if (!g?.pen?.length) return null;
+    return g.pen.map((pts) => ({ pts, width: this.thickness }));
   }
 
   alternates(id: number): number[] {

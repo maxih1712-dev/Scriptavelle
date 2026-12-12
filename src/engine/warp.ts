@@ -62,28 +62,7 @@ export function warpedOutline(
   if (!variant || amount <= 0 || !base.cmds.length) return base;
   const hit = cache.get(key);
   if (hit) return hit;
-  const p = params(mix(glyphSeed * 31 + variant * 7919), amount);
-  const [bx0, , bx1] = base.bbox;
-  const cx = (bx0 + bx1) / 2;
-  const span = Math.max(1, advance || bx1 - bx0);
-  const fade = (x: number): number => {
-    if (!connected) return 1;
-    const t = (x - Math.min(0, bx0)) / Math.max(span, 1);
-    const e = 0.2;
-    if (t <= 0 || t >= 1) return 0;
-    if (t < e) return Math.sin(((t / e) * Math.PI) / 2) ** 2;
-    if (t > 1 - e) return Math.sin((((1 - t) / e) * Math.PI) / 2) ** 2;
-    return 1;
-  };
-  const T = (x: number, y: number): [number, number] => {
-    const w = fade(x);
-    let nx = cx + (x - cx) * p.sx + p.shear * y;
-    let ny = y * p.sy;
-    if (y > xHeight) ny += (y - xHeight) * p.top;
-    nx += p.ax * upem * Math.sin(2 * Math.PI * ((y / upem) * p.fx + p.px));
-    ny += p.ay * upem * Math.sin(2 * Math.PI * ((x / upem) * p.fy + p.py));
-    return [x + (nx - x) * w, y + (ny - y) * w];
-  };
+  const T = warpTransform(base, variant, amount, upem, xHeight, advance, connected, glyphSeed);
   const cmds: PathCmd[] = [];
   let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
   const acc = (x: number, y: number) => {
@@ -110,4 +89,40 @@ export function warpedOutline(
   if (cache.size > 30000) cache.clear();
   cache.set(key, out);
   return out;
+}
+
+/** Punktabbildung der Formvariante – dieselbe für Umrisse und Stiftpfade. */
+export function warpTransform(
+  base: GlyphOutline,
+  variant: number,
+  amount: number,
+  upem: number,
+  xHeight: number,
+  advance: number,
+  connected: boolean,
+  glyphSeed: number,
+): (x: number, y: number) => [number, number] {
+  const p = params(mix(glyphSeed * 31 + variant * 7919), amount);
+  const [bx0, , bx1] = base.bbox;
+  const cx = (bx0 + bx1) / 2;
+  const span = Math.max(1, advance || bx1 - bx0);
+  const fade = (x: number): number => {
+    if (!connected) return 1;
+    const t = (x - Math.min(0, bx0)) / Math.max(span, 1);
+    const e = 0.2;
+    if (t <= 0 || t >= 1) return 0;
+    if (t < e) return Math.sin(((t / e) * Math.PI) / 2) ** 2;
+    if (t > 1 - e) return Math.sin((((1 - t) / e) * Math.PI) / 2) ** 2;
+    return 1;
+  };
+  const T = (x: number, y: number): [number, number] => {
+    const w = fade(x);
+    let nx = cx + (x - cx) * p.sx + p.shear * y;
+    let ny = y * p.sy;
+    if (y > xHeight) ny += (y - xHeight) * p.top;
+    nx += p.ax * upem * Math.sin(2 * Math.PI * ((y / upem) * p.fx + p.px));
+    ny += p.ay * upem * Math.sin(2 * Math.PI * ((x / upem) * p.fy + p.py));
+    return [x + (nx - x) * w, y + (ny - y) * w];
+  };
+  return T;
 }

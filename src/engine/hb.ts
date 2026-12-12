@@ -60,6 +60,8 @@ export interface GlyphFont {
   alternates?(id: number): number[];
   /** Vorschub einer Glyphe (Schrifteinheiten), falls bekannt. */
   advance?(id: number): number;
+  /** Originale Stiftpfade (x, y im Wechsel) mit Breite, falls die Glyphe gezeichnet wurde. */
+  pen?(id: number): { pts: number[]; width: number }[] | null;
 }
 
 /** Alternativglyphen, die beim Lesen wie ein anderer Buchstabe wirken (Schrift → Glyphname → Ersatz). */

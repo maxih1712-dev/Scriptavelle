@@ -194,6 +194,8 @@ export type PathCmd =
 export interface GlyphProvider {
   key(g: PlacedGlyph): string;
   outline(g: PlacedGlyph): GlyphOutline;
+  /** Originale Stiftpfade (selbst gezeichnete Handschrift) in Schrifteinheiten, sonst null. */
+  pen?(g: PlacedGlyph): { pts: number[]; width: number }[] | null;
 }
 
 export interface DetectedMath {

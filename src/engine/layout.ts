@@ -23,7 +23,7 @@ import type {
   Stroke,
   StrokeCmd,
 } from './types';
-import { VARIANTS, warpedOutline } from './warp';
+import { VARIANTS, warpedOutline, warpTransform } from './warp';
 import { parseFigure, type FigureSpec } from '../figures/spec';
 import { drawFigure, measureFigure, type FigureMetrics } from '../figures/draw';
 
@@ -915,6 +915,19 @@ export function layoutDocument(rawText: string, settings: Settings, fonts: Layou
       if (!g.v) return base;
       const adv = base.bbox[2];
       return warpedOutline(`${g.f}|${g.glyphId}|${g.v}|${warpAmount}`, base, g.v, warpAmount, font.metrics.upem, font.metrics.xHeight, adv, connected && font === main, hashString(`${g.f}|${g.glyphId}`));
+    },
+    pen: (g) => {
+      const font = fontsByKey.get(g.f)!;
+      const paths = font.pen?.(g.glyphId);
+      if (!paths?.length) return null;
+      if (!g.v || warpAmount <= 0) return paths;
+      const base = font.outline(g.glyphId);
+      const T = warpTransform(base, g.v, warpAmount, font.metrics.upem, font.metrics.xHeight, base.bbox[2], connected && font === main, hashString(`${g.f}|${g.glyphId}`));
+      return paths.map((p) => {
+        const pts: number[] = [];
+        for (let i = 0; i + 1 < p.pts.length; i += 2) pts.push(...T(p.pts[i], p.pts[i + 1]));
+        return { pts, width: p.width };
+      });
     },
   };
 

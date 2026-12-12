@@ -1,8 +1,13 @@
 # Changelog
 
-## 2.1.0 – Release-Kandidat (noch nicht veröffentlicht)
+## Unveröffentlicht (Branch `claude/scriptavelle-v2`)
 
-Branch `claude/scriptavelle-v2`. Live (`main`) ist weiterhin 2.0.0 (`a687324`).
+### Goodnotes
+- Neu im Goodnotes-Menü: „Radierbare Handschrift (.goodnotes)“ (experimentell). Jeder Buchstabe wird als eigene
+  Goodnotes-Stiftstriche gespeichert, das Papier als Seitenhintergrund. Entsteht lokal auf dem Gerät.
+  Selbst gezeichnete Handschrift nutzt die originalen Stiftpunkte. Noch nicht auf dem iPad in Goodnotes bestätigt.
+
+## 2.1.0 – veröffentlicht am 12.12.2026 (`main` = `e778ebc`)
 
 ### Start und Übersicht
 - Wiederkehrende Nutzer landen direkt in der Übersicht; das Intro läuft nicht in jeder neuen Sitzung erneut.

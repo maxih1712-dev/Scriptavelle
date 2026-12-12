@@ -61,7 +61,41 @@ export async function buildGnFile(layout: DocumentLayout, f: GnFormat, page: num
   }
 }
 
+/**
+ * Radierbare Handschrift als native .goodnotes-Datei: jede Glyphe als eigene
+ * Goodnotes-Stiftstriche, das Papier (Linien, Karos, Rand) als Seitenhintergrund.
+ * Alles entsteht lokal auf dem Gerät.
+ */
+export async function buildGnNative(layout: DocumentLayout, baseName: string, pages?: number[]): Promise<File> {
+  const [{ layoutInk }, { writeGoodnotes }, { buildPdf }, { renderJpg }, { safeFileName }] = await Promise.all([
+    import('./gnInk'),
+    import('./gnNative'),
+    import('../render/pdf'),
+    import('./raster'),
+    import('./deliver'),
+  ]);
+  const idx = pages ?? layout.pages.map((_, i) => i);
+  // Papier ohne Schrift: dieselbe Seite, nur ohne Zeilen
+  const paperOnly: DocumentLayout = { ...layout, pages: layout.pages.map((p) => ({ ...p, lines: [] })) };
+  const out = [];
+  for (const i of idx) {
+    // Seite für Seite mit kurzer Pause, damit die Oberfläche bedienbar bleibt
+    await new Promise((r) => setTimeout(r, 0));
+    out.push({ ink: layoutInk(layout, [i])[0], paperPdf: await buildPdf(paperOnly, { title: baseName, pages: [i] }) });
+  }
+  let thumbnail: Uint8Array | undefined;
+  try {
+    const r = await renderJpg(layout, idx[0], { dpi: 48, background: 'paper', area: 'page', quality: 0.8 });
+    thumbnail = new Uint8Array(await r.blob.arrayBuffer());
+  } catch {
+    /* ohne Vorschaubild erzeugt Goodnotes selbst eines */
+  }
+  const bytes = writeGoodnotes({ title: baseName, pages: out, thumbnail });
+  return new File([bytes as BlobPart], safeFileName(baseName, 'goodnotes'), { type: 'application/octet-stream' });
+}
+
 /** Satzanfang für „fertig“-Meldungen: „Deine PDF“, „Dein Bild“. */
 export function readyText(file: File): string {
+  if (/\.goodnotes$/i.test(file.name)) return 'Deine Goodnotes-Datei ist fertig.';
   return /\.pdf$/i.test(file.name) ? 'Deine PDF ist fertig.' : /\.zip$/i.test(file.name) ? 'Deine ZIP-Datei ist fertig.' : 'Dein Bild ist fertig.';
 }

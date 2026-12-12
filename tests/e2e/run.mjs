@@ -200,6 +200,11 @@ async function suite(label, browserType, ctxOpts) {
       assert((await sig(g1)).subarray(0, 4).toString() === '%PDF', 'Goodnotes-PDF ungültig');
       const [g2] = await Promise.all([page.waitForEvent('download', { timeout: 60000 }), gn.locator('[data-gn="transparent"]').click()]);
       assert(isPng(await sig(g2)), 'Goodnotes-PNG ungültig');
+      // Radierbare Handschrift: native .goodnotes-Datei (ZIP) – auch für das lange Dokument
+      const gt0 = Date.now();
+      const [g3] = await Promise.all([page.waitForEvent('download', { timeout: 120000 }), gn.locator('[data-gn="native"]').click()]);
+      assert(isZip(await sig(g3)) && g3.suggestedFilename().endsWith('.goodnotes'), 'Radierbare Goodnotes-Datei ungültig');
+      console.log(`      (radierbare .goodnotes, ${pages} Seiten, in ${Date.now() - gt0} ms)`);
       await page.keyboard.press('Escape');
       await gn.waitFor({ state: 'detached', timeout: 5000 }).catch(() => {});
       console.log(`      (${pages} Seiten, PDF in ${pdfMs} ms)`);

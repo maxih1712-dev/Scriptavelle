@@ -2,6 +2,30 @@
 
 > **Zuerst lesen.** Diese Datei ist der Einstiegspunkt, um nahtlos weiterzuarbeiten.
 
+## ★ Neu (12.12.2026): Radierbare Handschrift (.goodnotes) – experimentell, nur auf `claude/scriptavelle-v2`
+
+Auftrag des Owners vom 12.12.2026: Handschrift in Goodnotes mit dem Apple Pencil radierbar machen. Das hebt die frühere
+Vorgabe „Abschnitt 09: keine `.goodnotes`-Datei“ ausdrücklich auf. **Nicht auf `main`** (braucht eigene Freigabe).
+
+- **Renderer geprüft:** Schriften werden als gefüllte Glyphenumrisse gezeichnet (`render/canvas.ts`, `render/pdf.ts`), nicht als
+  Stiftbahnen. Echte Stiftpfade gibt es nur für Layout-Striche (Unterstreichungen, Bruchstriche, Grafiken) und für selbst
+  gezeichnete Handschrift (`fonts/drawn.ts`, Apple-Pencil-Punkte). Beides wird direkt übernommen (neu: `GlyphFont.pen`,
+  `GlyphProvider.pen`, Formvariante über `warpTransform` exakt wie beim Umriss).
+- **Sonst Mittellinie je Glyphe** (`export/gnInk.ts`): Glyphe einzeln rastern (8 px/pt), Zhang-Suen-Ausdünnung, Abstandskarte
+  für die Breite, kurze Eckausläufer kappen, Äste an Verzweigungen gerade weiterführen, glätten, vereinfachen. Jede Glyphe für
+  sich → Striche gehören nie zu zwei Buchstaben. „Hallo“ (Schülerhandschrift): H 3, a 2, l 1, l 1, o 1 = 8 Striche.
+  Sichtvergleich Umriss/Strich für 4 Schriften: deckt gut ab; Näherung, Breite je Strich konstant (Median), kein Druckverlauf.
+- **Datei** (`export/gnNative.ts`): Schema 24 nach natural-ink (MIT, Doku `docs/goodnotes/README.md`); Papier als PDF-Anhang,
+  zufällige UUIDs je Export (jeder Import ein neues Dokument), LZ4 als gültiger Literal-Block. Alles lokal im Browser.
+- **Geprüft:** eigener unabhängiger Leser (`tests/support/gnDecode.ts`, vollständiger LZ4-Decoder) liest unsere Dateien und alle 4
+  echten Goodnotes-Beispieldateien des Parsers; Unit 8 Tests (Striche je Glyphe, Koordinaten exakt, Aufbau, Mehrseitig,
+  Stiftpfade eigener Handschrift); Python-Gegenleser + Rekonstruktion des Seitenbilds; Simulation „Strich des zweiten l
+  entfernt“; E2E alle grün in 3 Profilen, 29 Seiten mit Formeln → `.goodnotes` in 3,6–5,7 s.
+- **Testdatei:** `docs/goodnotes/Radierer-Test.goodnotes` (über die echte App erzeugt).
+- **Offen (nur am iPad prüfbar):** Import in Goodnotes (Version notieren) · ein „l“ radieren, anderes „l“ und Linien bleiben ·
+  Teil-Radierer vs. „ganzen Strich radieren“ · Schließen/Neuöffnen, Änderung bleibt · Sync auf ein zweites Gerät ·
+  Teilen-Menü in Safari bietet Goodnotes an (sonst über Dateien-App importieren). Erst danach „experimentell“ entfernen.
+
 ## ★ Aktuell: Scriptavelle 2.1.0 ist LIVE (main = `e778ebc`, freigegeben vom Owner am 12.12.2026)
 
 Sicherung des Vorgängers: Branch `claude/sicherung-v2.0.0` (= `a687324`, 2.0.0). Rückweg: in Netlify den vorherigen
@@ -19,7 +43,7 @@ des Owners für `main`. Ohne Freigabe nichts veröffentlichen.
   (WebKit, 1024×768 u. a.). Befund vorher: Demo nicht übernommen, Intro in neuer Sitzung erneut,
   Wiederkehrer auf Werbeseite, letztes Dokument bei 1024×768 bei y=512–781, „PDF“ allein in Zeile 2 bei 390 px.
 - **MINT-Markenblatt** wurde nicht mitgeliefert → Zuordnung nur als Text (`BRAND.attribution`).
-- **Goodnotes:** Abschnitt 09 verbietet eine `.goodnotes`-Datei → nicht bauen.
+- **Goodnotes:** Abschnitt 09 verbot eine `.goodnotes`-Datei – am 12.12.2026 vom Owner ausdrücklich aufgehoben (siehe oben).
 
 | Block | Stand | Commit |
 | --- | --- | --- |

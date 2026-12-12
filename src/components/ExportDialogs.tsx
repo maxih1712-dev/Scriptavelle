@@ -5,7 +5,7 @@ import { canShareFiles, clipboardImageSupported, copyImage, downloadFile, shareF
 import { formatBytes, makeImages, makePdf, makeSvgs, parsePageList } from '../export/exporters';
 import { renderPng, type Background } from '../export/raster';
 import { isHosted } from '../platform';
-import { gnFormatHint, readyText, setLastGnFormat } from '../export/goodnotes';
+import { buildGnNative, gnFormatHint, readyText, setLastGnFormat } from '../export/goodnotes';
 import type { Selection } from './Preview';
 import { Dialog, Segmented, Slider, Toggle } from './ui';
 
@@ -318,7 +318,7 @@ export function ExportDialog({
 // ---------------------------------------------------------------------------
 
 interface GoodnotesOption {
-  id: 'doc' | 'page-pdf' | 'page-img' | 'transparent' | 'selection';
+  id: 'doc' | 'page-pdf' | 'page-img' | 'transparent' | 'selection' | 'native';
   title: string;
   desc: string;
 }
@@ -329,6 +329,11 @@ const GN_OPTIONS: GoodnotesOption[] = [
   { id: 'page-img', title: 'Aktuelle Seite als Bild', desc: 'PNG mit Papier, 300 dpi – zum Einfügen in eine Seite.' },
   { id: 'transparent', title: 'Nur Handschrift (transparent)', desc: 'PNG ohne Papier, auf die Schrift zugeschnitten – liegt auf deinem Goodnotes-Papier.' },
   { id: 'selection', title: 'Ausgewählter Bereich als Bild', desc: 'Einen Ausschnitt markieren, z. B. eine einzelne Aufgabe.' },
+  {
+    id: 'native',
+    title: 'Radierbare Handschrift (.goodnotes)',
+    desc: 'Jeder Buchstabe als eigene Goodnotes-Stiftstriche: einzeln radierbar, Papierlinien bleiben. Experimentell.',
+  },
 ];
 
 export function GoodnotesSheet({ getLayout, currentPage, pageCount, baseName, selection, onClose, onStartSelect }: Common & { onStartSelect: () => void }) {
@@ -352,13 +357,19 @@ export function GoodnotesSheet({ getLayout, currentPage, pageCount, baseName, se
       case 'selection':
         if (!selection) throw new Error('Bitte zuerst einen Bereich auswählen.');
         return makeImages(layout, [selection.page], `${baseName} - Ausschnitt`, { kind: 'png', dpi: 300, background: 'transparent', area: selection.rect });
+      case 'native':
+        return buildGnNative(layout, baseName);
     }
   };
 
   const [hint, setHint] = useState<string | null>(null);
   const pick = async (id: GoodnotesOption['id']) => {
-    if (id !== 'selection') setLastGnFormat(id);
-    setHint(gnFormatHint(id));
+    if (id !== 'selection' && id !== 'native') setLastGnFormat(id);
+    setHint(
+      id === 'native'
+        ? 'Goodnotes-Datei mit Stiftstrichen. In Goodnotes über „Importieren“ öffnen; der Radierer entfernt einzelne Buchstaben.'
+        : gnFormatHint(id),
+    );
     if (id === 'selection' && !hasSel) {
       onStartSelect();
       return;
@@ -429,8 +440,8 @@ export function GoodnotesSheet({ getLayout, currentPage, pageCount, baseName, se
         }}
       />
       <p className="hint gn-note">
-        PDF als Seite · PNG als verschiebbares Bild. Normale PDF- und PNG-Inhalte sind in Goodnotes keine einzelnen Stiftstriche: Der Radierer entfernt sie
-        nicht. Transparente Bilder kannst du mit dem Lasso verschieben oder löschen.
+        PDF als Seite · PNG als verschiebbares Bild. PDF- und PNG-Inhalte sind in Goodnotes keine Stiftstriche: Der Radierer entfernt sie nicht.
+        Transparente Bilder kannst du mit dem Lasso verschieben oder löschen. Zum Radieren: „Radierbare Handschrift (.goodnotes)“.
       </p>
     </Dialog>
   );
