@@ -320,6 +320,69 @@ async function suite(label, browserType, ctxOpts) {
     assert((await page.locator('#text').inputValue()).includes('Aus der Zwischenablage.'), 'Eingefügter Text fehlt');
   });
 
+  await check('Testfall 2: Chemie-Tabelle aus HTML einfügen – Tabelle, Wortzahl, mehrere Seiten', async () => {
+    // eigenes Dokument, damit die übrigen Prüfungen unberührt bleiben
+    await page.goto(BASE + '#/start');
+    await page.locator('[data-action="new-sheet"]').click();
+    await page.waitForURL(/#\/doc\//, { timeout: 10000 });
+    const ta = page.locator('#text');
+    await ta.waitFor({ state: 'attached', timeout: 15000 });
+    const rows = Array.from({ length: 60 }, (_, i) => `<tr><td>Natrium ${i}</td><td>Natriumion ${i}</td></tr>`).join('');
+    const html = `<table><thead><tr><th><b>Atom</b></th><th><b>Ion</b></th></tr></thead><tbody>${rows}</tbody></table>`;
+    const plain = ['Atom\tIon', ...Array.from({ length: 60 }, (_, i) => `Natrium ${i}\tNatriumion ${i}`)].join('\n');
+    await ta.evaluate((el, d) => {
+      el.focus();
+      const dt = new DataTransfer();
+      dt.setData('text/html', d.html);
+      dt.setData('text/plain', d.plain);
+      el.dispatchEvent(new ClipboardEvent('paste', { clipboardData: dt, bubbles: true, cancelable: true }));
+    }, { html, plain });
+    await page.waitForFunction(() => document.querySelector('#text')?.value.includes('Natriumion 59'), null, { timeout: 8000 });
+    const v = await ta.inputValue();
+    assert(/\|\s*\*{0,2}Atom\*{0,2}\s*\|\s*\*{0,2}Ion\*{0,2}\s*\|/.test(v) && /\|\s*-{3,}/.test(v), `keine Markdown-Tabelle: ${v.slice(0, 80)}`);
+    // Wortzähler: Kopf 2 + 60 Zeilen × 4 Wörter
+    const footer = page.locator('.text-footer span').first();
+    await page.waitForFunction(() => /242 Wörter · ([2-9]|\d\d) Seiten/.test(document.querySelector('.text-footer span')?.textContent ?? ''), null, { timeout: 15000 }).catch(async () => {
+      throw new Error(`Fußzeile: ${await footer.textContent()}`);
+    });
+    // Markdown-Variante: Überschrift und Trennzeile zählen nicht mit
+    if (!(await ta.isVisible())) await page.getByRole('tab', { name: 'Text', exact: true }).first().click();
+    await ta.fill('# Öl und Wasser\n\n| Atom | Ion |\n| --- | --- |\n| Natrium | Natriumion |');
+    await page.waitForFunction(() => /^7 Wörter/.test(document.querySelector('.text-footer span')?.textContent ?? ''), null, { timeout: 8000 }).catch(async () => {
+      throw new Error(`Fußzeile: ${await footer.textContent()}`);
+    });
+  });
+
+  await check('Testfall 3: Werkzeugleiste – höchstens zwei Zeilen, Schriftknopf mit Namen, Tippziele, kein Überlauf', async () => {
+    // Das Dokument aus Testfall 2 ist noch offen
+    for (const w of [320, 375, 390, 430, 834, 1024]) {
+      await page.setViewportSize({ width: w, height: w > 500 ? 900 : 760 });
+      await page.waitForTimeout(250);
+      const r = await page.evaluate(() => {
+        const kids = [...document.querySelectorAll('.topbar > *')].filter((e) => e.getBoundingClientRect().width > 0);
+        // Zeilen = Gruppen sich senkrecht überlappender Elemente (unterschiedlich hohe Knöpfe zählen zusammen)
+        let rows = 0, rowBottom = -1;
+        for (const q of kids.map((e) => e.getBoundingClientRect()).filter((q) => q.height > 0).sort((a, b) => a.top - b.top)) {
+          if (q.top >= rowBottom - 2) rows++;
+          rowBottom = Math.max(q.top >= rowBottom - 2 ? 0 : rowBottom, q.bottom);
+        }
+        const touch = matchMedia('(pointer: coarse)').matches || innerWidth <= 430;
+        const fb = document.querySelector('.topbar .font-btn');
+        const small = [...document.querySelectorAll('.topbar button, .topbar a')].filter((e) => {
+          const q = e.getBoundingClientRect();
+          return touch && q.width > 0 && (q.height < 40 || q.width < 40);
+        }).map((e) => (e.getAttribute('aria-label') || e.textContent).trim().slice(0, 24));
+        const over = kids.some((e) => e.getBoundingClientRect().right > innerWidth + 1) || document.documentElement.scrollWidth > innerWidth + 1;
+        return { rows, label: fb?.getAttribute('aria-label') ?? '', shown: !!fb && fb.getBoundingClientRect().width > 0, small, over };
+      });
+      assert(r.rows <= 2, `${w} px: Leiste hat ${r.rows} Zeilen`);
+      assert(r.shown && /^Schrift wählen – aktuell \S/.test(r.label), `${w} px: Schriftknopf „${r.label}“`);
+      assert(!r.small.length, `${w} px: kleine Tippziele ${r.small.join(', ')}`);
+      assert(!r.over, `${w} px: waagerechter Überlauf`);
+    }
+    await page.setViewportSize(ctxOpts.viewport);
+  });
+
   await check('Bibliothek listet das Dokument und findet es per Suche', async () => {
     await page.goto(BASE + '#/start');
     await page.locator('.doc-card, .doc-row').first().waitFor({ timeout: 8000 });

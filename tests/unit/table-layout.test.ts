@@ -120,6 +120,29 @@ describe('Tabelle über mehrere Seiten', () => {
     // jede Seite mit Tabelleninhalt hat einen eigenen Rahmen (senkrechte Linien)
     l.pages.forEach((_, pi) => expect(verticals(l, pi).length).toBeGreaterThanOrEqual(4));
   });
+
+  it('wiederholt die Kopfzeile oben auf jeder Folgeseite (Testfall Chemie-Tabelle)', () => {
+    const rows = Array.from({ length: 60 }, (_, i) => `| Natrium ${i} | Natriumion ${i} |`).join('\n');
+    const l = layout('mynerve', `# Versuch Chemie: Salz und Wasser\n\n| **Atom** | **Ion** |\n| --- | --- |\n${rows}`);
+    expect(l.pages.length).toBeGreaterThan(1);
+    for (const p of l.pages) {
+      const first = p.lines.find((ln) => ln.words.length && !ln.decor)!;
+      expect(first.words.map((w) => w.text).join(' ')).toBe(p.index === 0 ? 'Versuch Chemie: Salz und Wasser' : 'Atom Ion');
+    }
+    // kein Datensatz geht verloren oder wird doppelt geschrieben
+    const all = l.pages.flatMap((p) => p.lines.flatMap((ln) => ln.words.map((w) => w.text)));
+    for (let i = 0; i < 60; i++) expect(all.filter((t) => t === `${i}`).length).toBe(2);
+    expect(all.filter((t) => t === 'Atom').length).toBe(l.pages.length);
+    // wiederholter Kopf ist eigene Handschrift, keine Kopie derselben Striche
+    const heads = l.pages.map((p) => p.lines.find((ln) => ln.words[0]?.text === 'Atom')!.words[0]);
+    expect(JSON.stringify(heads[1].glyphs)).not.toBe(JSON.stringify(heads[0].glyphs));
+  });
+
+  it('wiederholt keine Kopfzeile, wenn die Tabelle auf eine Seite passt', () => {
+    const l = layout('mynerve', '| **Atom** | **Ion** |\n| --- | --- |\n| Natrium | Natriumion |');
+    const all = l.pages.flatMap((p) => p.lines.flatMap((ln) => ln.words.map((w) => w.text)));
+    expect(all.filter((t) => t === 'Atom').length).toBe(1);
+  });
 });
 
 describe('Schülerhandschrift', () => {

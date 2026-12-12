@@ -240,6 +240,9 @@ img.avatar { object-fit: cover; display: block; background: var(--chip); }
 .focus-mode .side { border-right-color: transparent; background: var(--bg); }
 .focus-mode .side .math-toolbar-row, .focus-mode .side .text-footer { opacity: 0.25; transition: opacity 0.2s; }
 .focus-mode .side:hover .math-toolbar-row, .focus-mode .side:hover .text-footer { opacity: 1; }
+/* iPad: kein Hover – Leisten beim Schreiben (Fokus im Text) und bei Touch gut lesbar lassen */
+.focus-mode .side:focus-within .math-toolbar-row, .focus-mode .side:focus-within .text-footer { opacity: 1; }
+@media (hover: none) { .focus-mode .side .math-toolbar-row, .focus-mode .side .text-footer { opacity: 0.7; } .focus-mode .side:focus-within .math-toolbar-row, .focus-mode .side:focus-within .text-footer { opacity: 1; } }
 .mode-wide.focus-mode .side { width: min(46vw, 640px); }
 .mode-medium.focus-mode .side { width: min(48vw, 520px); }
 
@@ -502,3 +505,24 @@ img.avatar { object-fit: cover; display: block; background: var(--chip); }
 .auth-more[open] { padding-bottom: 14px; }
 .auth-more .field + .field { margin-top: 12px; }
 .auth-return { margin: 0 0 14px; padding: 10px 12px; border-radius: 10px; background: var(--surface-2, rgba(0, 0, 0, 0.04)); font-size: 14px; }
+
+/* Formatierung optimieren: Vorschau vor dem Übernehmen */
+.tidy-changes { margin: 4px 0 12px; padding-left: 1.2em; }
+.tidy-changes li { margin: 2px 0; }
+.tidy-preview { margin: 4px 0 10px; max-height: min(42dvh, 340px); overflow: auto; overscroll-behavior: contain; white-space: pre-wrap; overflow-wrap: anywhere; font: 13px/1.5 ui-monospace, "SF Mono", Menlo, monospace; background: var(--surface-2, var(--surface)); border: 1px solid var(--line); border-radius: 10px; padding: 10px 12px; }
+
+/* Telefone (Testfall 3): Schriftknopf als „Ab“ in Zeile 2, alle Tippziele ≥ 40 px (Touch 44 px) */
+.mode-narrow .topbar > .font-btn { padding: 0 10px; min-width: 44px; justify-content: center; }
+.mode-narrow .topbar > .doc-title { min-height: 40px; }
+.mode-narrow .topbar > .sync-badge { min-width: 40px; min-height: 40px; justify-content: center; }
+.mode-narrow .gn-split .gn-format { min-width: 40px; }
+@media (pointer: coarse) {
+  /* iPad und Telefone: Titel, Speicherstatus und Goodnotes-Pfeil in jeder Breite ≥ 44 px */
+  .topbar > .doc-title { min-height: 44px; }
+  .topbar > .sync-badge { min-height: 44px; min-width: 44px; justify-content: center; }
+  .topbar .gn-split .gn-format { min-width: 44px; }
+}
+@media (max-width: 360px) {
+  .mode-narrow .topbar > .font-btn { padding: 0 8px; }
+  .mode-narrow .topbar > .view-switch { min-width: 0; }
+}

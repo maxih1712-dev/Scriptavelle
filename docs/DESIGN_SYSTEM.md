@@ -156,7 +156,11 @@ deaktiviert, lädt, leer, offline, Fehler. Die Ergebnisse stehen in §7.
 |---|---|---|
 | ≥ 1241 px | wide | alle Beschriftungen. Speicherstatus mit Text. |
 | 1024–1240 px | wide/medium | Speicherstatus nur als Symbol. Goodnotes-Format nur am Pfeil. Leiste 60 px, kein Überlauf (geprüft bei 1366, 1280, 1180, 1024). |
-| ≤ 1023 px | narrow | zwei Zeilen: (1) Zurück, Titel, Goodnotes, Export; (2) Text/Vorschau, Schrift/Stil, Status. 111 px bei 820–320 px. PDF im Exportdialog. |
+| 900–1279 px | medium | Text und Vorschau nebeneinander, eine Zeile. |
+| ≤ 899 px | narrow | zwei Zeilen: (1) Zurück, Titel, Goodnotes, Export; (2) Text/Vorschau, Schrift („Ab“, ab 641 px mit Namen), Stil („Aa“), Status. 115 px bei 430–320 px, nie eine dritte Zeile. PDF im Exportdialog. |
+
+Tippziele in der Leiste: bei Touch (`pointer: coarse`) mindestens 44 × 44 px – auch Titel,
+Speicherstatus und Goodnotes-Formatpfeil. Mit Maus mindestens 32 px.
 
 ---
 
@@ -204,6 +208,8 @@ Namen („Quick Flow“, „Smart Engine“) gehören nicht in die Oberfläche.
 | Teilen bereit | „Deine PDF ist fertig.“ · „Jetzt teilen“ |
 | Leere Suche | „Keine Dokumente für diese Suche gefunden.“ · „Suche löschen“ |
 | Goodnotes | „PDF als Seite · PNG als verschiebbares Bild“ · „Mit dem Lasso verschieben oder löschen.“ |
+| Formatierung optimieren | Vorschau mit Liste der Änderungen, z. B. „3 Aufzählungspunkte vereinheitlicht“ · „Übernehmen“ · danach 15 s „Formatierung rückgängig“ |
+| Wortzähler | zählt sichtbare Wörter: keine `#`, `|`, `**`, Trennzeilen; eine Formel = ein Wort |
 
 Weitere Regeln:
 
@@ -243,7 +249,15 @@ Automatisch geprüft (Playwright, WebKit + Chromium):
 - Übersicht bei 1024×768, 1180×820, 768×1024 und 390×844: Hauptaktion und letztes
   Dokument sind ohne Scrollen sichtbar.
 - Editor-Leiste bei 1366 bis 320 px ohne Überlauf. Zugängliche Namen, z. B.
-  „Für Goodnotes teilen (PDF)“ und „Schrift wählen – aktuell …“.
+  „Für Goodnotes teilen (PDF)“ und „Schrift wählen – aktuell …“. Testfall 3 (E2E):
+  320/375/390/430/834/1024 px höchstens zwei Zeilen, Schriftknopf sichtbar, Touch-Ziele ≥ 40 px.
+- iPad geteilt/frei skaliert (320, 375, 507, 592, 678, 694, 804, 834, 1024, 1180, 1366 px):
+  kein Überlauf, schmal getrennte Ansichten „Text“/„Vorschau“, breit nebeneinander,
+  Ende der Übersicht erreichbar. Registrierung mit Bildschirmtastatur (sichtbare Höhe 400–690 px):
+  alle Felder und „Kostenlos registrieren“ erreichbar.
+- Fokusmodus: Mathe-Leiste und Fußzeile werden beim Schreiben (Fokus im Text) voll sichtbar,
+  nicht nur per Hover.
+- Mehrseitige Tabellen: Kopfzeile wird auf jeder Folgeseite wiederholt.
 - Einfügen:
   - Feld bekommt den Fokus.
   - „Übernehmen“ ist ohne Text deaktiviert.

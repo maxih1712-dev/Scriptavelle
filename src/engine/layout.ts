@@ -746,6 +746,10 @@ export function layoutDocument(rawText: string, settings: Settings, fonts: Layou
     freeAbove = 0;
     pendingBelow = 0;
   };
+  // Tabellenkopf (alle umbrochenen Zeilen der Kopfzeile) je Tabelle – wird auf Folgeseiten wiederholt
+  const headers = new Map<string, VLine[]>();
+  for (const l of lines) if (l.kind === 'table' && l.table!.row === 0) headers.set(l.table!.id, [...(headers.get(l.table!.id) ?? []), l]);
+  const tablePage = new Map<string, number>();
   for (let i = 0; i < lines.length; i++) {
     const ln = lines[i];
     if (ln.kind === 'blank') {
@@ -808,6 +812,23 @@ export function layoutDocument(rawText: string, settings: Settings, fonts: Layou
       newPage();
       slot = Math.min(rowsAbove(ln), slots - 1);
     }
+    // Tabelle läuft auf einer neuen Seite weiter: Kopfzeile wiederholen
+    if (ln.kind === 'table' && ln.table!.row > 0) {
+      const id = ln.table!.id;
+      const head = headers.get(id) ?? [];
+      const prev = tablePage.get(id);
+      if (prev !== undefined && prev !== page.index && head.length && slot + head.length < slots - 1 && head.length <= Math.floor(slots / 3)) {
+        for (const h of head) {
+          const copy: VLine = { ...h, blockKey: `${h.blockKey}|wdh${page.index}` };
+          const hb = paper.baselines[slot];
+          const hp = placeLine(copy, hb);
+          page.lines.push(hp);
+          tableRows.push({ id, page: page.index, baseline: hb, ln: copy, placed: hp });
+          slot++;
+        }
+      }
+      tablePage.set(id, page.index);
+    } else if (ln.kind === 'table') tablePage.set(ln.table!.id, page.index);
     const baseline = paper.baselines[slot];
     let placed: PlacedLine;
     if (ln.kind === 'rule') {

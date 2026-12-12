@@ -462,11 +462,6 @@
     display: none;
   }
 }
-@media (max-width: 430px) {
-  .topbar .font-btn {
-    display: none; /* Telefone: Schrift über „Aa“ */
-  }
-}
 @media (max-width: 600px) {
   .topbar .account-guest,
   .topbar .account-menu {

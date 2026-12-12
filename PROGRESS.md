@@ -20,7 +20,7 @@
 | Design System 1.0 (`docs/DESIGN_SYSTEM.md`) | erledigt, im README verlinkt; `--muted`/`--focus` für Kontrast angepasst | `11a4d92` |
 | C Home-Bildschirm-Anleitung, Sicherung, Offline | erledigt (Prüfskripte `blockc`, `backupcheck`, `swcheck` grün; E2E grün) | siehe Log |
 | D Konto, Registrierung, Sync-Status | erledigt (Konto-E2E 38 Prüfungen gegen lokale Testumgebung grün, `test:db` grün, Sync-Tests mit Postgres 11/11) | siehe Log |
-| E Tabellen-Kopfzeile, Wortzähler, Mobil | offen | |
+| E Tabellen-Kopfzeile, Wortzähler, Mobil, iPad | erledigt (E2E inkl. Testfall 2 + 3 grün, 3 Profile; `ipadcheck`, `mobilecheck`, `tidycheck` grün) | siehe Log |
 | F Fachordner, KI-Plan, Abnahme, Version 2.1.0 | offen | |
 
 **Block B (Kurz):** Übersicht `src/pages/Dashboard.tsx` (`.quick-row`, Klassen `home`/`no-resume` statt `:has()` – WebKit!),
@@ -53,6 +53,13 @@ abgefangenem `vite:preloadError` ab (vorher Absturz `e._result.default`).
 Lokale Testumgebung: Postgres 16 unter `/var/lib/postgresql/sv-test` (Port 54329, `PGHOST=localhost PGUSER=postgres`),
 Emulator `bash scripts/local-backend.sh`. Hinweis: Der Emulator begrenzt Registrierungen – vor jedem Lauf neu starten
 (frische Datenbank), sonst „Zu viele Versuche“.
+
+**Block E (Kurz):** Wortzähler `src/engine/wordcount.ts` (nur sichtbare Wörter, Formel = 1). Tabellenkopf auf
+Folgeseiten: `src/engine/layout.ts` (`headers`/`tablePage`, Kopie mit `blockKey …|wdh<Seite>`; nur wenn ≤ ⅓ Seite).
+„Formatierung optimieren“: `src/engine/tidy.ts` (Tabulator→Tabelle, Aufzählungen, `1)`→`1.`, `#Titel`, Leerzeilen;
+Code bleibt) + Dialog mit Vorschau im Editor, 15 s rückgängig. Testfall 2/3 in `tests/e2e/run.mjs`.
+Mobil: Schriftknopf „Ab“ auch ≤ 430 px (vorher ausgeblendet), Touch-Ziele 44 px in der Leiste in allen Modi.
+Fokusmodus: Leisten bei `:focus-within` sichtbar (iPad hat kein Hover). Breitengrenzen: narrow < 900 ≤ medium < 1280 ≤ wide.
 
 **Startlogik (Block A):** `public/boot.js` (synchron, vor dem ersten Bild) + `src/start.ts`.
 Marker `scriptavelle.used` (Editor geöffnet). Neutraler Start `#/` → Web-App/Wiederkehrer nach `#/start`,

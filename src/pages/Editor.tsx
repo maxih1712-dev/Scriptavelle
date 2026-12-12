@@ -8,6 +8,8 @@ import {
   useState,
 } from "react";
 import { lazyPage } from "../lazyPage";
+import { countVisibleWords } from "../engine/wordcount";
+import { optimizeFormatting, type TidyResult } from "../engine/tidy";
 // Export (pdf-lib, fflate), Vorlagen-Scan und Handschrift-Editor erst bei Bedarf laden
 const ExportDialog = lazyPage(() => import("../components/ExportDialogs").then((m) => m?.ExportDialog));
 const GoodnotesSheet = lazyPage(() => import("../components/ExportDialogs").then((m) => m?.GoodnotesSheet));
@@ -58,6 +60,7 @@ import { useAuth } from "../backend/auth";
 import { SyncBadge } from "../components/SyncBadge";
 import { AccountButton } from "../components/AccountButton";
 import { VersionsDialog } from "../components/VersionsDialog";
+import { Dialog } from "../components/ui";
 import { navigate, routes } from "../router";
 import { BrandMark } from "../components/Brand";
 
@@ -494,6 +497,22 @@ export function Editor({ doc }: { doc: DocRecord }) {
       }
     });
   };
+  // Formatierung optimieren: nur nach Vorschau und Zustimmung, mit Rückgängig
+  const [tidyPreview, setTidyPreview] = useState<TidyResult | null>(null);
+  const [tidyUndo, setTidyUndo] = useState<string | null>(null);
+  const tidyable = useMemo(() => optimizeFormatting(deferredText).changes.length > 0, [deferredText]);
+  useEffect(() => {
+    if (tidyUndo === null) return;
+    const t = window.setTimeout(() => setTidyUndo(null), 15000);
+    return () => window.clearTimeout(t);
+  }, [tidyUndo]);
+  const applyTidy = () => {
+    if (!tidyPreview) return;
+    setTidyUndo(text);
+    setText(tidyPreview.text);
+    setIsSample(false);
+    setTidyPreview(null);
+  };
   // Fettdruck mit einem Klick entfernen (mit Rückgängig)
   const [boldUndo, setBoldUndo] = useState<string | null>(null);
   const textHasBold = useMemo(() => hasBold(text), [text]);
@@ -837,10 +856,8 @@ export function Editor({ doc }: { doc: DocRecord }) {
     />
   );
 
-  const words = useMemo(
-    () => (text.trim() ? text.trim().split(/\s+/).length : 0),
-    [text],
-  );
+  // nur sichtbare Wörter (ohne #, **, Tabellenstriche und Trennzeilen)
+  const words = useMemo(() => countVisibleWords(text), [text]);
   const previewFonts = useMemo(
     () => ({ main: main?.font ?? null, fallback, profile }),
     [main, fallback, profile],
@@ -938,6 +955,29 @@ export function Editor({ doc }: { doc: DocRecord }) {
             data-action="remove-bold"
           >
             Fettdruck entfernen
+          </button>
+        ) : null}
+        {tidyUndo !== null ? (
+          <button
+            type="button"
+            className="btn btn-ghost btn-small"
+            onClick={() => {
+              setText(tidyUndo);
+              setTidyUndo(null);
+            }}
+            data-action="tidy-undo"
+          >
+            Formatierung rückgängig
+          </button>
+        ) : tidyable ? (
+          <button
+            type="button"
+            className="btn btn-ghost btn-small"
+            onClick={() => setTidyPreview(optimizeFormatting(text))}
+            title="Vereinheitlicht Aufzählungen, Überschriften, Tabellen aus Tabulatoren und Leerzeilen. Wörter bleiben unverändert."
+            data-action="tidy"
+          >
+            Formatierung optimieren
           </button>
         ) : null}
         <span className="hint">
@@ -1428,6 +1468,35 @@ export function Editor({ doc }: { doc: DocRecord }) {
         />
       )}
 
+      {tidyPreview && (
+        <Dialog
+          title="Formatierung optimieren"
+          onClose={() => setTidyPreview(null)}
+          className="tidy-dialog"
+          footer={
+            <>
+              <button type="button" className="btn btn-ghost" onClick={() => setTidyPreview(null)}>
+                Abbrechen
+              </button>
+              <button type="button" className="btn btn-primary" onClick={applyTidy} data-action="tidy-apply" data-autofocus>
+                Übernehmen
+              </button>
+            </>
+          }
+        >
+          <p>Das würde sich ändern – deine Wörter bleiben gleich:</p>
+          <ul className="tidy-changes">
+            {tidyPreview.changes.map((c) => (
+              <li key={c}>{c}</li>
+            ))}
+          </ul>
+          <p className="field-label">Vorschau</p>
+          <pre className="tidy-preview" tabIndex={0} aria-label="Vorschau des optimierten Textes">
+            {tidyPreview.text}
+          </pre>
+          <p className="hint">Nach dem Übernehmen kannst du es mit „Formatierung rückgängig“ zurücknehmen.</p>
+        </Dialog>
+      )}
       {(saved === "error" || saved === "memory") && (
         <div className="toast toast-error save-rescue" role="alert" data-rescue>
           <span>
