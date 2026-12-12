@@ -1,6 +1,31 @@
 # Scriptavelle – PROGRESS (Übergabedatei für die nächste Sitzung)
 
 > **Zuerst lesen.** Diese Datei ist der Einstiegspunkt, um nahtlos weiterzuarbeiten.
+
+## ★ Aktuell: Scriptavelle 2.1.0 (Release-Kandidat in Arbeit)
+
+- **Auftrag:** Masterprompt v2 für 2.1 (16 Abschnitte, Blöcke A–F). Zieltermin RC: Mo, 14.12.2026.
+  Kein Push auf `main` ohne ausdrückliche Freigabe des Auftraggebers.
+- **Branch:** `claude/scriptavelle-v2`. Live (`main`) = `a687324` (Version 2.0.0).
+- **Vorher-Screenshots/Messung:** im Sitzungs-Scratchpad (`v21/vorher`), Skript `v21/shots.cjs`
+  (WebKit, 1024×768 u. a.). Befund vorher: Demo nicht übernommen, Intro in neuer Sitzung erneut,
+  Wiederkehrer auf Werbeseite, letztes Dokument bei 1024×768 bei y=512–781, „PDF“ allein in Zeile 2 bei 390 px.
+- **MINT-Markenblatt** wurde nicht mitgeliefert → Zuordnung nur als Text (`BRAND.attribution`).
+- **Goodnotes:** Abschnitt 09 verbietet eine `.goodnotes`-Datei → nicht bauen.
+
+| Block | Stand | Commit |
+| --- | --- | --- |
+| A Startlogik, Intro, Demo, Markenhinweis | erledigt (Designhandbuch folgt mit B) | `5046e22` |
+| B Übersicht, Text einfügen, Goodnotes | offen | |
+| C Home-Bildschirm-Anleitung, Sicherung, Offline | offen | |
+| D Konto, Registrierung, Sync-Status | offen | |
+| E Tabellen-Kopfzeile, Wortzähler, Mobil | offen | |
+| F Fachordner, KI-Plan, Abnahme, Version 2.1.0 | offen | |
+
+**Startlogik (Block A):** `public/boot.js` (synchron, vor dem ersten Bild) + `src/start.ts`.
+Marker `scriptavelle.used` (Editor geöffnet). Neutraler Start `#/` → Web-App/Wiederkehrer nach `#/start`,
+sonst Startseite; Startseite bewusst unter `#/willkommen`. Intro „Einmalig“ = Standard.
+
 > Stand: 07.12.2026 · Letzter Produktionsstand: `main` @ `989bd5d` (live auf https://scriptavelle.netlify.app)
 > Entwicklungszweig für Version 2.0: **`claude/scriptavelle-v2`** (von `main` abgezweigt)
 
