@@ -550,7 +550,7 @@
     display: none;
   }
 }
-@media (max-width: 1060px) {
+@media (max-width: 1240px) {
   .mode-medium .topbar .sync-badge:not(.compact),
   .mode-wide .topbar .sync-badge:not(.compact) {
     width: 36px;

@@ -4,7 +4,7 @@
 // oder in Ordner ziehen, mehrfach auswählen und über den Versionsverlauf
 // zurücksetzen.
 
-import { useEffect, useMemo, useRef, useState, type CSSProperties, type DragEvent, type MouseEvent, type PointerEvent as ReactPointerEvent } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties, type DragEvent, type MouseEvent, type PointerEvent as ReactPointerEvent } from 'react';
 import { useAuth } from '../backend/auth';
 import { markRestore } from '../backend/sync';
 import { BRAND } from '../branding/brand';
@@ -14,6 +14,8 @@ import { FOLDER_COLOR_HEX, FolderGlyph } from '../components/FolderIcon';
 import { DocThumb, FolderDialog, Menu, NameDialog, folderOptions, type FolderDraft } from '../components/LibraryParts';
 import { SyncBadge } from '../components/SyncBadge';
 import { Dialog } from '../components/ui';
+import { PasteSheet, type PasteReason } from '../components/PasteSheet';
+import { createFromPastedText, readClipboardText } from '../data/quick';
 import { VersionsDialog } from '../components/VersionsDialog';
 import { openNewDoc } from '../data/actions';
 import {
@@ -42,11 +44,11 @@ import { navigate, routes } from '../router';
 import { FestiveGreeting, useFestive } from '../components/Festive';
 import { useRemoteConfig } from '../backend/remoteConfig';
 
-function greeting(name: string): string {
-  const h = new Date().getHours();
-  const g = h >= 5 && h < 11 ? 'Guten Morgen' : h >= 11 && h < 18 ? 'Guten Tag' : 'Guten Abend';
-  const first = name.trim().split(/\s+/)[0];
-  return first ? `${g}, ${first}.` : `${g}.`;
+/** Einzeilige Begrüßung: mit eigener Arbeit „Willkommen zurück“, sonst die erste Frage. */
+function welcome(hasOwn: boolean, name: string): string {
+  if (!hasOwn) return 'Was möchtest du schreiben?';
+  const n = name.trim();
+  return n ? `Willkommen zurück, ${n}.` : 'Willkommen zurück.';
 }
 
 const dateFmt = new Intl.DateTimeFormat('de-DE', { day: 'numeric', month: 'short', year: 'numeric' });
@@ -111,6 +113,20 @@ function sortDocs(list: DocRecord[], sort: Sort): DocRecord[] {
   return [...by.filter((d) => d.pinned), ...by.filter((d) => !d.pinned)];
 }
 
+const PasteIcon = () => (
+  <svg width="24" height="24" viewBox="0 0 24 24" aria-hidden>
+    <rect x="5" y="4" width="14" height="17" rx="2.5" fill="none" stroke="currentColor" strokeWidth="1.9" />
+    <rect x="8.5" y="2.5" width="7" height="4" rx="1.2" fill="currentColor" />
+    <path d="M9 12h6M9 15.5h4" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" />
+  </svg>
+);
+const PlusIcon = () => (
+  <svg width="24" height="24" viewBox="0 0 24 24" aria-hidden>
+    <rect x="5" y="3" width="14" height="18" rx="2.5" fill="none" stroke="currentColor" strokeWidth="1.9" />
+    <path d="M12 8.5v7M8.5 12h7" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" />
+  </svg>
+);
+
 const PinIcon = ({ size = 16 }: { size?: number }) => (
   <svg width={size} height={size} viewBox="0 0 24 24" aria-hidden>
     <path d="M9 4h6l-1 5 3.5 3.5v1.5h-11v-1.5L10 9zM12 14v6" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinejoin="round" strokeLinecap="round" />
@@ -144,6 +160,8 @@ export function Dashboard({ view }: { view: string }) {
   });
   const importRef = useRef<HTMLInputElement>(null);
   const layoutMode = prefs.dashboardView;
+  const [pasteSheet, setPasteSheet] = useState<PasteReason | null>(null);
+  const pasting = useRef(false);
 
   const setSort = (s: Sort) => {
     setSortState(s);
@@ -219,7 +237,10 @@ export function Dashboard({ view }: { view: string }) {
     return sortDocs(list, isTrash ? 'updated' : sort);
   }, [lib.docs, live, q, isTrash, isFav, isRecent, isTemplates, folderId, sort]);
 
-  const recent = useMemo(() => [...live].sort((a, b) => b.updatedAt - a.updatedAt).slice(0, 6), [live]);
+  const recent = useMemo(() => [...live].sort((a, b) => b.updatedAt - a.updatedAt).slice(0, 8), [live]);
+  // Beispiel-Dokumente zählen nicht als eigene Arbeit
+  const lastOwn = useMemo(() => live.filter((d) => !d.sample).sort((a, b) => b.updatedAt - a.updatedAt)[0] ?? null, [live]);
+  const hasOwn = !!lastOwn;
   const pinned = useMemo(() => live.filter((d) => d.pinned), [live]);
   const favorites = useMemo(() => live.filter((d) => d.favorite).sort((a, b) => b.updatedAt - a.updatedAt), [live]);
   const favFonts = prefs.favoriteFonts.map((id) => BUILTIN_FONTS.find((f) => f.id === id)).filter((f): f is (typeof BUILTIN_FONTS)[number] => !!f);
@@ -233,6 +254,28 @@ export function Dashboard({ view }: { view: string }) {
       localStorage.setItem(OPEN_KEY, JSON.stringify([...n]));
       return n;
     });
+
+  // ---------- Text einfügen (Quick) ----------
+  // Liest die Zwischenablage nur nach dem Antippen. Ohne Berechtigung/leer → Einfügefeld.
+  const pasteText = async () => {
+    if (pasting.current) return;
+    pasting.current = true;
+    try {
+      const r = await readClipboardText();
+      if (r.status === 'ok') {
+        const d = await createFromPastedText(r.text, { folderId });
+        navigate(routes.doc(d.id));
+      } else setPasteSheet(r.status);
+    } finally {
+      pasting.current = false;
+    }
+  };
+  const submitPaste = async (text: string) => {
+    const d = await createFromPastedText(text, { folderId });
+    setPasteSheet(null);
+    navigate(routes.doc(d.id));
+  };
+  const cancelPaste = useCallback(() => setPasteSheet(null), []);
 
   // ---------- Aktionen ----------
   const remove = async (ids: string[]) => {
@@ -638,7 +681,7 @@ export function Dashboard({ view }: { view: string }) {
 
   const starterRow = (
     <div className="starter-row" role="list">
-      {STARTERS.map((st) => (
+      {STARTERS.filter((st) => st.id !== 'blank').map((st) => (
         <button
           key={st.id}
           type="button"
@@ -647,7 +690,7 @@ export function Dashboard({ view }: { view: string }) {
           onClick={() => openNewDoc({ text: st.text, settings: { ...DEFAULT_SETTINGS, ...st.settings } as Settings })}
           data-starter={st.id}
         >
-          <strong>{st.id === 'blank' ? '+ Neues Blatt' : st.label}</strong>
+          <strong>{st.label}</strong>
           <span>{st.hint}</span>
         </button>
       ))}
@@ -804,24 +847,41 @@ export function Dashboard({ view }: { view: string }) {
       <div className="dash-body">
         {navOpen && <div className="dash-scrim" onClick={() => setNavOpen(false)} aria-hidden />}
         <aside className={`dash-side${navOpen ? ' open' : ''}`}>{nav}</aside>
-        <main className="dash-main">
+        <main className={`dash-main${isHome && !q ? ' home' : ''}`}>
           {isHome && !q && (
             <>
-              <section className="dash-hero">
+              <section className="dash-hero compact">
+                <h1>{welcome(hasOwn, signedIn ? auth.displayName : '')}</h1>
                 {festive && <FestiveGreeting />}
-                <h1>{greeting(signedIn ? auth.displayName : '')}</h1>
-                <p className="lead">
-                  {live.length ? `${live.length} ${live.length === 1 ? 'Dokument' : 'Dokumente'}${lib.folders.length ? ` in ${lib.folders.length} ${lib.folders.length === 1 ? 'Ordner' : 'Ordnern'}` : ''}. ` : ''}
-                  Was schreibst du heute?
-                </p>
               </section>
-              <CloudHint />
 
-              <section className="dash-section" aria-labelledby="h-new">
-                <h2 id="h-new" className="dash-title">
-                  Neues Dokument
-                </h2>
-                {starterRow}
+              <section className={`quick-row${lastOwn ? '' : ' no-resume'}`} aria-label="Schnellstart">
+                <button type="button" className="quick-action primary" onClick={() => void pasteText()} data-action="paste">
+                  <PasteIcon />
+                  <span className="quick-text">
+                    <strong>Text einfügen</strong>
+                    <span>Aus der Zwischenablage, auch Tabellen und Formeln</span>
+                  </span>
+                </button>
+                <button type="button" className="quick-action" onClick={() => openNewDoc({ settings: { ...DEFAULT_SETTINGS, ...STARTERS[0].settings } as Settings })} data-action="new-sheet">
+                  <PlusIcon />
+                  <span className="quick-text">
+                    <strong>Neues Blatt</strong>
+                    <span>{STARTERS[0].hint}</span>
+                  </span>
+                </button>
+                {lastOwn && (
+                  <button type="button" className="quick-action resume" onClick={() => navigate(routes.doc(lastOwn.id))} data-action="resume" aria-label={`Weiter an „${lastOwn.title}“, zuletzt ${when(lastOwn.updatedAt)}`}>
+                    <span className="quick-thumb" aria-hidden>
+                      <DocThumb doc={lastOwn} small />
+                    </span>
+                    <span className="quick-text">
+                      <span className="quick-kicker">Weiterarbeiten</span>
+                      <strong className="quick-title">{lastOwn.title}</strong>
+                      <span>{when(lastOwn.updatedAt)}</span>
+                    </span>
+                  </button>
+                )}
               </section>
 
               {pinned.length > 0 && (
@@ -835,12 +895,28 @@ export function Dashboard({ view }: { view: string }) {
 
               {recent.length > 0 && (
                 <section className="dash-section" aria-labelledby="h-recent">
-                  <h2 id="h-recent" className="dash-title">
-                    Zuletzt bearbeitet
-                  </h2>
+                  <div className="dash-head">
+                    <h2 id="h-recent" className="dash-title">
+                      Zuletzt bearbeitet
+                    </h2>
+                    {live.length > recent.length && (
+                      <button type="button" className="btn btn-ghost btn-small" onClick={() => navigate(routes.dashboard('dokumente'))}>
+                        Alle {live.length} anzeigen
+                      </button>
+                    )}
+                  </div>
                   <div className="doc-strip">{recent.map((d) => card(d, { compact: true }))}</div>
                 </section>
               )}
+
+              <DashRecommendation />
+
+              <section className="dash-section" aria-labelledby="h-new">
+                <h2 id="h-new" className="dash-title">
+                  Mit Vorlage beginnen
+                </h2>
+                {starterRow}
+              </section>
 
               <section className="dash-section" aria-labelledby="h-folders">
                 <div className="dash-head">
@@ -854,8 +930,8 @@ export function Dashboard({ view }: { view: string }) {
                 {lib.folders.length ? (
                   <div className="folder-grid">{(childrenOf.get(null) ?? []).map(folderTile)}</div>
                 ) : (
-                  <button type="button" className="folder-empty" onClick={() => setPrompt({ kind: 'folder' })}>
-                    Lege Ordner für deine Fächer an – mit Farbe, Symbol und Unterordnern.
+                  <button type="button" className="folder-empty compact" onClick={() => setPrompt({ kind: 'folder' })}>
+                    Ordner für deine Fächer anlegen
                   </button>
                 )}
               </section>
@@ -876,45 +952,47 @@ export function Dashboard({ view }: { view: string }) {
                 </section>
               )}
 
-              <div className="dash-pair">
-                <section className="dash-section panel" aria-labelledby="h-hands">
-                  <h2 id="h-hands" className="dash-title">
-                    Handschriften
-                  </h2>
-                  {favFonts.length || ownHands.length ? (
-                    <div className="chips wrap">
-                      {ownHands.map((h) => (
-                        <button key={h.id} type="button" className="chip" onClick={() => openNewDoc({ settings: { ...DEFAULT_SETTINGS, fontId: h.id } })}>
-                          ✎ {h.name}
-                        </button>
-                      ))}
-                      {favFonts.map((f) => (
-                        <button key={f.id} type="button" className="chip" onClick={() => openNewDoc({ settings: { ...DEFAULT_SETTINGS, fontId: f.id } })}>
-                          ♥ {f.name}
-                        </button>
-                      ))}
-                    </div>
-                  ) : (
-                    <p className="hint">Markiere im Editor Lieblingsschriften mit ♥ oder schreibe mit dem Apple Pencil deine eigene Handschrift – sie erscheinen dann hier.</p>
+              {favFonts.length || ownHands.length || prefs.handPresets.length ? (
+                <div className="dash-pair">
+                  {(favFonts.length > 0 || ownHands.length > 0) && (
+                    <section className="dash-section panel" aria-labelledby="h-hands">
+                      <h2 id="h-hands" className="dash-title">
+                        Handschriften
+                      </h2>
+                      <div className="chips wrap">
+                        {ownHands.map((h) => (
+                          <button key={h.id} type="button" className="chip" onClick={() => openNewDoc({ settings: { ...DEFAULT_SETTINGS, fontId: h.id } })}>
+                            ✎ {h.name}
+                          </button>
+                        ))}
+                        {favFonts.map((f) => (
+                          <button key={f.id} type="button" className="chip" onClick={() => openNewDoc({ settings: { ...DEFAULT_SETTINGS, fontId: f.id } })}>
+                            ♥ {f.name}
+                          </button>
+                        ))}
+                      </div>
+                    </section>
                   )}
-                </section>
-                <section className="dash-section panel" aria-labelledby="h-profiles">
-                  <h2 id="h-profiles" className="dash-title">
-                    Schreibprofile
-                  </h2>
-                  {prefs.handPresets.length ? (
-                    <div className="chips wrap">
-                      {prefs.handPresets.map((p) => (
-                        <button key={p.id} type="button" className="chip" onClick={() => openNewDoc({ settings: { ...DEFAULT_SETTINGS, ...p.values, handPreset: 'eigen' } as Settings })}>
-                          {p.name}
-                        </button>
-                      ))}
-                    </div>
-                  ) : (
-                    <p className="hint">Speichere im Editor unter „Stil“ deine Einstellungen als Profil – zum Beispiel „Mathe ordentlich“ oder „Schnelle Mitschrift“.</p>
+                  {prefs.handPresets.length > 0 && (
+                    <section className="dash-section panel" aria-labelledby="h-profiles">
+                      <h2 id="h-profiles" className="dash-title">
+                        Schreibprofile
+                      </h2>
+                      <div className="chips wrap">
+                        {prefs.handPresets.map((p) => (
+                          <button key={p.id} type="button" className="chip" onClick={() => openNewDoc({ settings: { ...DEFAULT_SETTINGS, ...p.values, handPreset: 'eigen' } as Settings })}>
+                            {p.name}
+                          </button>
+                        ))}
+                      </div>
+                    </section>
                   )}
-                </section>
-              </div>
+                </div>
+              ) : (
+                <p className="hint dash-tip">
+                  Tipp: Lieblingsschriften markierst du im Editor mit ♥. Unter „Stil“ speicherst du Handschrift, Stift und Papier als Schreibprofil, und mit dem Apple Pencil erstellst du deine eigene Handschrift.
+                </p>
+              )}
             </>
           )}
 
@@ -1055,6 +1133,8 @@ export function Dashboard({ view }: { view: string }) {
           </button>
         </div>
       )}
+
+      {pasteSheet && <PasteSheet reason={pasteSheet} onCancel={cancelPaste} onSubmit={(t) => void submitPaste(t)} />}
 
       {prompt?.kind === 'rename-doc' && (
         <NameDialog
@@ -1203,6 +1283,11 @@ export function Dashboard({ view }: { view: string }) {
       )}
     </div>
   );
+}
+
+/** Höchstens eine aktive Empfehlung unter den Arbeitsaktionen (Abschnitt 05/10). */
+function DashRecommendation() {
+  return <CloudHint />;
 }
 
 const CLOUD_HINT_KEY = 'scriptavelle.cloudHint.hidden';

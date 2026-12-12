@@ -1,0 +1,67 @@
+// Goodnotes-Schnellaktion „Für Goodnotes teilen“ (Scriptavelle 2.1).
+//
+// Merkt sich pro Gerät das zuletzt gewählte kompatible Format. Beim ersten Mal: ganzes
+// Dokument als PDF. Eine Einzelseite oder ein Bereich wird nie ungefragt auf ein
+// mehrseitiges Dokument angewendet. Die App beobachtet nur den Systemdialog und behauptet
+// deshalb nie eine erfolgreiche Übergabe an eine bestimmte App.
+
+import type { DocumentLayout } from '../engine/types';
+
+export type GnFormat = 'doc' | 'page-pdf' | 'page-img' | 'transparent';
+
+const KEY = 'scriptavelle.goodnotes.last';
+const FORMATS: GnFormat[] = ['doc', 'page-pdf', 'page-img', 'transparent'];
+
+export function getLastGnFormat(): GnFormat {
+  try {
+    const v = localStorage.getItem(KEY) as GnFormat | null;
+    return v && FORMATS.includes(v) ? v : 'doc';
+  } catch {
+    return 'doc';
+  }
+}
+
+export function setLastGnFormat(f: GnFormat): void {
+  try {
+    localStorage.setItem(KEY, f);
+  } catch {
+    /* ohne Speicher gilt weiter „ganzes Dokument als PDF“ */
+  }
+}
+
+/** Format für dieses Dokument: Einzelseiten-Formate nur bei einseitigen Dokumenten. */
+export function effectiveGnFormat(last: GnFormat, pageCount: number): GnFormat {
+  return pageCount > 1 && last !== 'doc' ? 'doc' : last;
+}
+
+/** Kurzname für die Formatanzeige neben der Schnellaktion. */
+export function gnFormatLabel(f: GnFormat): string {
+  return { doc: 'PDF', 'page-pdf': 'Seite als PDF', 'page-img': 'PNG mit Papier', transparent: 'Transparent' }[f];
+}
+
+/** Erklärung beim Formatwechsel (Abschnitt 09). */
+export function gnFormatHint(f: GnFormat | 'selection'): string {
+  if (f === 'transparent' || f === 'selection') return 'PNG als verschiebbares Bild. Mit dem Lasso verschieben oder löschen.';
+  if (f === 'page-img') return 'PNG als verschiebbares Bild.';
+  return 'PDF als Seite.';
+}
+
+export async function buildGnFile(layout: DocumentLayout, f: GnFormat, page: number, baseName: string): Promise<File> {
+  const { makeImages, makePdf } = await import('./exporters');
+  const p = Math.min(Math.max(0, page), layout.pages.length - 1);
+  switch (f) {
+    case 'doc':
+      return makePdf(layout, Array.from({ length: layout.pages.length }, (_, i) => i), baseName);
+    case 'page-pdf':
+      return makePdf(layout, [p], `${baseName} - Seite ${p + 1}`);
+    case 'page-img':
+      return makeImages(layout, [p], `${baseName} - Seite ${p + 1}`, { kind: 'png', dpi: 300, background: 'paper', area: 'page' });
+    case 'transparent':
+      return makeImages(layout, [p], `${baseName} - Handschrift`, { kind: 'png', dpi: 300, background: 'transparent', area: 'crop' });
+  }
+}
+
+/** Satzanfang für „fertig“-Meldungen: „Deine PDF“, „Dein Bild“. */
+export function readyText(file: File): string {
+  return /\.pdf$/i.test(file.name) ? 'Deine PDF ist fertig.' : /\.zip$/i.test(file.name) ? 'Deine ZIP-Datei ist fertig.' : 'Dein Bild ist fertig.';
+}

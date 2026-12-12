@@ -342,3 +342,82 @@ img.avatar { object-fit: cover; display: block; background: var(--chip); }
 .seed-field .text-field { min-height: 40px; text-align: center; font-variant-numeric: tabular-nums; }
 .seed-field .hint { grid-column: 1 / -1; font-weight: 400; }
 .hand-presets .style-preset strong { hyphens: auto; -webkit-hyphens: auto; overflow-wrap: anywhere; }
+
+/* ---------- Übersicht 2.1: erste sichtbare Ebene (Design System 1.0) ---------- */
+.dash-main.home { gap: 24px; padding-top: 24px; }
+.dash-hero.compact { display: flex; align-items: center; flex-wrap: wrap; gap: 8px 16px; }
+.dash-hero.compact h1 { font-size: clamp(28px, 3.2vw, 36px); line-height: 1.15; }
+.dash-hero.compact .festive-greeting { margin: 0; }
+.quick-row { display: grid; grid-template-columns: minmax(0, 1.15fr) minmax(0, 0.85fr) minmax(0, 1.25fr); gap: 12px; }
+.quick-row.no-resume { grid-template-columns: minmax(0, 1.2fr) minmax(0, 1fr); max-width: 720px; }
+.quick-action {
+  display: flex; align-items: center; gap: 12px; min-height: 88px; padding: 14px 16px; text-align: left;
+  background: var(--surface); color: var(--text); border: 1px solid var(--line); border-radius: var(--radius);
+  font: inherit; cursor: pointer; touch-action: manipulation;
+  transition: transform 0.14s ease, border-color 0.14s ease, background 0.14s ease;
+}
+.quick-action:hover { border-color: var(--line-strong); }
+.quick-action:active { transform: scale(0.985); }
+.quick-action:focus-visible { outline: 3px solid var(--focus); outline-offset: 2px; }
+.quick-action > svg { flex-shrink: 0; color: var(--accent); }
+.quick-action.primary { background: var(--primary); border-color: var(--primary); color: var(--on-primary); }
+.quick-action.primary > svg { color: var(--on-primary); }
+.quick-action.primary:hover { background: var(--primary-hover); }
+.quick-text { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.quick-text strong { font-size: 17px; line-height: 1.25; }
+.quick-text span { font-size: 13.5px; color: var(--muted); line-height: 1.35; }
+.quick-action.primary .quick-text span { color: var(--on-primary); opacity: 0.86; }
+.quick-kicker { font-weight: 600; color: var(--accent) !important; }
+.quick-title { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.quick-thumb { flex-shrink: 0; width: 52px; height: 66px; border-radius: 6px; overflow: hidden; border: 1px solid var(--line); background: var(--surface); }
+.quick-thumb > * { width: 100%; height: 100%; }
+.folder-empty.compact { padding: 14px; text-align: left; }
+.dash-tip { margin: 0; max-width: 70ch; line-height: 1.45; }
+.paste-label { font-size: 16px; font-weight: 600; color: var(--text); }
+.paste-field { min-height: 180px; font-size: 16px; }
+@media (max-width: 760px) {
+  .quick-row, .quick-row.no-resume { grid-template-columns: 1fr 1fr; }
+  .quick-row .resume { grid-column: 1 / -1; }
+  .quick-action { min-height: 72px; }
+}
+@media (max-width: 440px) {
+  .quick-row, .quick-row.no-resume { grid-template-columns: 1fr; }
+}
+@media (prefers-reduced-motion: reduce) { .quick-action { transition: none; } .quick-action:active { transform: none; } }
+/* Touch: zentrale Ziele mindestens 44 × 44 CSS-Pixel */
+@media (pointer: coarse) {
+  .nav-item, .nav-folder { min-height: 44px; }
+  .icon-btn { min-width: 44px; min-height: 44px; }
+}
+
+/* ---------- Editor 2.1: „Für Goodnotes teilen“ als dominante Aktion ---------- */
+.gn-split { display: inline-flex; flex-shrink: 0; }
+.gn-split .gn-main { border-radius: 10px 0 0 10px; padding-right: 12px; }
+.gn-split .gn-format { border-radius: 0 10px 10px 0; padding: 0 10px; gap: 6px; border-left: 1px solid rgba(255, 255, 255, 0.28); font-weight: 500; font-size: 13.5px; }
+.gn-format-name { opacity: 0.92; }
+.topbar .btn-pdf { padding: 0 12px; }
+.share-ready { gap: 10px; }
+.gn-format-hint { margin: 0; font-weight: 600; color: var(--text-2); }
+@media (max-width: 1180px) { .gn-format-name { display: none; } }
+.mode-narrow .gn-split .gn-main { padding: 0 10px; }
+.mode-narrow .gn-split .gn-main svg { display: none; }
+.mode-narrow .gn-split .gn-format { padding: 0 8px; }
+/* Schmaler Modus (Smartphone, Split View): zwei Zeilen statt drei.
+   Oben Zurück, Titel, Status, Goodnotes, Export – darunter Text/Vorschau, Schrift, Stil. */
+.mode-narrow .topbar > * { order: 30; }
+.mode-narrow .topbar > .back-btn { order: 1; }
+.mode-narrow .topbar > .doc-title, .mode-narrow .topbar > .title-input { order: 2; }
+.mode-narrow .topbar > .doc-title { min-width: 4.5em; }
+.mode-narrow .topbar > .sync-badge, .mode-narrow .topbar > .save-state { order: 23; }
+.mode-narrow .topbar > .gn-split { order: 4; }
+.mode-narrow .topbar > .export-btn { order: 5; }
+.mode-narrow .topbar::before { content: ''; order: 10; flex: 0 0 100%; height: 0; }
+.mode-narrow .topbar > .view-switch { order: 20; flex: 1 1 0; }
+.mode-narrow .topbar > .font-btn { order: 21; }
+.mode-narrow .topbar > .style-btn { order: 22; }
+@media (max-width: 360px) {
+  .mode-narrow .topbar > .doc-title { min-width: 2.5em; }
+  .mode-narrow .topbar { column-gap: 4px; }
+  .mode-narrow .topbar > .export-btn { padding: 0 8px; }
+  .mode-narrow .gn-split .gn-main { padding: 0 8px; }
+}

@@ -5,6 +5,7 @@ import { canShareFiles, clipboardImageSupported, copyImage, downloadFile, shareF
 import { formatBytes, makeImages, makePdf, makeSvgs, parsePageList } from '../export/exporters';
 import { renderPng, type Background } from '../export/raster';
 import { isHosted } from '../platform';
+import { gnFormatHint, readyText, setLastGnFormat } from '../export/goodnotes';
 import type { Selection } from './Preview';
 import { Dialog, Segmented, Slider, Toggle } from './ui';
 
@@ -22,7 +23,8 @@ type Status = { kind: 'busy'; text: string } | { kind: 'done'; text: string; url
 function statusFor(r: DeliverResult, file: File): Status {
   switch (r.kind) {
     case 'shared':
-      return { kind: 'done', text: `${file.name} wurde geteilt.` };
+      // Nur der Systemdialog ist beobachtbar – keine Behauptung über die Ziel-App
+      return { kind: 'done', text: `${file.name} an das Teilen-Menü übergeben.` };
     case 'saved':
       return { kind: 'done', text: `${file.name} (${formatBytes(file.size)}) gespeichert.` };
     case 'downloaded':
@@ -54,7 +56,7 @@ function StatusLine({ status, onShareNow }: { status: Status; onShareNow: (f: Fi
     return (
       <div className="note note-info ready-share" role="status">
         <span>
-          <strong>{status.file.name}</strong> ist fertig ({formatBytes(status.file.size)}).
+          <strong>{readyText(status.file)}</strong> {status.file.name} ({formatBytes(status.file.size)})
         </span>
         <button type="button" className="btn btn-primary btn-small" onClick={() => onShareNow(status.file)}>
           Jetzt teilen
@@ -353,7 +355,10 @@ export function GoodnotesSheet({ getLayout, currentPage, pageCount, baseName, se
     }
   };
 
+  const [hint, setHint] = useState<string | null>(null);
   const pick = async (id: GoodnotesOption['id']) => {
+    if (id !== 'selection') setLastGnFormat(id);
+    setHint(gnFormatHint(id));
     if (id === 'selection' && !hasSel) {
       onStartSelect();
       return;
@@ -415,6 +420,7 @@ export function GoodnotesSheet({ getLayout, currentPage, pageCount, baseName, se
           </div>
         </div>
       )}
+      {hint && <p className="hint gn-format-hint">{hint}</p>}
       <StatusLine
         status={status}
         onShareNow={async (f) => {
@@ -423,8 +429,8 @@ export function GoodnotesSheet({ getLayout, currentPage, pageCount, baseName, se
         }}
       />
       <p className="hint gn-note">
-        Hinweis: Goodnotes übernimmt PDF-Seiten als Hintergrund, auf dem du weiterschreiben kannst; Bilder lassen sich verschieben und skalieren. Die
-        Handschrift ist dort aber kein bearbeitbarer Goodnotes-Stiftstrich.
+        PDF als Seite · PNG als verschiebbares Bild. Normale PDF- und PNG-Inhalte sind in Goodnotes keine einzelnen Stiftstriche: Der Radierer entfernt sie
+        nicht. Transparente Bilder kannst du mit dem Lasso verschieben oder löschen.
       </p>
     </Dialog>
   );

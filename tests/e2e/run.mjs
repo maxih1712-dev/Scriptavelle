@@ -66,6 +66,38 @@ async function suite(label, browserType, ctxOpts) {
     errors.push(e.message);
   });
 
+  // Exportdialog öffnen (breit: Knopf „Export …“, schmal ebenfalls in der Leiste)
+  const openExport = async () => {
+    const btn = page.getByRole('button', { name: /^Export/ });
+    if (await btn.isVisible()) await btn.click();
+    else {
+      await page.getByRole('button', { name: /Mehr|Weitere Aktionen/ }).first().click();
+      await page.getByRole('menuitem', { name: /Export/ }).click();
+    }
+    const dlg = page.getByRole('dialog', { name: 'Exportieren' });
+    await dlg.waitFor({ timeout: 5000 });
+    return dlg;
+  };
+  const closeDialog = async (dlg) => {
+    await dlg.getByRole('button', { name: /Schließen|Fertig/ }).first().click().catch(() => page.keyboard.press('Escape'));
+    await dlg.waitFor({ state: 'detached', timeout: 5000 }).catch(() => {});
+  };
+  // PDF des ganzen Dokuments: breit über den PDF-Knopf, schmal (2.1: kein eigener Knopf) über den Exportdialog
+  const downloadPdf = async (timeout) => {
+    const quick = page.locator('.topbar .btn-pdf');
+    if (await quick.isVisible()) {
+      const [dl] = await Promise.all([page.waitForEvent('download', { timeout }), quick.click()]);
+      return dl;
+    }
+    const dlg = await openExport();
+    await dlg.getByRole('button', { name: 'PDF', exact: true }).click();
+    const all = dlg.getByRole('button', { name: /^Alle \(/ });
+    if (await all.count()) await all.click();
+    const [dl] = await Promise.all([page.waitForEvent('download', { timeout }), dlg.getByRole('button', { name: /^(Herunterladen|Speichern)$/ }).click()]);
+    await closeDialog(dlg);
+    return dl;
+  };
+
   await check('Eröffnungsanimation erscheint und lässt sich überspringen', async () => {
     await page.goto(BASE + '#/');
     await page.locator('.cine-intro').waitFor({ timeout: 5000 });
@@ -105,7 +137,7 @@ async function suite(label, browserType, ctxOpts) {
     });
 
     await check('PDF-Export liefert eine echte PDF-Datei', async () => {
-      const [dl] = await Promise.all([page.waitForEvent('download', { timeout: 30000 }), page.getByRole('button', { name: /^PDF/ }).click()]);
+      const dl = await downloadPdf(30000);
       const path = await dl.path();
       const { readFileSync } = await import('node:fs');
       const head = readFileSync(path).subarray(0, 5).toString();
@@ -133,7 +165,7 @@ async function suite(label, browserType, ctxOpts) {
       if (narrow) await page.getByRole('tab', { name: 'Text' }).click();
       // PDF mit allen Seiten
       const t0 = Date.now();
-      const [pdf] = await Promise.all([page.waitForEvent('download', { timeout: 60000 }), page.getByRole('button', { name: /^PDF/ }).click()]);
+      const pdf = await downloadPdf(60000);
       const pdfBytes = readFileSync(await pdf.path());
       assert(pdfBytes.subarray(0, 5).toString() === '%PDF-', 'kein PDF');
       const { PDFDocument } = await import('pdf-lib');
@@ -141,25 +173,13 @@ async function suite(label, browserType, ctxOpts) {
       assert(pdfPages === pages, `PDF hat ${pdfPages} statt ${pages} Seiten`);
       const pdfMs = Date.now() - t0;
       // Exportdialog: PNG (aktuelle Seite), JPG, PNG alle Seiten (ZIP)
-      const openExport = async () => {
-        const btn = page.getByRole('button', { name: /^Export/ });
-        if (await btn.isVisible()) await btn.click();
-        else {
-          await page.getByRole('button', { name: /Mehr|Weitere Aktionen/ }).first().click();
-          await page.getByRole('menuitem', { name: /Export/ }).click();
-        }
-        const dlg = page.getByRole('dialog', { name: 'Exportieren' });
-        await dlg.waitFor({ timeout: 5000 });
-        return dlg;
-      };
       const exportAs = async (fmt, pagesMode) => {
         const dlg = await openExport();
         await dlg.getByRole('button', { name: fmt, exact: true }).click();
         await dlg.getByRole('button', { name: pagesMode === 'all' ? /^Alle \(/ : /^Seite \d+$/ }).click();
         const [dl] = await Promise.all([page.waitForEvent('download', { timeout: 90000 }), dlg.getByRole('button', { name: /^(Herunterladen|Speichern)$/ }).click()]);
         const b = await sig(dl);
-        await dlg.getByRole('button', { name: /Schließen|Fertig/ }).first().click().catch(() => page.keyboard.press('Escape'));
-        await dlg.waitFor({ state: 'detached', timeout: 5000 }).catch(() => {});
+        await closeDialog(dlg);
         return { b, name: dl.suggestedFilename() };
       };
       const png = await exportAs('PNG', 'current');
@@ -168,8 +188,12 @@ async function suite(label, browserType, ctxOpts) {
       assert(isJpg(jpg.b) && jpg.name.endsWith('.jpg'), `JPG ungültig (${jpg.name})`);
       const zip = await exportAs('PNG', 'all');
       assert(isZip(zip.b) && zip.name.endsWith('.zip'), `ZIP ungültig (${zip.name})`);
-      // Goodnotes: ohne Teilen-Menü (Testbrowser) → Download des ganzen Dokuments als PDF
-      await page.getByRole('button', { name: 'In Goodnotes öffnen' }).click();
+      // Goodnotes-Schnellteilen: ohne Teilen-Menü (Testbrowser) → Download des ganzen mehrseitigen Dokuments als PDF
+      const [gq] = await Promise.all([page.waitForEvent('download', { timeout: 60000 }), page.locator('[data-action="goodnotes-share"]').click()]);
+      assert((await sig(gq)).subarray(0, 4).toString() === '%PDF' && gq.suggestedFilename().endsWith('.pdf'), 'Goodnotes-Schnellteilen liefert kein PDF');
+      await page.getByText(/Öffne die Datei in Goodnotes/).first().waitFor({ timeout: 5000 });
+      // Formatwahl im Goodnotes-Fenster
+      await page.getByRole('button', { name: /^Format für Goodnotes wählen/ }).click();
       const gn = page.getByRole('dialog', { name: 'In Goodnotes öffnen' });
       await gn.waitFor({ timeout: 5000 });
       const [g1] = await Promise.all([page.waitForEvent('download', { timeout: 60000 }), gn.locator('[data-gn="doc"]').click()]);
@@ -264,6 +288,37 @@ async function suite(label, browserType, ctxOpts) {
       assert((await page.getByRole('slider', { name: /^Schreibtempo/ }).inputValue()) === '20', 'Schreibtempo nicht gespeichert');
     });
   }
+
+  await check('Wiederkehr: neue Sitzung startet ohne Intro direkt in der Übersicht', async () => {
+    const again = await browser.newContext({ ...ctxOpts, storageState: await ctx.storageState() });
+    const p = await again.newPage();
+    try {
+      await p.goto(BASE);
+      await p.waitForURL(/#\/start/, { timeout: 8000 });
+      await p.waitForTimeout(500);
+      assert((await p.locator('.cine-intro').count()) === 0, 'Intro erscheint für wiederkehrende Nutzer erneut');
+      await p.getByRole('heading', { level: 1, name: /Willkommen zurück/ }).waitFor({ timeout: 8000 });
+      await p.goto(BASE + '#/willkommen');
+      await p.locator('.land-hero').waitFor({ timeout: 8000 });
+    } finally {
+      await again.close();
+    }
+  });
+
+  await check('Übersicht: „Text einfügen“ legt genau ein Dokument an', async () => {
+    await page.goto(BASE + '#/start');
+    await page.locator('[data-action="paste"]').click();
+    // Testbrowser erlauben keinen Zwischenablage-Zugriff → Einfügefeld
+    const sheet = page.getByRole('dialog', { name: 'Text einfügen' });
+    await sheet.waitFor({ timeout: 5000 });
+    const submit = sheet.locator('[data-action="paste-submit"]');
+    assert(await submit.isDisabled(), '„Übernehmen“ ist ohne Text aktiv');
+    await sheet.locator('#paste-field').fill('# Eingefügt\n\nAus der Zwischenablage.');
+    await submit.click();
+    await page.waitForURL(/#\/doc\//, { timeout: 10000 });
+    await page.locator('#text').waitFor({ state: 'attached', timeout: 15000 }); // Smartphone: Ansicht „Vorschau“ bleibt erhalten
+    assert((await page.locator('#text').inputValue()).includes('Aus der Zwischenablage.'), 'Eingefügter Text fehlt');
+  });
 
   await check('Bibliothek listet das Dokument und findet es per Suche', async () => {
     await page.goto(BASE + '#/start');

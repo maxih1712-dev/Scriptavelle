@@ -46,9 +46,16 @@ import type { GlyphFont } from "../engine/hb";
 import { layoutDocument } from "../engine/layout";
 import { hasBold, normalizeText, stripBold } from "../engine/parse";
 import { markUsed } from "../start";
+import {
+  buildGnFile,
+  effectiveGnFormat,
+  getLastGnFormat,
+  gnFormatLabel,
+  readyText,
+} from "../export/goodnotes";
 import { convertClipboard } from "../engine/paste";
 import type { DocumentLayout, Settings } from "../engine/types";
-import { downloadFile } from "../export/deliver";
+import { canShareFiles, downloadFile, shareFile } from "../export/deliver";
 import {
   builtinEntries,
   listCustomFonts,
@@ -219,6 +226,11 @@ export function Editor({ doc }: { doc: DocRecord }) {
   const [selection, setSelection] = useState<Selection | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const [quickBusy, setQuickBusy] = useState(false);
+  // „Für Goodnotes teilen“: zuletzt gewähltes Format, vorbereitete Datei, zweiter Tipp
+  const [lastGn, setLastGn] = useState(getLastGnFormat);
+  const [gnBusy, setGnBusy] = useState(false);
+  const [shareReady, setShareReady] = useState<File | null>(null);
+  const prepared = useRef<{ layout: unknown; format: string; page: number; file: File } | null>(null);
   const textRef = useRef<HTMLTextAreaElement>(null);
 
   // Eigene Schriften laden
@@ -638,6 +650,50 @@ export function Editor({ doc }: { doc: DocRecord }) {
       setNotice(`PDF konnte nicht erstellt werden: ${(e as Error).message}`);
     } finally {
       setQuickBusy(false);
+    }
+  };
+
+  const gnFormat = effectiveGnFormat(lastGn, layout?.pages.length ?? 1);
+  // Vorbereitete Dateien nach Text-, Schrift- oder Papieränderung verwerfen
+  useEffect(() => {
+    if (prepared.current && prepared.current.layout !== layout) {
+      prepared.current = null;
+      setShareReady(null);
+    }
+  }, [layout]);
+  const deliverGn = async (file: File) => {
+    if (!canShareFiles(file)) {
+      const r = await downloadFile(file);
+      if (r.kind === "error") setNotice(r.message);
+      else if (r.kind !== "cancelled")
+        setNotice(
+          `${file.name} gespeichert. Öffne die Datei in Goodnotes über „Importieren“ oder aus der Dateien-App.`,
+        );
+      return;
+    }
+    const r = await shareFile(file);
+    if (r.kind === "needs-tap") setShareReady(file);
+    else if (r.kind === "error") setNotice(r.message);
+    else setShareReady(null); // geteilt oder abgebrochen: im Dokument bleiben, kein Fehler
+  };
+  const shareGoodnotes = async () => {
+    const l = getLayout();
+    if (!l || gnBusy) return;
+    const prep = prepared.current;
+    if (prep && prep.layout === l && prep.format === gnFormat && prep.page === currentPage) {
+      await deliverGn(prep.file);
+      return;
+    }
+    setGnBusy(true);
+    try {
+      const file = await buildGnFile(l, gnFormat, currentPage, baseName);
+      prepared.current = { layout: l, format: gnFormat, page: currentPage, file };
+      (window as unknown as { __lastExport?: File }).__lastExport = file;
+      await deliverGn(file);
+    } catch (e) {
+      setNotice(`Die Datei konnte nicht erstellt werden: ${(e as Error).message}`);
+    } finally {
+      setGnBusy(false);
     }
   };
 
@@ -1074,7 +1130,7 @@ export function Editor({ doc }: { doc: DocRecord }) {
         {mode === "narrow" && (
           <button
             type="button"
-            className={`btn btn-secondary${drawerVisible ? " active" : ""}`}
+            className={`btn btn-secondary style-btn${drawerVisible ? " active" : ""}`}
             onClick={() => {
               setView("preview");
               setDrawerOpen((o) => (view === "preview" ? !o : true));
@@ -1093,58 +1149,77 @@ export function Editor({ doc }: { doc: DocRecord }) {
             {zoom === "width" ? "Ganze Seite" : "Seitenbreite"}
           </button>
         )}
+        <div className="gn-split" role="group" aria-label="Goodnotes">
+          <button
+            type="button"
+            className="btn btn-primary gn-main"
+            onClick={() => void shareGoodnotes()}
+            disabled={!layout || gnBusy}
+            data-action="goodnotes-share"
+            aria-label={`Für Goodnotes teilen (${gnFormatLabel(gnFormat)})`}
+          >
+            <svg width="18" height="18" viewBox="0 0 24 24" aria-hidden>
+              <path
+                d="M12 15V3m0 0L7.5 7.5M12 3l4.5 4.5M5 12v7a2 2 0 002 2h10a2 2 0 002-2v-7"
+                fill="none"
+                stroke="currentColor"
+                strokeWidth="2"
+                strokeLinecap="round"
+                strokeLinejoin="round"
+              />
+            </svg>
+            <span className="gn-label">
+              {gnBusy ? "Wird vorbereitet …" : (
+                <>
+                  <span className="label-long">Für </span>Goodnotes<span className="label-long"> teilen</span>
+                </>
+              )}
+            </span>
+          </button>
+          <button
+            type="button"
+            className="btn btn-primary gn-format"
+            onClick={() => setModal({ kind: "goodnotes" })}
+            disabled={!layout}
+            aria-label={`Format für Goodnotes wählen – aktuell ${gnFormatLabel(gnFormat)}`}
+            title="Format wählen"
+          >
+            <span className="gn-format-name">{gnFormatLabel(gnFormat)}</span>
+            <svg width="12" height="12" viewBox="0 0 24 24" aria-hidden>
+              <path d="M6 9l6 6 6-6" fill="none" stroke="currentColor" strokeWidth="2.6" strokeLinecap="round" strokeLinejoin="round" />
+            </svg>
+          </button>
+        </div>
         <button
           type="button"
-          className="btn btn-secondary btn-goodnotes"
-          onClick={() => setModal({ kind: "goodnotes" })}
-          disabled={!layout}
-          title="In Goodnotes öffnen"
-          aria-label="In Goodnotes öffnen"
-        >
-          <svg width="18" height="18" viewBox="0 0 24 24" aria-hidden>
-            <path
-              d="M12 15V3m0 0L7.5 7.5M12 3l4.5 4.5M5 12v7a2 2 0 002 2h10a2 2 0 002-2v-7"
-              fill="none"
-              stroke="currentColor"
-              strokeWidth="2"
-              strokeLinecap="round"
-              strokeLinejoin="round"
-            />
-          </svg>
-          <span className="label-long">Goodnotes</span>
-        </button>
-        <button
-          type="button"
-          className="btn btn-secondary"
+          className="btn btn-secondary export-btn"
           onClick={() => setModal({ kind: "export" })}
           disabled={!layout}
         >
           Export<span className="label-long"> …</span>
         </button>
-        <button
-          type="button"
-          className="btn btn-primary btn-pdf"
-          onClick={quickPdf}
-          disabled={!layout || quickBusy}
-        >
-          <svg width="18" height="18" viewBox="0 0 24 24" aria-hidden>
-            <path
-              d="M12 3v12m0 0l-5-5m5 5l5-5M4 19h16"
-              fill="none"
-              stroke="currentColor"
-              strokeWidth="2.2"
-              strokeLinecap="round"
-              strokeLinejoin="round"
-            />
-          </svg>
-          {quickBusy ? (
-            "Wird erstellt …"
-          ) : (
-            <>
-              PDF<span className="label-long"> herunterladen</span>
-            </>
-          )}
-        </button>
+        {mode !== "narrow" && (
+          <button
+            type="button"
+            className="btn btn-ghost btn-pdf"
+            onClick={quickPdf}
+            disabled={!layout || quickBusy}
+            aria-label="PDF herunterladen"
+            title="PDF herunterladen"
+          >
+            <svg width="18" height="18" viewBox="0 0 24 24" aria-hidden>
+              <path
+                d="M12 3v12m0 0l-5-5m5 5l5-5M4 19h16"
+                fill="none"
+                stroke="currentColor"
+                strokeWidth="2.2"
+                strokeLinecap="round"
+                strokeLinejoin="round"
+              />
+            </svg>
+            {quickBusy ? "Wird erstellt …" : "PDF"}
+          </button>
+        )}
         <AccountButton guestCta="icon" />
       </header>
 
@@ -1270,7 +1345,10 @@ export function Editor({ doc }: { doc: DocRecord }) {
             baseName={baseName}
             selection={selection}
             onStartSelect={() => startSelect("goodnotes")}
-            onClose={() => setModal(null)}
+            onClose={() => {
+              setLastGn(getLastGnFormat());
+              setModal(null);
+            }}
           />
         )}
         {modal?.kind === "formula" && (
@@ -1367,6 +1445,17 @@ export function Editor({ doc }: { doc: DocRecord }) {
           )}
         </div>
       ) : null}
+      {shareReady && (
+        <div className="toast share-ready" role="status">
+          <span>{readyText(shareReady)}</span>
+          <button type="button" className="btn btn-primary btn-small" onClick={() => void deliverGn(shareReady)}>
+            Jetzt teilen
+          </button>
+          <button type="button" className="btn btn-ghost btn-small" aria-label="Schließen" onClick={() => setShareReady(null)}>
+            ×
+          </button>
+        </div>
+      )}
       {notice && (
         <div className="toast" role="status">
           <span>{notice}</span>
