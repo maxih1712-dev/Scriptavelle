@@ -2,7 +2,12 @@
 
 > **Zuerst lesen.** Diese Datei ist der Einstiegspunkt, um nahtlos weiterzuarbeiten.
 
-## ★ Aktuell: Scriptavelle 2.1.0 – Release-Kandidat fertig, wartet auf Gerätetest und Freigabe
+## ★ Aktuell: Scriptavelle 2.1.0 ist LIVE (main = `e778ebc`, freigegeben vom Owner am 12.12.2026)
+
+Sicherung des Vorgängers: Branch `claude/sicherung-v2.0.0` (= `a687324`, 2.0.0). Rückweg: in Netlify den vorherigen
+Deploy wieder veröffentlichen oder `main` per Revert-Commit auf 2.0.0 zurückführen (kein Force-Push). Gerätetest steht noch aus.
+
+### Vorheriger Stand: Release-Kandidat
 
 **Nächster Schritt:** Nur noch Gerätetest (Checkliste in `docs/RELEASE_2.1_BERICHT.md`, Abschnitt 5) und ausdrückliche Freigabe
 des Owners für `main`. Ohne Freigabe nichts veröffentlichen.
