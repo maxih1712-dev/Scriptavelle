@@ -5,6 +5,8 @@ import { FOLDER_COLORS, FOLDER_ICONS, wouldCycle, type DocRecord, type FolderCol
 import { docThumb } from '../render/docThumb';
 import { FOLDER_COLOR_HEX, FOLDER_COLOR_LABEL, FOLDER_ICON_LABEL, FolderGlyph } from './FolderIcon';
 import { Dialog } from './ui';
+import { SUBJECT_PROFILES, type FolderProfile } from '../data/folderProfiles';
+import type { HandPreset } from '../data/prefs';
 
 export function Menu({
   label,
@@ -133,6 +135,15 @@ export interface FolderDraft {
   color: FolderColor;
   icon: FolderIcon;
   parentId: string | null;
+  /** Schreibprofil für neue Blätter: '' = keins, 'subject:<id>', 'preset:<id>' oder 'keep' (unverändert) */
+  profile?: string;
+}
+
+/** Wert der Profil-Auswahl für ein gespeichertes Profil. */
+export function profileChoice(p: FolderProfile | null | undefined, presets: readonly HandPreset[]): string {
+  if (!p) return '';
+  if (p.source === 'subject') return `subject:${p.refId}`;
+  return presets.some((x) => x.id === p.refId) ? `preset:${p.refId}` : 'keep';
 }
 
 export function FolderDialog({
@@ -142,11 +153,18 @@ export function FolderDialog({
   editingId,
   onClose,
   onSave,
+  presets = [],
+  currentProfile = null,
+  inheritedLabel,
 }: {
   title: string;
   initial: FolderDraft;
   folders: FolderRecord[];
   editingId?: string;
+  presets?: readonly HandPreset[];
+  currentProfile?: FolderProfile | null;
+  /** Profil, das ohne eigene Wahl vom übergeordneten Ordner gilt */
+  inheritedLabel?: string;
   onClose: () => void;
   onSave: (d: FolderDraft) => void;
 }) {
@@ -201,6 +219,30 @@ export function FolderDialog({
             </label>
           ))}
         </fieldset>
+        <label className="field">
+          <span>Schreibprofil für neue Blätter</span>
+          <select className="select" value={d.profile ?? ''} onChange={(e) => setD({ ...d, profile: e.target.value })} data-field="folder-profile">
+            <option value="">{inheritedLabel ? `Wie übergeordneter Ordner (${inheritedLabel})` : 'Kein Fachprofil – persönlicher Standard'}</option>
+            {currentProfile && d.profile === 'keep' && <option value="keep">{currentProfile.label} (gelöscht – zuletzt gespeicherte Werte)</option>}
+            <optgroup label="Fachvorlagen">
+              {SUBJECT_PROFILES.map((sp) => (
+                <option key={sp.id} value={`subject:${sp.id}`}>
+                  {sp.label} – {sp.hint}
+                </option>
+              ))}
+            </optgroup>
+            {presets.length > 0 && (
+              <optgroup label="Meine Schreibprofile">
+                {presets.map((p) => (
+                  <option key={p.id} value={`preset:${p.id}`}>
+                    {p.name}
+                  </option>
+                ))}
+              </optgroup>
+            )}
+          </select>
+          <span className="hint">Gilt nur für neue Blätter in diesem Ordner. Vorhandene Dokumente bleiben, wie sie sind.</span>
+        </label>
         <label className="field">
           <span>Liegt in</span>
           <select className="select" value={d.parentId ?? ''} onChange={(e) => setD({ ...d, parentId: e.target.value || null })}>

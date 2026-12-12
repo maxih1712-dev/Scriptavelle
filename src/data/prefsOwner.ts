@@ -10,7 +10,7 @@ const OWNER_KEY = 'scriptavelle.prefs.owner';
 const GUEST_KEY = 'scriptavelle.prefs.guest';
 const GUEST = 'guest';
 
-export const PERSONAL_KEYS = ['favoriteFonts', 'recentFonts', 'handPresets', 'paperTemplates', 'fontTweaks', 'previewText', 'previewMode'] as const;
+export const PERSONAL_KEYS = ['favoriteFonts', 'recentFonts', 'handPresets', 'paperTemplates', 'fontTweaks', 'previewText', 'previewMode', 'folderProfiles'] as const;
 export type PersonalPrefs = Pick<Prefs, (typeof PERSONAL_KEYS)[number]>;
 
 function personalOf(p: Prefs): PersonalPrefs {
@@ -20,7 +20,7 @@ const emptyPersonal = (): PersonalPrefs => personalOf({ ...DEFAULT_PREFS });
 
 /** Hat der Gast etwas Eigenes angelegt, das man übernehmen könnte? */
 export function hasPersonalContent(p: Partial<PersonalPrefs> | null | undefined): boolean {
-  return !!p && ((p.favoriteFonts?.length ?? 0) > 0 || (p.handPresets?.length ?? 0) > 0 || (p.paperTemplates?.length ?? 0) > 0 || Object.keys(p.fontTweaks ?? {}).length > 0);
+  return !!p && ((p.favoriteFonts?.length ?? 0) > 0 || (p.handPresets?.length ?? 0) > 0 || (p.paperTemplates?.length ?? 0) > 0 || Object.keys(p.fontTweaks ?? {}).length > 0 || Object.keys(p.folderProfiles ?? {}).length > 0);
 }
 
 function read(key: string): string | null {

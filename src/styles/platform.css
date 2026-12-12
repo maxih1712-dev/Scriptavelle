@@ -526,3 +526,8 @@ img.avatar { object-fit: cover; display: block; background: var(--chip); }
   .mode-narrow .topbar > .font-btn { padding: 0 8px; }
   .mode-narrow .topbar > .view-switch { min-width: 0; }
 }
+
+/* Fachordner (§14A) */
+.folder-head .folder-profile { flex-basis: 100%; order: 3; margin: -6px 0 0; font-size: 14px; color: var(--muted); }
+.folder-head .folder-profile strong { color: var(--text); font-weight: 600; }
+.folder-form .field .hint { font-size: 13px; color: var(--muted); }

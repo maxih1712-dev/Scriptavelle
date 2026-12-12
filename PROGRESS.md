@@ -21,7 +21,8 @@
 | C Home-Bildschirm-Anleitung, Sicherung, Offline | erledigt (Prüfskripte `blockc`, `backupcheck`, `swcheck` grün; E2E grün) | siehe Log |
 | D Konto, Registrierung, Sync-Status | erledigt (Konto-E2E 38 Prüfungen gegen lokale Testumgebung grün, `test:db` grün, Sync-Tests mit Postgres 11/11) | siehe Log |
 | E Tabellen-Kopfzeile, Wortzähler, Mobil, iPad | erledigt (E2E inkl. Testfall 2 + 3 grün, 3 Profile; `ipadcheck`, `mobilecheck`, `tidycheck` grün) | siehe Log |
-| F Fachordner, KI-Plan, Abnahme, Version 2.1.0 | offen | |
+| F1 Fachordner (§14A) | erledigt (Unit 9 Tests, E2E „Fachordner“ grün in 3 Profilen) | siehe Log |
+| F2 KI-Plan, Regression, Version 2.1.0, Bericht | **in Arbeit** – nächster Schritt: `docs/AI_ARCHITECTURE.md` ergänzen, dann Gesamttest | |
 
 **Block B (Kurz):** Übersicht `src/pages/Dashboard.tsx` (`.quick-row`, Klassen `home`/`no-resume` statt `:has()` – WebKit!),
 Einfügen `src/data/quick.ts` + `src/components/PasteSheet.tsx`, Goodnotes-Schnellteilen `src/export/goodnotes.ts`
@@ -60,6 +61,14 @@ Folgeseiten: `src/engine/layout.ts` (`headers`/`tablePage`, Kopie mit `blockKey 
 Code bleibt) + Dialog mit Vorschau im Editor, 15 s rückgängig. Testfall 2/3 in `tests/e2e/run.mjs`.
 Mobil: Schriftknopf „Ab“ auch ≤ 430 px (vorher ausgeblendet), Touch-Ziele 44 px in der Leiste in allen Modi.
 Fokusmodus: Leisten bei `:focus-within` sichtbar (iPad hat kein Hover). Breitengrenzen: narrow < 900 ≤ medium < 1280 ≤ wide.
+
+**Block F1 (Kurz):** Fachordner `src/data/folderProfiles.ts` – Profil je Ordner in `prefs.folderProfiles`
+(synchronisiert über die vorhandene `user_settings`-Synchronisierung, **keine neue Servermigration**; Zusammenführung in
+`mergePrefs`). Priorität in `createDoc`: `init.settings` (bewusste Auswahl) > Ordnerprofil (auch vom Elternordner geerbt,
+`folderProfileFor`) > zuletzt verwendete Schrift / zuletzt bearbeitetes Blatt (Einfügen) > Werkseinstellung.
+Eigenes Schreibprofil: aktuelle Werte, nach dem Löschen die beim Zuweisen gespeicherte Kopie („gelöscht – zuletzt
+gespeicherte Werte“). Fachvorlagen: Mathematik, Naturwissenschaften, Sprachen, Geschichte, Kunst & Musik.
+UI: Ordnerdialog „Schreibprofil für neue Blätter“, Ordneransicht „Neue Blätter: …“.
 
 **Startlogik (Block A):** `public/boot.js` (synchron, vor dem ersten Bild) + `src/start.ts`.
 Marker `scriptavelle.used` (Editor geöffnet). Neutraler Start `#/` → Web-App/Wiederkehrer nach `#/start`,

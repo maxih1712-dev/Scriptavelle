@@ -11,7 +11,8 @@ import { BRAND } from '../branding/brand';
 import { AccountButton } from '../components/AccountButton';
 import { BrandLogo } from '../components/Brand';
 import { FOLDER_COLOR_HEX, FolderGlyph } from '../components/FolderIcon';
-import { DocThumb, FolderDialog, Menu, NameDialog, folderOptions, type FolderDraft } from '../components/LibraryParts';
+import { DocThumb, FolderDialog, Menu, NameDialog, folderOptions, profileChoice, type FolderDraft } from '../components/LibraryParts';
+import { effectiveProfile, presetProfile, subjectProfile, type FolderProfile } from '../data/folderProfiles';
 import { SyncBadge } from '../components/SyncBadge';
 import { AppIcon, useInstallGuide } from '../components/InstallGuide';
 import { useBackup } from '../components/BackupUi';
@@ -1028,6 +1029,16 @@ export function Dashboard({ view }: { view: string }) {
                   <FolderGlyph icon={folder.icon} size={30} />
                 </span>
                 <h1>{folder.name}</h1>
+                {(() => {
+                  const st = effectiveProfile(folder.id, prefs, (id) => folderById.get(id)?.parentId);
+                  return st ? (
+                    <p className="folder-profile" data-profile={st.profile.refId}>
+                      Neue Blätter: <strong>{st.profile.label}</strong>
+                      {st.inherited ? ' (vom übergeordneten Ordner)' : ''}
+                      {st.missing ? ' – Profil gelöscht, zuletzt gespeicherte Werte' : ''}
+                    </p>
+                  ) : null;
+                })()}
                 <div className="button-row">
                   <button type="button" className="btn btn-primary btn-small" onClick={() => openNewDoc({ folderId })}>
                     + Neues Dokument
@@ -1169,19 +1180,43 @@ export function Dashboard({ view }: { view: string }) {
           title={prompt.folder ? 'Ordner bearbeiten' : prompt.parentId ? 'Neuer Unterordner' : 'Neuer Ordner'}
           folders={lib.folders}
           editingId={prompt.folder?.id}
+          presets={prefs.handPresets}
+          currentProfile={prompt.folder ? (prefs.folderProfiles[prompt.folder.id] ?? null) : null}
+          inheritedLabel={(() => {
+            const parent = prompt.folder ? prompt.folder.parentId : (prompt.parentId ?? null);
+            return parent ? effectiveProfile(parent, prefs, (id) => folderById.get(id)?.parentId)?.profile.label : undefined;
+          })()}
           initial={
             prompt.folder
-              ? { name: prompt.folder.name, color: prompt.folder.color, icon: prompt.folder.icon, parentId: prompt.folder.parentId }
-              : { name: '', color: prompt.parentId ? (folderById.get(prompt.parentId)?.color ?? 'ink') : 'ink', icon: 'folder', parentId: prompt.parentId ?? null }
+              ? { name: prompt.folder.name, color: prompt.folder.color, icon: prompt.folder.icon, parentId: prompt.folder.parentId, profile: profileChoice(prefs.folderProfiles[prompt.folder.id], prefs.handPresets) }
+              : { name: '', color: prompt.parentId ? (folderById.get(prompt.parentId)?.color ?? 'ink') : 'ink', icon: 'folder', parentId: prompt.parentId ?? null, profile: '' }
           }
           onClose={() => setPrompt(null)}
-          onSave={async (d: FolderDraft) => {
+          onSave={async ({ profile, ...d }: FolderDraft) => {
+            let id: string;
             if (prompt.folder) {
-              await updateFolder(prompt.folder.id, d);
+              id = prompt.folder.id;
+              await updateFolder(id, d);
             } else {
               const f = await createFolder(d.name, d);
+              id = f.id;
               if (d.parentId) toggleOpen(d.parentId, true);
               navigate(routes.dashboard(`ordner:${f.id}`));
+            }
+            // Schreibprofil: nur bei Änderung speichern (synchronisiert über die persönlichen Einstellungen)
+            if (profile !== 'keep') {
+              const cur = prefs.folderProfiles[id];
+              const [kind, ref] = (profile ?? '').split(':');
+              const preset = kind === 'preset' ? prefs.handPresets.find((p) => p.id === ref) : undefined;
+              const next: FolderProfile | null = kind === 'subject' ? subjectProfile(ref) : preset ? presetProfile(preset) : null;
+              if ((next?.refId ?? null) !== (cur?.refId ?? null) || (next?.source ?? null) !== (cur?.source ?? null)) {
+                setPrefs((p) => {
+                  const fp = { ...p.folderProfiles };
+                  if (next) fp[id] = next;
+                  else delete fp[id];
+                  return { folderProfiles: fp };
+                });
+              }
             }
             setPrompt(null);
           }}

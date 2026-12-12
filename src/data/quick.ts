@@ -10,7 +10,7 @@ import { normalizeText } from '../engine/parse';
 import { DEFAULT_SETTINGS } from '../engine/settings';
 import type { Settings } from '../engine/types';
 import { STARTERS } from './starters';
-import { allDocs, createDoc, type DocRecord } from './docs';
+import { allDocs, createDoc, folderProfileFor, type DocRecord } from './docs';
 
 export type ClipboardResult = { status: 'ok'; text: string } | { status: 'empty' | 'denied' | 'unsupported' };
 
@@ -58,7 +58,9 @@ let inFlight: Promise<DocRecord> | null = null;
 /** Legt genau ein Dokument aus eingefügtem Text an (parallele Aufrufe teilen sich das Ergebnis). */
 export function createFromPastedText(text: string, init: Partial<DocRecord> = {}): Promise<DocRecord> {
   if (inFlight) return inFlight;
-  const run = createDoc({ ...init, text, settings: init.settings ?? lastProfileSettings() });
+  // Fachordner-Profil vor persönlichem Standard (zuletzt bearbeitetes Blatt)
+  const prof = init.settings ? null : folderProfileFor(init.folderId);
+  const run = createDoc({ ...init, text, settings: init.settings ?? (prof ? { ...lastProfileSettings(), ...prof } : lastProfileSettings()) });
   inFlight = run;
   const clear = () => {
     // kurz sperren: schnelles zweites Antippen nach dem Öffnen erzeugt keine Dublette

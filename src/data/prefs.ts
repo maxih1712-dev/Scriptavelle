@@ -4,6 +4,7 @@
 
 import { useSyncExternalStore } from 'react';
 import type { Settings } from '../engine/types';
+import { sanitizeFolderProfiles, type FolderProfile } from './folderProfiles';
 
 export type ThemePref = 'system' | 'light' | 'dark';
 
@@ -58,6 +59,8 @@ export interface Prefs {
   /** Technische Fehlerberichte (ohne Dokumentinhalte) senden. */
   errorReports: boolean;
   dashboardView: 'grid' | 'list';
+  /** Fachordner: Standard-Schreibprofil je Ordner-ID (§14A). */
+  folderProfiles: Record<string, FolderProfile>;
   /** Zeitpunkt der letzten Änderung (ms) – für die Synchronisierung. */
   updatedAt: number;
 }
@@ -78,6 +81,7 @@ export const DEFAULT_PREFS: Prefs = {
   seasonalOff: false,
   errorReports: false,
   dashboardView: 'grid',
+  folderProfiles: {},
   updatedAt: 0,
 };
 
@@ -135,6 +139,7 @@ export function sanitizePrefs(v: unknown): Prefs {
     seasonalOff: o.seasonalOff === true,
     errorReports: o.errorReports === true,
     dashboardView: o.dashboardView === 'list' ? 'list' : 'grid',
+    folderProfiles: sanitizeFolderProfiles(o.folderProfiles),
     updatedAt: typeof o.updatedAt === 'number' ? o.updatedAt : 0,
   };
 }

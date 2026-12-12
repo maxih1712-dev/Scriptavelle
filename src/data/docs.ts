@@ -10,6 +10,7 @@ import type { Settings } from '../engine/types';
 import { DOCS, FOLDERS, tx } from '../storage';
 import { BUILTIN_FONTS } from '../fonts/registry';
 import { getPrefs, newId } from './prefs';
+import { effectiveProfile } from './folderProfiles';
 
 export interface DocRecord {
   id: string;
@@ -309,6 +310,17 @@ export function titleFromText(text: string): string {
   return (first || 'Ohne Titel').slice(0, 60);
 }
 
+/** Darstellungsvorgaben des Fachordners (oder seines nächsten Elternordners mit Profil), sonst null. */
+export function folderProfileFor(folderId: string | null | undefined): Partial<Settings> | null {
+  if (!folderId) return null;
+  const st = effectiveProfile(folderId, getPrefs(), (id) => folders.get(id)?.parentId);
+  if (!st) return null;
+  const v = { ...st.values };
+  // ausgeblendete/entfernte mitgelieferte Schrift → persönlicher Standard
+  if (v.fontId && BUILTIN_FONTS.some((f) => f.id === v.fontId && f.hidden)) delete v.fontId;
+  return v;
+}
+
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 /**
@@ -318,10 +330,12 @@ const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/
 export async function createDoc(init: Partial<DocRecord> = {}, opts: { keepId?: boolean } = {}): Promise<DocRecord> {
   await initDocs();
   const now = Date.now();
-  const settings = migrateSettings((init.settings ?? {}) as unknown as Record<string, unknown>);
-  // neue Dokumente starten mit der zuletzt verwendeten (mitgelieferten) Schrift
+  // Priorität (§14A): bewusste Auswahl (init.settings) > Fachprofil des Ordners > persönlicher Standard > Werkseinstellung
+  const profile = init.settings ? null : folderProfileFor(init.folderId);
+  const settings = migrateSettings(({ ...(profile ?? {}), ...(init.settings ?? {}) }) as unknown as Record<string, unknown>);
+  // neue Dokumente starten mit der zuletzt verwendeten (mitgelieferten) Schrift – außer Auswahl oder Profil legen sie fest
   const last = getPrefs().recentFonts[0];
-  if (!init.settings?.fontId && last && BUILTIN_FONTS.some((f) => f.id === last && !f.hidden)) settings.fontId = last;
+  if (!init.settings?.fontId && !profile?.fontId && last && BUILTIN_FONTS.some((f) => f.id === last && !f.hidden)) settings.fontId = last;
   if (!init.settings?.seed) settings.seed = 1 + Math.floor(Math.random() * 99998);
   const d = sanitizeDoc({
     ...init,

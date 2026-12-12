@@ -383,6 +383,52 @@ async function suite(label, browserType, ctxOpts) {
     await page.setViewportSize(ctxOpts.viewport);
   });
 
+  await check('Fachordner: Profil „Mathematik“ gilt für neue Blätter, vorhandene bleiben', async () => {
+    await page.setViewportSize(ctxOpts.viewport);
+    await page.goto(BASE + '#/start');
+    const docSettings = (id) =>
+      page.evaluate(
+        (docId) =>
+          new Promise((res, rej) => {
+            const r = indexedDB.open('schreibblatt');
+            r.onerror = () => rej(r.error);
+            r.onsuccess = () => {
+              const g = r.result.transaction('docs').objectStore('docs').get(docId);
+              g.onsuccess = () => (res(g.result?.settings ?? null), r.result.close());
+              g.onerror = () => rej(g.error);
+            };
+          }),
+        id,
+      );
+    await page.getByRole('button', { name: '+ Neuer Ordner', exact: true }).first().click();
+    let dlg = page.getByRole('dialog', { name: 'Neuer Ordner' });
+    await dlg.getByRole('textbox', { name: 'Name' }).fill('Mathematik E2E');
+    await dlg.locator('[data-field="folder-profile"]').selectOption('');
+    await dlg.getByRole('button', { name: 'Speichern' }).click();
+    await page.waitForURL(/ordner/);
+    // Blatt vor der Zuweisung
+    await page.getByRole('button', { name: '+ Neues Dokument' }).click();
+    await page.waitForURL(/#\/doc\//);
+    const beforeId = decodeURIComponent(page.url().split('#/doc/')[1]);
+    const before = await docSettings(beforeId);
+    await page.goBack();
+    await page.waitForURL(/ordner/);
+    await page.getByRole('button', { name: 'Bearbeiten', exact: true }).click();
+    dlg = page.getByRole('dialog', { name: 'Ordner bearbeiten' });
+    await dlg.locator('[data-field="folder-profile"]').selectOption('subject:mathe');
+    await dlg.getByRole('button', { name: 'Speichern' }).click();
+    await page.locator('.folder-profile', { hasText: 'Mathematik' }).waitFor({ timeout: 5000 });
+    await page.getByRole('button', { name: '+ Neues Dokument' }).click();
+    await page.waitForURL(/#\/doc\//);
+    const id = decodeURIComponent(page.url().split('#/doc/')[1]);
+    await page.waitForTimeout(300);
+    const s = await docSettings(id);
+    assert(s && s.paperPreset === 'kariert5' && s.stylePreset === 'math' && s.inkColor === '#16161c', `neues Blatt: ${JSON.stringify(s && { p: s.paperPreset, st: s.stylePreset, c: s.inkColor })}`);
+    const after = await docSettings(beforeId);
+    assert(JSON.stringify(after?.paperPreset) === JSON.stringify(before?.paperPreset) && after?.stylePreset === before?.stylePreset, 'vorhandenes Blatt wurde verändert');
+    await page.goto(BASE + '#/start');
+  });
+
   await check('Bibliothek listet das Dokument und findet es per Suche', async () => {
     await page.goto(BASE + '#/start');
     await page.locator('.doc-card, .doc-row').first().waitFor({ timeout: 8000 });

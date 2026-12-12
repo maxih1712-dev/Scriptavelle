@@ -257,6 +257,15 @@ export function mergePrefs(local: Prefs, remote: Prefs, base?: Prefs | null): Pr
   const self = (x: string) => x;
   const tweaks: Prefs['fontTweaks'] = { ...remote.fontTweaks, ...local.fontTweaks };
   if (base) for (const k of Object.keys(base.fontTweaks)) if (!(k in local.fontTweaks) || !(k in remote.fontTweaks)) delete tweaks[k];
+  // Fachordner-Profile: je Ordner gewinnt die neuere Zuweisung; entfernt = auf einer Seite seit dem Ausgangsstand gelöscht
+  const fp: Prefs['folderProfiles'] = { ...remote.folderProfiles };
+  for (const [k, v] of Object.entries(local.folderProfiles)) if (!fp[k] || v.updatedAt >= fp[k].updatedAt) fp[k] = v;
+  if (base)
+    for (const [k, b] of Object.entries(base.folderProfiles)) {
+      const l = local.folderProfiles[k];
+      const r = remote.folderProfiles[k];
+      if ((!l && (!r || r.updatedAt <= b.updatedAt)) || (!r && (!l || l.updatedAt <= b.updatedAt))) delete fp[k];
+    }
   return sanitizePrefs({
     ...remote,
     ...local,
@@ -265,6 +274,7 @@ export function mergePrefs(local: Prefs, remote: Prefs, base?: Prefs | null): Pr
     handPresets: merge3(local.handPresets, remote.handPresets, base?.handPresets, id),
     paperTemplates: merge3(local.paperTemplates, remote.paperTemplates, base?.paperTemplates, id),
     fontTweaks: tweaks,
+    folderProfiles: fp,
     updatedAt: Math.max(local.updatedAt, remote.updatedAt),
   });
 }
