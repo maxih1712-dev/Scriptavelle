@@ -14,7 +14,7 @@ export const BRAND = {
   /** Maßgeblicher Produktclaim. */
   claim: 'Your words. Your style.',
   /** Kurzbeschreibung (Meta-Tags, Manifest) */
-  description: 'Verwandelt getippten Text – auch Mathe – in natürlich wirkende Handschrift auf echtem Papier. Als PDF für Goodnotes, zum Drucken und Teilen.',
+  description: 'Verwandelt getippten Text – auch Mathe – in natürlich wirkende Handschrift auf echtem Papier. In Goodnotes radierbar, als PDF zum Drucken und Teilen.',
   colors: {
     ink: '#1f2d78',
     inkDark: '#141a3a',

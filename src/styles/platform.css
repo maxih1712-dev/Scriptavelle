@@ -64,8 +64,13 @@
 
 /* ---------- Kontomenü ---------- */
 .account-cta { display: inline-flex; align-items: center; gap: 6px; }
-.account-menu { position: relative; display: inline-flex; }
-.account-btn.signed-in { display: inline-flex; box-shadow: 0 0 0 2px var(--panel), 0 0 0 3px var(--line); transition: box-shadow 0.15s; }
+.account-menu { position: relative; display: inline-flex; align-items: center; }
+/* Der Ring wird am Knopf gezeichnet: Der Knopf darf deshalb nie gestreckt werden (in Flex-Leisten mit
+   höheren Nachbarknöpfen wurde er sonst 36 × 44 groß und der Ring oval). Größe = Profilbild. */
+.account-btn.signed-in { display: inline-flex; position: relative; flex: none; align-self: center; width: auto; height: auto; min-width: 0; min-height: 0; line-height: 0; box-sizing: content-box; box-shadow: 0 0 0 2px var(--panel), 0 0 0 3px var(--line); transition: box-shadow 0.15s; }
+/* Tippfläche 44 × 44 ohne Einfluss auf das Layout */
+.account-btn.signed-in::before { content: ''; position: absolute; inset: -4px; border-radius: 50%; }
+.account-btn.signed-in > .avatar { flex: none; }
 .account-btn.signed-in:hover, .account-btn.signed-in[aria-expanded='true'] { box-shadow: 0 0 0 2px var(--panel), 0 0 0 4px var(--focus); }
 img.avatar { object-fit: cover; display: block; background: var(--chip); }
 .avatar { user-select: none; color: #fff; font-weight: 650; flex-shrink: 0; }

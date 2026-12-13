@@ -2,6 +2,24 @@
 
 > **Zuerst lesen.** Diese Datei ist der Einstiegspunkt, um nahtlos weiterzuarbeiten.
 
+## ★ In Arbeit: Scriptavelle 2.3.0 „The Ink Update“ (Masterprompt vom 13.12.2026, Ziel Release-Kandidat)
+
+Ausgangsstand: `main` = `7ce4ec9` (2.2.2 live), Sicherung `claude/sicherung-v2.2.2`. Entwicklung auf `claude/scriptavelle-v2`.
+Produktionsdeploy nur mit ausdrücklicher Freigabe des Owners.
+
+| Paket | Stand |
+| --- | --- |
+| P0 Profilring (§05) | **erledigt.** Ursache: `.land-actions` ist eine Flex-Leiste; `.account-menu` und `.account-btn` wurden auf die Höhe des Nachbarknopfs „Zur Bibliothek“ (44 px) gestreckt → Knopf 36 × 44, Ring per `box-shadow` + `border-radius: 50%` oval. Im Dashboard 36 × 36, deshalb dort unsichtbar. Fix lokal in `src/styles/platform.css` (Knopf nie strecken, `align-self: center`, Tippfläche 44 × 44 über `::before`). Gemessen (lokale Testumgebung, angemeldet): Desktop, iPad hoch/quer, iPhone je 36 × 36 (Differenz 0), mit Initialen und Foto hoch/quer, Dashboard und Editor ebenso; Kontomenü öffnet. Regressionstest in `tests/e2e/account.mjs`. Bilder: `docs/screenshots/2.3/profilring-*`. |
+| Landing-Texte (§06/07/17) | Hero-Satz, Karte „Export für Goodnotes“, Schritt 3, FAQ (+1 Frage), „als PDF teilen“ → „teilen“, Meta-Beschreibung. Vorher-Bilder `docs/screenshots/2.3/landing-*-vorher.png`. Nachher-Vergleich offen. |
+| Radierer-Demo (§08/09) | offen |
+| Seitenauswahl/Papier/Fortschritt (§10) | offen |
+| Smart Paste, Schnellstart (§11/12) | offen |
+| Namen, Fachprofile, Update-Hinweis, Konto-Hinweis (§13–16) | offen |
+| Abnahme, Testdateien, RC (§21/24) | offen |
+
+Lokale Testumgebung starten: `su postgres -c "/usr/lib/postgresql/16/bin/pg_ctl -D /var/lib/postgresql/sv-test -o '-p 54329 -k /tmp' start"`,
+dann `PGHOST=/tmp PGPORT=54329 PGUSER=postgres bash scripts/local-backend.sh` und `npm run test:e2e:account`.
+
 ## ★ Aktuell: Scriptavelle 2.2.2 live (Maßstab der .goodnotes-Datei)
 
 **2.2.1 ist live** (`main` = `946f309`, am 13.12.2026 vom Owner freigegeben, Live-Bundle meldet `scriptavelle/2.2.1`;

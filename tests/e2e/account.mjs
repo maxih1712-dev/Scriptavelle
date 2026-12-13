@@ -466,6 +466,24 @@ await check('Registrierung nur mit Benutzername, Wiederherstellungscode wird gez
   assert(row === '-|$2a$|0', `Kontodaten unerwartet: ${row}`);
 }, true);
 
+await check('Profilring auf der öffentlichen Startseite ist rund (angemeldet)', async () => {
+  const p = third.page;
+  await p.goto(BASE + '?nointro#/willkommen');
+  const btn = p.locator('.land-top .account-btn.signed-in');
+  await btn.waitFor({ timeout: 15000 });
+  const r = await btn.evaluate((b) => {
+    const q = b.getBoundingClientRect();
+    const hit = [[-21, 0], [21, 0], [0, -21], [0, 21]].every(([dx, dy]) => b.contains(document.elementFromPoint(q.x + q.width / 2 + dx, q.y + q.height / 2 + dy)));
+    return { w: q.width, h: q.height, radius: getComputedStyle(b).borderRadius, hit };
+  });
+  assert(Math.abs(r.w - r.h) <= 1 && r.w >= 30, `Profilring nicht rund: ${JSON.stringify(r)}`);
+  assert(r.radius === '50%', `Radius: ${r.radius}`);
+  assert(r.hit, 'Tippfläche kleiner als 44 × 44');
+  await btn.click();
+  await p.locator('.account-pop[role=menu]').waitFor({ timeout: 3000 });
+  await p.keyboard.press('Escape');
+});
+
 await check('Benutzername bereits vergeben wird sofort angezeigt', async () => {
   const p = other.page;
   await p.goto(BASE + '?nointro#/konto/registrieren');

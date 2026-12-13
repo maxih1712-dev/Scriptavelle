@@ -169,7 +169,7 @@ const FEATURES: { title: string; text: string; icon: ReactNode }[] = [
   { title: 'Mathe, wie von Hand', text: 'Brüche, Wurzeln, Integrale, Matrizen, griechische Buchstaben – und Funktionsgraphen oder Geometrie, gezeichnet wie mit Lineal und Zirkel.', icon: '∑' },
   { title: 'Jedes Papier', text: 'Liniert, kariert, gepunktet, Millimeter, Cornell oder blanko – A4 oder A5, mit Rand, Lochung und Seitenzahlen.', icon: '▤' },
   { title: 'Deine eigene Schrift', text: 'Zeichne Buchstaben mit dem Apple Pencil oder scanne eine ausgefüllte Vorlage ein. Bleibt privat.', icon: '✍' },
-  { title: 'Export für Goodnotes', text: 'PDF mit Vektorschrift, mit oder ohne Papier, PNG mit transparentem Hintergrund, SVG und mehrseitig.', icon: '⇪' },
+  { title: 'Export für Goodnotes', text: 'Mit Scriptavelle Ink kannst du in Goodnotes einzelne Buchstaben radieren. PDF, PNG und SVG stehen ebenfalls zur Auswahl.', icon: '⇪' },
   { title: 'Funktioniert offline', text: 'Als App auf den Home-Bildschirm legen und auch ohne Internet weiterschreiben. Deine Dokumente werden auf deinem Gerät gespeichert.', icon: '☁' },
   { title: 'Ohne Tracking', text: 'Keine Werbung, keine Analyse-Tools, keine fremden Schriftdienste. Deine Texte gehören dir.', icon: '◎' },
 ];
@@ -192,7 +192,11 @@ const faqFor = (accounts: boolean): { q: string; a: ReactNode }[] => [
   },
   {
     q: 'Wie bekomme ich ein Blatt in Goodnotes?',
-    a: 'Tippe im Editor auf „Für Goodnotes teilen“. Scriptavelle erstellt ein PDF und öffnet das Teilen-Menü deines iPads. Dort wählst du Goodnotes aus. Alternativ kannst du die Handschrift als PNG ohne Hintergrund auf eine bestehende Seite legen.',
+    a: 'Tippe im Editor auf „Für Goodnotes teilen“. Prüfe über den Pfeil, ob „Radierbar“ ausgewählt ist. Wähle im Teilen-Menü Goodnotes. Du kannst die .goodnotes-Datei auch speichern und in Goodnotes importieren.',
+  },
+  {
+    q: 'Kann ich die Handschrift in Goodnotes radieren?',
+    a: 'Ja. Mit Scriptavelle Ink enthält die .goodnotes-Datei einzelne Stiftstriche. Du kannst Buchstaben radieren, während die Papierlinien stehen bleiben. Eine PDF eignet sich zum Drucken, ein transparentes PNG zum Einfügen als Bild.',
   },
   { q: 'Darf ich damit Hausaufgaben abgeben?', a: 'Das entscheidet deine Lehrkraft. Scriptavelle ist zum Lernen, Strukturieren und Gestalten gedacht. Unterschriften oder Dokumente, mit denen andere getäuscht werden, sind ausdrücklich nicht erlaubt.' },
   { q: 'Funktioniert das auf dem iPad?', a: 'Ja – in Safari, mit Touch und Apple Pencil. Über „Teilen → Zum Home-Bildschirm“ startest du Scriptavelle mit einem Tipp wie eine App. Nach dem ersten Laden funktioniert der Editor auch ohne Internet.' },
@@ -287,7 +291,7 @@ export function Landing() {
               <br />
               <em>Your style.</em>
             </h1>
-            <p className="hero-lead">{BRAND.product} verwandelt getippten Text in natürliche Handschrift auf echtem Heftpapier – mit Formeln, Graphen und deiner eigenen Schrift. Fertig für Goodnotes.</p>
+            <p className="hero-lead">{BRAND.product} verwandelt getippten Text in natürliche Handschrift auf echtem Heftpapier – mit Formeln, Graphen und deiner eigenen Schrift. In Goodnotes kannst du einzelne Buchstaben radieren.</p>
             <div className="hero-cta">
               <button type="button" className="btn btn-primary btn-large" onClick={write}>
                 Jetzt losschreiben
@@ -348,7 +352,7 @@ export function Landing() {
                   <strong>Gestalten</strong> – Handschrift, Stift und Papier wählen.
                 </li>
                 <li>
-                  <strong>Teilen</strong> – auf „Für Goodnotes teilen“ tippen und im Teilen-Menü Goodnotes wählen. Fertig.
+                  <strong>Teilen</strong> – wähle bei „Für Goodnotes teilen“ das Format „Radierbar“. Öffne die Datei in Goodnotes und radiere einzelne Buchstaben mit dem Apple Pencil.
                 </li>
               </ol>
               <InstallEntry />
@@ -417,7 +421,7 @@ export function Landing() {
             </div>
             <div>
               <h3>Sofort startklar</h3>
-              <p>Keine Installation nötig. Öffnen, tippen, als PDF teilen – auf iPad, Laptop oder Handy.</p>
+              <p>Keine Installation nötig. Öffnen, tippen, teilen – auf iPad, Laptop oder Handy.</p>
             </div>
           </div>
         </section>
