@@ -48,12 +48,12 @@ export function gnFormatHint(f: GnFormat | 'selection'): string {
   return 'PDF als Seite.';
 }
 
-export async function buildGnFile(layout: DocumentLayout, f: GnFormat, page: number, baseName: string): Promise<File> {
+export async function buildGnFile(layout: DocumentLayout, f: GnFormat, page: number, baseName: string, opts: GnNativeOptions = {}): Promise<File> {
   const { makeImages, makePdf } = await import('./exporters');
   const p = Math.min(Math.max(0, page), layout.pages.length - 1);
   switch (f) {
     case 'native':
-      return buildGnNative(layout, baseName);
+      return buildGnNative(layout, baseName, undefined, opts);
     case 'doc':
       return makePdf(layout, Array.from({ length: layout.pages.length }, (_, i) => i), baseName);
     case 'page-pdf':
@@ -65,12 +65,55 @@ export async function buildGnFile(layout: DocumentLayout, f: GnFormat, page: num
   }
 }
 
+/** Papier der radierbaren Datei (einmalige Exportwahl, ändert das Dokument nicht). */
+export type GnPaper = 'original' | 'white' | 'plain';
+
+export interface GnNativeOptions {
+  paper?: GnPaper;
+  /** Abbruch: Es entsteht keine Datei, kein verspäteter Download. */
+  signal?: AbortSignal;
+  /** Echter Fortschritt: fertige Seiten von allen gewählten. */
+  onProgress?: (done: number, total: number) => void;
+}
+
+/** Papiergeometrie für die Exportwahl: weiß (Linien bleiben) oder ohne Lineatur (Farbe bleibt). */
+export function gnPaperVariant(layout: DocumentLayout, paper: GnPaper = 'original'): DocumentLayout {
+  if (paper === 'white') return { ...layout, paper: { ...layout.paper, background: [1, 1, 1] } };
+  if (paper === 'plain') return { ...layout, paper: { ...layout.paper, rules: [], circles: [] } };
+  return layout;
+}
+
+/** Dateiname: „Titel“, „Titel – Seite 3“, „Titel – Seiten 2, 4“ (Zusatz wird nie abgeschnitten). */
+export function gnFileBase(baseName: string, pages: number[], pageCount: number): string {
+  const all = pages.length === pageCount && pages.every((p, i) => p === i);
+  const suffix = all ? '' : pages.length === 1 ? ` – Seite ${pages[0] + 1}` : ` – Seiten ${compactPages(pages)}`;
+  const room = Math.max(12, 56 - suffix.length);
+  const base = (baseName || 'Schreibblatt').trim();
+  return (base.length > room ? base.slice(0, room).trimEnd() : base) + suffix;
+}
+
+/** [0,1,2,4] → „1–3, 5“ */
+export function compactPages(pages: number[]): string {
+  const out: string[] = [];
+  for (let i = 0; i < pages.length; ) {
+    let j = i;
+    while (j + 1 < pages.length && pages[j + 1] === pages[j] + 1) j++;
+    out.push(j > i + 1 ? `${pages[i] + 1}–${pages[j] + 1}` : j === i + 1 ? `${pages[i] + 1}, ${pages[j] + 1}` : `${pages[i] + 1}`);
+    i = j + 1;
+  }
+  return out.join(', ');
+}
+
+const aborted = () => new DOMException('Abgebrochen', 'AbortError');
+
 /**
  * Radierbare Handschrift als native .goodnotes-Datei: jede Glyphe als eigene
  * Goodnotes-Stiftstriche, das Papier (Linien, Karos, Rand) als Seitenhintergrund.
- * Alles entsteht lokal auf dem Gerät.
+ * Alles entsteht lokal auf dem Gerät. `pages`: 0-basierte Seiten in Exportreihenfolge.
  */
-export async function buildGnNative(layout: DocumentLayout, baseName: string, pages?: number[]): Promise<File> {
+export async function buildGnNative(layout: DocumentLayout, baseName: string, pages?: number[], opts: GnNativeOptions = {}): Promise<File> {
+  const { signal, onProgress } = opts;
+  if (signal?.aborted) throw aborted();
   const [{ layoutInk }, { writeGoodnotes }, { buildPdf }, { renderJpg }, { safeFileName }] = await Promise.all([
     import('./gnInk'),
     import('./gnNative'),
@@ -78,24 +121,30 @@ export async function buildGnNative(layout: DocumentLayout, baseName: string, pa
     import('./raster'),
     import('./deliver'),
   ]);
-  const idx = pages ?? layout.pages.map((_, i) => i);
+  const idx = (pages ?? layout.pages.map((_, i) => i)).filter((i) => layout.pages[i]);
+  if (!idx.length) throw new Error('Keine gültige Seite ausgewählt.');
+  const paperLayout = gnPaperVariant(layout, opts.paper);
   // Papier ohne Schrift: dieselbe Seite, nur ohne Zeilen
-  const paperOnly: DocumentLayout = { ...layout, pages: layout.pages.map((p) => ({ ...p, lines: [] })) };
+  const paperOnly: DocumentLayout = { ...paperLayout, pages: paperLayout.pages.map((p) => ({ ...p, lines: [] })) };
   const out = [];
+  onProgress?.(0, idx.length);
   for (const i of idx) {
     // Seite für Seite mit kurzer Pause, damit die Oberfläche bedienbar bleibt
     await new Promise((r) => setTimeout(r, 0));
+    if (signal?.aborted) throw aborted();
     out.push({ ink: layoutInk(layout, [i])[0], paperPdf: await buildPdf(paperOnly, { title: baseName, pages: [i] }) });
+    onProgress?.(out.length, idx.length);
   }
   let thumbnail: Uint8Array | undefined;
   try {
-    const r = await renderJpg(layout, idx[0], { dpi: 48, background: 'paper', area: 'page', quality: 0.8 });
+    const r = await renderJpg(paperLayout, idx[0], { dpi: 48, background: 'paper', area: 'page', quality: 0.8 });
     thumbnail = new Uint8Array(await r.blob.arrayBuffer());
   } catch {
     /* ohne Vorschaubild erzeugt Goodnotes selbst eines */
   }
+  if (signal?.aborted) throw aborted();
   const bytes = writeGoodnotes({ title: baseName, pages: out, thumbnail });
-  return new File([bytes as BlobPart], safeFileName(baseName, 'goodnotes'), { type: 'application/octet-stream' });
+  return new File([bytes as BlobPart], safeFileName(gnFileBase(baseName, idx, layout.pages.length), 'goodnotes'), { type: 'application/octet-stream' });
 }
 
 /** Satzanfang für „fertig“-Meldungen: „Deine PDF“, „Dein Bild“. */

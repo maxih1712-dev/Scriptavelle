@@ -192,7 +192,7 @@ interface Piece {
 
 /** Findet Formeln in einem Textstück ohne Begrenzer. */
 export function detectMath(text: string, opts: ParseOptions, detected: DetectedMath[]): Piece[] {
-  if (!opts.mathAuto || !/[\d\\^_=√∛²³⁴ⁿ₀₁₂+*/<>≤≥≠πΔ∞∑∫]/.test(text)) return [{ kind: 'text', text }];
+  if (!opts.mathAuto || !(/[\d\\^_=√∛+*/<>≤≥≠πΔ∞∑∫]/.test(text) || UNI_SCRIPTS.test(text))) return [{ kind: 'text', text }];
   const toks = tokenizeKeepingGroups(text);
   type T = { tok: string; start: number; end: number; core: string; trail: string; lead: string; sig: boolean; math: boolean; op: boolean };
   const info: T[] = toks.map((t) => {
@@ -212,7 +212,8 @@ export function detectMath(text: string, opts: ParseOptions, detected: DetectedM
     }
     const sig = strongSignal(core);
     const op = OPERATOR_TOKENS.has(core);
-    const math = !op && core.length > 0 && mathish(core, sig);
+    // reines Satzzeichen (z. B. das Komma nach einer Formel mit Begrenzern) ist nie Teil einer Formel
+    const math = !op && core.length > 0 && !/^[.,;:!?]+$/.test(core) && mathish(core, sig);
     return { ...t, core, trail, lead, sig, math, op };
   });
   const pieces: Piece[] = [];
@@ -460,6 +461,11 @@ export function parseText(raw: string, opts: ParseOptions = { mathAuto: true, ma
     return `${base}#${n}`;
   };
 
+  // Fußnotenverweis im Text („Fußnote*“): Sternchen direkt hinter einem Wort, das kein
+  // Gegenstück für Fett/Kursiv hat. Dann ist eine einzelne Zeile „* Quelle …“ eine Fußnote
+  // und kein Aufzählungspunkt – das Sternchen bleibt sichtbar.
+  const footnoteRef = lines.some((l) => /[^\s*\\]\*(?=[\s.,;:!?)]|$)/.test(l.replace(/`[^`]*`/g, '').replace(/\*\*[^*]+\*\*|\*[^*\s][^*]*\*/g, '')));
+  const starBullet = (l: string | undefined) => l !== undefined && /^\s*\*\s+\S/.test(l);
   let i = 0;
   while (i < lines.length) {
     const rawLine = lines[i].replace(/\t/g, '    ');
@@ -581,7 +587,9 @@ export function parseText(raw: string, opts: ParseOptions = { mathAuto: true, ma
     } else {
       const b = BULLET_RE.exec(text);
       const n = b ? null : NUMBER_RE.exec(text);
-      if (b && !(b[1] === '*' && /\*\*/.test(text.slice(0, 3))) && !(b[1] === '-' && /^\d/.test(b[2]) && /[=+]/.test(b[2]))) {
+      const footnote = !!b && b[1] === '*' && footnoteRef && !starBullet(lines[i - 1]) && !starBullet(lines[i + 1]);
+      if (footnote && b) text = `\\* ${b[2]}`;
+      else if (b && !(b[1] === '*' && /\*\*/.test(text.slice(0, 3))) && !(b[1] === '-' && /^\d/.test(b[2]) && /[=+]/.test(b[2]))) {
         marker = b[1] === '-' || b[1] === '–' ? '–' : '•';
         text = b[2];
       } else if (n) {

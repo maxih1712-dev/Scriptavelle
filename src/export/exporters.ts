@@ -9,14 +9,43 @@ import { safeFileName } from './deliver';
 /** „1-3, 5“ → [0, 1, 2, 4] (0-basiert, nur gültige Seiten). */
 export function parsePageList(input: string, count: number): number[] {
   const out = new Set<number>();
-  for (const part of input.split(/[,;\s]+/)) {
-    const m = /^(\d+)(?:\s*[-–]\s*(\d+))?$/.exec(part.trim());
+  for (const part of input.replace(/\s*[-–—]\s*/g, '-').split(/[,;\s]+/)) {
+    const m = /^(\d+)(?:-(\d+))?$/.exec(part.trim());
     if (!m) continue;
     const a = Number(m[1]);
     const b = m[2] ? Number(m[2]) : a;
     for (let p = Math.min(a, b); p <= Math.max(a, b) && p <= count; p++) if (p >= 1) out.add(p - 1);
   }
   return [...out].sort((x, y) => x - y);
+}
+
+/** Prüft eine Seitenangabe wie „1–3, 5, 8“ und erklärt Fehler direkt am Feld. */
+export function checkPageList(input: string, count: number): { pages: number[]; error?: string; note?: string } {
+  const text = input.trim();
+  if (!text) return { pages: [], error: 'Gib mindestens eine Seite an, zum Beispiel 2, 4.' };
+  const seen = new Set<number>();
+  const dup = new Set<number>();
+  const outside: number[] = [];
+  for (const raw of text.replace(/\s*[-–—]\s*/g, '-').split(/[,;\s]+/)) {
+    const part = raw.trim();
+    if (!part) continue;
+    const m = /^(\d+)(?:-(\d+))?$/.exec(part);
+    if (!m) return { pages: [], error: `„${part}“ ist keine Seitenangabe. Beispiel: 1–3, 5` };
+    const a = Number(m[1]);
+    const b = m[2] ? Number(m[2]) : a;
+    for (let p = Math.min(a, b); p <= Math.max(a, b); p++) {
+      if (p < 1 || p > count) {
+        if (outside.length < 3 && !outside.includes(p)) outside.push(p);
+        continue;
+      }
+      if (seen.has(p)) dup.add(p);
+      seen.add(p);
+    }
+  }
+  if (outside.length) return { pages: [], error: `${count === 1 ? 'Das Dokument hat nur 1 Seite' : `Das Dokument hat ${count} Seiten`} – Seite ${outside.join(', ')} gibt es nicht.` };
+  if (!seen.size) return { pages: [], error: 'Gib mindestens eine Seite an, zum Beispiel 2, 4.' };
+  const pages = [...seen].sort((x, y) => x - y).map((p) => p - 1);
+  return dup.size ? { pages, note: `Seite ${[...dup].sort((x, y) => x - y).join(', ')} doppelt angegeben – wird einmal exportiert.` } : { pages };
 }
 
 export async function makePdf(layout: DocumentLayout, pages: number[], baseName: string, background: Background = 'paper', print = false): Promise<File> {

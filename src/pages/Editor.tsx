@@ -9,7 +9,7 @@ import {
 } from "react";
 import { lazyPage } from "../lazyPage";
 import { countVisibleWords } from "../engine/wordcount";
-import { optimizeFormatting, type TidyResult } from "../engine/tidy";
+import { findChatter, optimizeFormatting, removeLines, type ChatterLine } from "../engine/tidy";
 // Export (pdf-lib, fflate), Vorlagen-Scan und Handschrift-Editor erst bei Bedarf laden
 const ExportDialog = lazyPage(() => import("../components/ExportDialogs").then((m) => m?.ExportDialog));
 const GoodnotesSheet = lazyPage(() => import("../components/ExportDialogs").then((m) => m?.GoodnotesSheet));
@@ -216,6 +216,10 @@ export function Editor({ doc }: { doc: DocRecord }) {
   // „Für Goodnotes teilen“: zuletzt gewähltes Format, vorbereitete Datei, zweiter Tipp
   const [lastGn, setLastGn] = useState(getLastGnFormat);
   const [gnBusy, setGnBusy] = useState(false);
+  const [gnProgress, setGnProgress] = useState<string | null>(null);
+  const gnRun = useRef<AbortController | null>(null);
+  // Verlassen des Editors bricht eine laufende Erstellung ab (kein verspäteter Teilen-Dialog)
+  useEffect(() => () => gnRun.current?.abort(), []);
   const [shareReady, setShareReady] = useState<File | null>(null);
   const prepared = useRef<{ layout: unknown; format: string; page: number; file: File } | null>(null);
   const textRef = useRef<HTMLTextAreaElement>(null);
@@ -497,19 +501,27 @@ export function Editor({ doc }: { doc: DocRecord }) {
       }
     });
   };
-  // Formatierung optimieren: nur nach Vorschau und Zustimmung, mit Rückgängig
-  const [tidyPreview, setTidyPreview] = useState<TidyResult | null>(null);
+  // Text bereinigen: nur nach Vorschau und bewusster Übernahme, mit Rückgängig.
+  // Formatierung wird vorgeschlagen; Chat-Floskeln (Einleitung, Hilfsangebot) entfernt
+  // nur, wer sie einzeln anhakt. Der Originaltext bleibt bis zur Übernahme unverändert.
+  const [tidyPreview, setTidyPreview] = useState<{ source: string; chatter: ChatterLine[] } | null>(null);
+  const [tidyDrop, setTidyDrop] = useState<number[]>([]);
   const [tidyUndo, setTidyUndo] = useState<string | null>(null);
-  const tidyable = useMemo(() => optimizeFormatting(deferredText).changes.length > 0, [deferredText]);
+  const tidyable = useMemo(() => optimizeFormatting(deferredText).changes.length > 0 || findChatter(deferredText).length > 0, [deferredText]);
+  const tidyResult = useMemo(() => (tidyPreview ? optimizeFormatting(removeLines(tidyPreview.source, tidyDrop)) : null), [tidyPreview, tidyDrop]);
+  const openTidy = () => {
+    setTidyDrop([]);
+    setTidyPreview({ source: text, chatter: findChatter(text) });
+  };
   useEffect(() => {
     if (tidyUndo === null) return;
     const t = window.setTimeout(() => setTidyUndo(null), 15000);
     return () => window.clearTimeout(t);
   }, [tidyUndo]);
   const applyTidy = () => {
-    if (!tidyPreview) return;
+    if (!tidyPreview || !tidyResult) return;
     setTidyUndo(text);
-    setText(tidyPreview.text);
+    setText(tidyResult.text);
     setIsSample(false);
     setTidyPreview(null);
   };
@@ -706,15 +718,30 @@ export function Editor({ doc }: { doc: DocRecord }) {
       return;
     }
     setGnBusy(true);
+    const ac = new AbortController();
+    gnRun.current = ac;
     try {
-      const file = await buildGnFile(l, gnFormat, currentPage, baseName);
+      const file = await buildGnFile(l, gnFormat, currentPage, baseName, {
+        signal: ac.signal,
+        onProgress: (done, total) => setGnProgress(total > 1 && done < total ? `Seite ${done + 1} von ${total} …` : null),
+      });
+      if (ac.signal.aborted) return;
+      if (getLayout() !== l) {
+        // Während der Erstellung geändert: alte Datei nicht mehr teilen
+        setNotice("Das Blatt wurde während der Erstellung geändert. Tippe erneut auf „Für Goodnotes teilen“.");
+        return;
+      }
       prepared.current = { layout: l, format: gnFormat, page: currentPage, file };
       (window as unknown as { __lastExport?: File }).__lastExport = file;
       await deliverGn(file);
     } catch (e) {
-      setNotice(`Die Datei konnte nicht erstellt werden: ${(e as Error).message}`);
+      if (ac.signal.aborted || (e as Error).name === "AbortError") return;
+      const msg = (e as Error).message ?? "";
+      setNotice(e instanceof RangeError || /memory|allocation/i.test(msg) ? "Zu wenig Arbeitsspeicher für dieses Dokument. Wähle über den Pfeil einzelne Seiten aus." : `Die Datei konnte nicht erstellt werden: ${msg}`);
     } finally {
+      if (gnRun.current === ac) gnRun.current = null;
       setGnBusy(false);
+      setGnProgress(null);
     }
   };
 
@@ -967,17 +994,17 @@ export function Editor({ doc }: { doc: DocRecord }) {
             }}
             data-action="tidy-undo"
           >
-            Formatierung rückgängig
+            Bereinigung rückgängig
           </button>
         ) : tidyable ? (
           <button
             type="button"
             className="btn btn-ghost btn-small"
-            onClick={() => setTidyPreview(optimizeFormatting(text))}
-            title="Vereinheitlicht Aufzählungen, Überschriften, Tabellen aus Tabulatoren und Leerzeilen. Wörter bleiben unverändert."
+            onClick={openTidy}
+            title="Vereinheitlicht Aufzählungen, Überschriften, Tabellen und Leerzeilen. Einleitungen und Hilfsangebote aus Chat-Antworten kannst du gezielt entfernen. Alles lokal, mit Vorschau."
             data-action="tidy"
           >
-            Formatierung optimieren
+            Text bereinigen
           </button>
         ) : null}
         <span className="hint">
@@ -1211,7 +1238,7 @@ export function Editor({ doc }: { doc: DocRecord }) {
               />
             </svg>
             <span className="gn-label">
-              {gnBusy ? "Wird vorbereitet …" : (
+              {gnBusy ? (gnProgress ?? "Wird vorbereitet …") : (
                 <>
                   <span className="label-long">Für </span>Goodnotes<span className="label-long"> teilen</span>
                 </>
@@ -1468,9 +1495,9 @@ export function Editor({ doc }: { doc: DocRecord }) {
         />
       )}
 
-      {tidyPreview && (
+      {tidyPreview && tidyResult && (
         <Dialog
-          title="Formatierung optimieren"
+          title="Text bereinigen"
           onClose={() => setTidyPreview(null)}
           className="tidy-dialog"
           footer={
@@ -1478,23 +1505,56 @@ export function Editor({ doc }: { doc: DocRecord }) {
               <button type="button" className="btn btn-ghost" onClick={() => setTidyPreview(null)}>
                 Abbrechen
               </button>
-              <button type="button" className="btn btn-primary" onClick={applyTidy} data-action="tidy-apply" data-autofocus>
+              <button
+                type="button"
+                className="btn btn-primary"
+                onClick={applyTidy}
+                data-action="tidy-apply"
+                data-autofocus
+                disabled={tidyResult.text === tidyPreview.source}
+              >
                 Übernehmen
               </button>
             </>
           }
         >
-          <p>Das würde sich ändern – deine Wörter bleiben gleich:</p>
-          <ul className="tidy-changes">
-            {tidyPreview.changes.map((c) => (
-              <li key={c}>{c}</li>
-            ))}
-          </ul>
+          {tidyPreview.chatter.length > 0 && (
+            <fieldset className="tidy-chatter">
+              <legend>Diese Sätze klingen nach Chat-Antwort. Entfernen?</legend>
+              {tidyPreview.chatter.map((c) => {
+                const on = tidyDrop.includes(c.line);
+                return (
+                  <label key={c.line} className={`tidy-chatter-item${on ? " on" : ""}`}>
+                    <input
+                      type="checkbox"
+                      checked={on}
+                      onChange={(e) => setTidyDrop((d) => (e.target.checked ? [...d, c.line] : d.filter((x) => x !== c.line)))}
+                      data-chatter={c.where}
+                    />
+                    <span>
+                      <span className="tidy-chatter-where">{c.where === "start" ? "Einleitung" : "Schluss"}</span>
+                      <span className="tidy-chatter-text">{c.text}</span>
+                    </span>
+                  </label>
+                );
+              })}
+            </fieldset>
+          )}
+          {tidyResult.changes.length > 0 && (
+            <>
+              <p>Formatierung – deine Wörter bleiben gleich:</p>
+              <ul className="tidy-changes">
+                {tidyResult.changes.map((c) => (
+                  <li key={c}>{c}</li>
+                ))}
+              </ul>
+            </>
+          )}
           <p className="field-label">Vorschau</p>
-          <pre className="tidy-preview" tabIndex={0} aria-label="Vorschau des optimierten Textes">
-            {tidyPreview.text}
+          <pre className="tidy-preview" tabIndex={0} aria-label="Vorschau des bereinigten Textes" data-tidy-preview>
+            {tidyResult.text}
           </pre>
-          <p className="hint">Nach dem Übernehmen kannst du es mit „Formatierung rückgängig“ zurücknehmen.</p>
+          <p className="hint">Nichts wird ohne „Übernehmen“ geändert. Danach kannst du es mit „Bereinigung rückgängig“ zurücknehmen. Alles passiert auf diesem Gerät.</p>
         </Dialog>
       )}
       {(saved === "error" || saved === "memory") && (

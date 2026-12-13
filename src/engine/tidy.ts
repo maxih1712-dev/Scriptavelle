@@ -93,3 +93,63 @@ export function optimizeFormatting(raw: string): TidyResult {
   if (trailing && !changes.length) changes.push('Leerzeichen am Zeilenende entfernt');
   return text === src ? { text: raw, changes: [] } : { text, changes };
 }
+
+// ---------------------------------------------------------------------------
+// „Text bereinigen“: Einleitungen und Hilfsangebote aus Chat-Antworten erkennen.
+// Nur Vorschläge – entfernt wird erst, wenn der Nutzer die Zeile bewusst auswählt.
+// Läuft vollständig lokal, ohne KI.
+
+export interface ChatterLine {
+  /** Zeilennummer im Originaltext (0-basiert) */
+  line: number;
+  text: string;
+  where: 'start' | 'end';
+}
+
+const INTRO_RE =
+  /^(natürlich|klar|gerne?|sicher|selbstverständlich|okay|ok|alles klar|super|gute frage|tolle frage|hier (ist|sind|kommt|kommen|findest du)|ich (habe|hab) (dir|für dich)|sure|of course|certainly|absolutely|here('s| is| are))\b/i;
+const OUTRO_RE =
+  /^(wenn du (möchtest|willst|magst|magst,|noch|weitere|mehr|fragen)|falls du (noch|weitere|mehr|fragen|möchtest|willst)|soll ich|möchtest du|willst du|magst du|brauchst du|kann ich dir|ich hoffe|hoffe,? (das|dies|es)|viel erfolg|viel spaß|lass (mich|es mich) wissen|sag (mir )?bescheid|melde dich|let me know|if you('d| would) like|hope (this|that) helps|would you like|do you want|feel free)\b/i;
+
+const plainLine = (l: string) => l.replace(/^[\s>#*_-]+/, '').replace(/[*_]+/g, '').trim();
+const isChatterShape = (l: string) => {
+  const t = l.trim();
+  if (!t || t.length > 220) return false;
+  // Tabellen, Formeln, Codeblöcke, Aufzählungen und Überschriften sind Inhalt
+  if (/^(\||```|~~~|\$\$|\\\[|#|[-*•]\s|\d+[.)]\s)/.test(t) || /\\\(|\$[^$]+\$/.test(t)) return false;
+  return true;
+};
+
+/** Sucht am Anfang (bis zu 2 Zeilen) und am Ende (bis zu 3 Zeilen) typische Chat-Floskeln. */
+export function findChatter(raw: string): ChatterLine[] {
+  const lines = raw.replace(/\r\n?/g, '\n').split('\n');
+  const nonBlank = lines.map((l, i) => ({ l, i })).filter((x) => x.l.trim());
+  if (nonBlank.length < 2) return [];
+  const out: ChatterLine[] = [];
+  for (const { l, i } of nonBlank.slice(0, 2)) {
+    if (!isChatterShape(l) || !INTRO_RE.test(plainLine(l))) break;
+    // Eine Einleitung kündigt an (endet mit „:“ oder ist ein kurzer Satz)
+    if (!/[:!.]\s*$/.test(l.trim()) && l.trim().length > 90) break;
+    out.push({ line: i, text: l.trim(), where: 'start' });
+  }
+  const tail: ChatterLine[] = [];
+  for (const { l, i } of nonBlank.slice(-3).reverse()) {
+    if (out.some((o) => o.line === i)) break;
+    if (!isChatterShape(l) || !OUTRO_RE.test(plainLine(l))) break;
+    tail.unshift({ line: i, text: l.trim(), where: 'end' });
+  }
+  // Nie den ganzen Text als Floskel vorschlagen
+  if (out.length + tail.length >= nonBlank.length) return [];
+  return [...out, ...tail];
+}
+
+/** Entfernt die gewählten Zeilen; Trennlinien und Leerzeilen, die dadurch am Rand stehen, fallen mit weg. */
+export function removeLines(raw: string, remove: readonly number[]): string {
+  if (!remove.length) return raw;
+  const drop = new Set(remove);
+  const kept = raw.replace(/\r\n?/g, '\n').split('\n').filter((_, i) => !drop.has(i));
+  const edge = (l: string | undefined) => l !== undefined && (!l.trim() || /^\s*(-{3,}|\*{3,}|_{3,})\s*$/.test(l));
+  while (kept.length && edge(kept[0])) kept.shift();
+  while (kept.length && edge(kept[kept.length - 1])) kept.pop();
+  return kept.join('\n');
+}

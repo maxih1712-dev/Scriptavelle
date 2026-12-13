@@ -2,10 +2,10 @@ import { FORMAT_OPTIONS } from '../engine/paper';
 import { useEffect, useRef, useState } from 'react';
 import type { DocumentLayout, Settings } from '../engine/types';
 import { canShareFiles, clipboardImageSupported, copyImage, downloadFile, shareFile, shareOrDownload, type DeliverResult } from '../export/deliver';
-import { formatBytes, makeImages, makePdf, makeSvgs, parsePageList } from '../export/exporters';
+import { checkPageList, formatBytes, makeImages, makePdf, makeSvgs, parsePageList } from '../export/exporters';
 import { renderPng, type Background } from '../export/raster';
 import { isHosted } from '../platform';
-import { buildGnNative, gnFormatHint, readyText, setLastGnFormat } from '../export/goodnotes';
+import { buildGnNative, gnFormatHint, readyText, setLastGnFormat, type GnPaper } from '../export/goodnotes';
 import type { Selection } from './Preview';
 import { Dialog, Segmented, Slider, Toggle } from './ui';
 
@@ -221,7 +221,7 @@ export function ExportDialog({
             ]}
           />
           {pageMode === 'list' && (
-            <input className="text-field" value={list} onChange={(e) => setList(e.target.value)} aria-label="Seiten, z. B. 1-3, 5" placeholder="z. B. 1-3, 5" inputMode="numeric" />
+            <input className="text-field" value={list} onChange={(e) => setList(e.target.value)} aria-label="Seiten, z. B. 1-3, 5" placeholder="z. B. 1-3, 5" autoComplete="off" autoCorrect="off" spellCheck={false} enterKeyHint="done" />
           )}
           {fmt !== 'pdf' && multi && <span className="hint">Mehrere Seiten werden als ZIP-Datei gespeichert.</span>}
         </div>
@@ -324,11 +324,6 @@ interface GoodnotesOption {
 }
 
 const GN_OPTIONS: GoodnotesOption[] = [
-  {
-    id: 'native',
-    title: 'Radierbare Handschrift (.goodnotes)',
-    desc: 'Standard. Ganzes Dokument, jeder Buchstabe als eigene Goodnotes-Stiftstriche: einzeln radierbar, Papierlinien bleiben.',
-  },
   { id: 'doc', title: 'Ganzes Dokument als PDF', desc: 'Wird in Goodnotes als neues Dokument geöffnet – alle Seiten.' },
   { id: 'page-pdf', title: 'Aktuelle Seite als PDF', desc: 'Nur diese Seite, gestochen scharf.' },
   { id: 'page-img', title: 'Aktuelle Seite als Bild', desc: 'PNG mit Papier, 300 dpi – zum Einfügen in eine Seite.' },
@@ -336,11 +331,37 @@ const GN_OPTIONS: GoodnotesOption[] = [
   { id: 'selection', title: 'Ausgewählter Bereich als Bild', desc: 'Einen Ausschnitt markieren, z. B. eine einzelne Aufgabe.' },
 ];
 
+type GnPages = 'all' | 'current' | 'list';
+const GN_PAPER_OPTIONS: { value: GnPaper; label: string }[] = [
+  { value: 'original', label: 'Wie im Blatt' },
+  { value: 'white', label: 'Weiß' },
+  { value: 'plain', label: 'Ohne Linien' },
+];
+
 export function GoodnotesSheet({ getLayout, currentPage, pageCount, baseName, selection, onClose, onStartSelect }: Common & { onStartSelect: () => void }) {
   const [status, setStatus] = useState<Status>(null);
   const share = canShareFiles();
   const hasSel = !!selection && selection.rect.w > 4 && selection.rect.h > 4;
   const page = Math.min(currentPage, pageCount - 1);
+  // Seitenauswahl und Papier gelten nur für diesen Export (keine Übernahme in andere Dokumente)
+  const [gnPages, setGnPages] = useState<GnPages>('all');
+  const [gnList, setGnList] = useState('');
+  const [gnPaper, setGnPaper] = useState<GnPaper>('original');
+  const [progress, setProgress] = useState<{ done: number; total: number } | null>(null);
+  const run = useRef<AbortController | null>(null);
+  const prepared = useRef<{ layout: DocumentLayout | null; key: string } | null>(null);
+  const listCheck = gnPages === 'list' ? checkPageList(gnList, pageCount) : null;
+  const nativePages = (): number[] => (gnPages === 'current' ? [page] : gnPages === 'list' ? (listCheck?.pages ?? []) : Array.from({ length: pageCount }, (_, i) => i));
+  const nativeKey = `${gnPages}|${gnList}|${gnPaper}|${page}`;
+  // Eine vorbereitete Datei passt nach einer Änderung der Auswahl nicht mehr
+  useEffect(() => {
+    if (prepared.current && prepared.current.key !== nativeKey) {
+      prepared.current = null;
+      setStatus((st) => (st?.kind === 'tap' || st?.kind === 'done' ? null : st));
+    }
+  }, [nativeKey]);
+  // Dialog schließen bricht eine laufende Erstellung ab – ohne verspäteten Download
+  useEffect(() => () => run.current?.abort(), []);
 
   const build = async (id: GoodnotesOption['id']): Promise<File> => {
     const layout = getLayout();
@@ -381,6 +402,51 @@ export function GoodnotesSheet({ getLayout, currentPage, pageCount, baseName, se
     }
   };
 
+  /** Radierbare .goodnotes-Datei mit Seitenauswahl, Papierwahl, Fortschritt und Abbruch. */
+  const exportNative = async () => {
+    if (run.current) return; // Doppeltippen
+    const layout = getLayout();
+    if (!layout) return setStatus({ kind: 'error', text: 'Die Handschrift ist noch nicht geladen.' });
+    const pages = nativePages();
+    if (!pages.length) return setStatus({ kind: 'error', text: listCheck?.error ?? 'Bitte mindestens eine Seite wählen.' });
+    setLastGnFormat('native');
+    setHint(gnFormatHint('native'));
+    const ac = new AbortController();
+    run.current = ac;
+    const key = nativeKey;
+    setProgress({ done: 0, total: pages.length });
+    setStatus({ kind: 'busy', text: pages.length > 1 ? `Seite 1 von ${pages.length} …` : 'Datei wird vorbereitet …' });
+    try {
+      const file = await buildGnNative(layout, baseName, pages, {
+        paper: gnPaper,
+        signal: ac.signal,
+        onProgress: (done, total) => {
+          setProgress({ done, total });
+          if (total > 1 && done < total) setStatus({ kind: 'busy', text: `Seite ${done + 1} von ${total} …` });
+        },
+      });
+      if (ac.signal.aborted) return;
+      (window as unknown as { __lastExport?: File }).__lastExport = file;
+      prepared.current = { layout, key };
+      const r = await shareOrDownload(file);
+      if (ac.signal.aborted) return;
+      setStatus(statusFor(r, file));
+    } catch (e) {
+      if (ac.signal.aborted || (e as Error).name === 'AbortError') {
+        setStatus({ kind: 'done', text: 'Abgebrochen. Es wurde keine Datei erstellt.' });
+        return;
+      }
+      const msg = (e as Error).message ?? '';
+      const memory = e instanceof RangeError || /memory|speicher|allocation/i.test(msg);
+      setStatus({ kind: 'error', text: memory ? 'Zu wenig Arbeitsspeicher für so viele Seiten. Wähle weniger Seiten aus und versuche es erneut.' : msg || 'Die Datei konnte nicht erstellt werden.' });
+    } finally {
+      if (run.current === ac) run.current = null;
+      setProgress(null);
+    }
+  };
+  const cancelNative = () => run.current?.abort();
+  const busy = status?.kind === 'busy';
+
   const copy = (transparent: boolean) => {
     const layout = getLayout();
     if (!layout) return;
@@ -401,9 +467,70 @@ export function GoodnotesSheet({ getLayout, currentPage, pageCount, baseName, se
             ? 'In dieser eingebetteten Ansicht ist das Teilen-Menü gesperrt: Die Datei wird gespeichert. Öffne sie danach in Goodnotes über „Importieren“ oder aus der Dateien-App.'
             : 'Dieser Browser kann nicht direkt teilen: Die Datei wird heruntergeladen. In Goodnotes über „Importieren“ öffnen.'}
       </p>
+      <div className="gn-native" role="group" aria-labelledby="gn-native-title">
+        <div className="gn-native-head">
+          <span className="gn-title" id="gn-native-title">
+            Radierbare Handschrift (.goodnotes)
+          </span>
+          <span className="gn-desc">Scriptavelle Ink: jeder Buchstabe als eigene Goodnotes-Stiftstriche – einzeln radierbar, die Papierlinien bleiben.</span>
+        </div>
+        {pageCount > 1 && (
+          <div className="gn-native-row">
+            <Segmented
+              label="Seiten für Goodnotes"
+              value={gnPages}
+              onChange={setGnPages}
+              options={[
+                { value: 'all', label: `Alle Seiten (${pageCount})` },
+                { value: 'current', label: `Aktuelle Seite (${page + 1})` },
+                { value: 'list', label: 'Seiten auswählen' },
+              ]}
+            />
+            {gnPages === 'list' && (
+              <div className="gn-pages-field">
+                <input
+                  className={`text-field${listCheck?.error && gnList.trim() ? ' invalid' : ''}`}
+                  value={gnList}
+                  onChange={(e) => setGnList(e.target.value)}
+                  onKeyDown={(e) => e.key === 'Enter' && !listCheck?.error && exportNative()}
+                  aria-label={`Seiten auswählen, 1 bis ${pageCount}`}
+                  aria-describedby="gn-pages-msg"
+                  aria-invalid={!!listCheck?.error && !!gnList.trim()}
+                  placeholder={`z. B. 1–3, 5 (von ${pageCount})`}
+                  autoComplete="off"
+                  autoCorrect="off"
+                  spellCheck={false}
+                  enterKeyHint="done"
+                  autoFocus
+                />
+                <span id="gn-pages-msg" className={`hint${listCheck?.error && gnList.trim() ? ' field-error' : ''}`} role={listCheck?.error && gnList.trim() ? 'alert' : undefined}>
+                  {!gnList.trim() ? 'Seitenzahlen mit Komma, Bereiche mit Bindestrich.' : (listCheck?.error ?? listCheck?.note ?? `${listCheck?.pages.length === 1 ? '1 Seite' : `${listCheck?.pages.length} Seiten`} ausgewählt.`)}
+                </span>
+              </div>
+            )}
+          </div>
+        )}
+        <details className="gn-paper">
+          <summary>Papier: {GN_PAPER_OPTIONS.find((o) => o.value === gnPaper)!.label}</summary>
+          <Segmented label="Papier für Goodnotes" value={gnPaper} onChange={setGnPaper} options={GN_PAPER_OPTIONS} />
+          <span className="hint">Gilt nur für diesen Export, dein Blatt bleibt unverändert. „Ohne Linien“ behält die Papierfarbe.</span>
+        </details>
+        <div className="gn-native-actions">
+          <button type="button" className="btn btn-primary" data-gn="native" onClick={exportNative} disabled={busy || (gnPages === 'list' && !!listCheck?.error)}>
+            {share ? 'Für Goodnotes teilen' : 'Datei speichern'}
+          </button>
+          {progress && (
+            <button type="button" className="btn btn-ghost btn-small" onClick={cancelNative}>
+              Abbrechen
+            </button>
+          )}
+        </div>
+        {progress && progress.total > 1 && <progress className="gn-progress" max={progress.total} value={progress.done} aria-label="Fortschritt" />}
+      </div>
+      <span className="slider-label gn-more">Weitere Formate</span>
       <div className="gn-options">
         {GN_OPTIONS.map((o) => (
-          <button key={o.id} type="button" className="gn-option" onClick={() => pick(o.id)} disabled={status?.kind === 'busy'} data-gn={o.id}>
+          <button key={o.id} type="button" className="gn-option" onClick={() => pick(o.id)} disabled={busy} data-gn={o.id}>
             <span className="gn-title">{o.id === 'selection' && hasSel ? `${o.title} (Seite ${selection!.page + 1})` : o.title}</span>
             <span className="gn-desc">{o.id === 'selection' && !hasSel ? 'Tippen, um in der Vorschau einen Bereich zu markieren.' : o.desc}</span>
           </button>
@@ -431,6 +558,11 @@ export function GoodnotesSheet({ getLayout, currentPage, pageCount, baseName, se
       <StatusLine
         status={status}
         onShareNow={async (f) => {
+          if (prepared.current && prepared.current.layout !== getLayout()) {
+            prepared.current = null;
+            setStatus({ kind: 'error', text: 'Das Blatt wurde inzwischen geändert. Bitte die Datei neu erstellen.' });
+            return;
+          }
           const r = await shareFile(f);
           setStatus(statusFor(r, f));
         }}
