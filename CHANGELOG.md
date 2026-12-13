@@ -10,6 +10,10 @@
 - Vom Owner am 13.12.2026 auf dem iPad in Goodnotes geprüft (Import, Radieren).
 - Hinweis: Das Goodnotes-Dateiformat ist nicht offiziell dokumentiert; künftige Goodnotes-Versionen könnten es ändern.
 
+### Übersicht (Korrektur nach 2.2.0, noch nicht auf `main`)
+- Lange Dokumenttitel in „Zuletzt bearbeitet“ und in der Kartenansicht überlappen auf dem iPad nicht mehr: Titel bleiben
+  in ihrer Karte (bis zu zwei Zeilen, dann „…“), Herz und Menü stehen wieder neben dem Datum.
+
 ## 2.1.0 – veröffentlicht am 12.12.2026 (`main` = `e778ebc`)
 
 ### Start und Übersicht

@@ -4,6 +4,10 @@
 
 ## ★ Aktuell: Scriptavelle 2.2.0 – radierbare Handschrift (.goodnotes), am 13.12.2026 vom Owner zur Veröffentlichung freigegeben
 
+**2.2.0 ist live** (`main` = `8770b8b`, geprüft: Live-Bundle meldet `scriptavelle/2.2.0`, Goodnotes-Module vorhanden).
+**Offen:** Korrektur „Kartentitel überlappen auf dem iPad“ (Screenshot des Owners, 13.12.) liegt auf dem Branch, wartet auf Freigabe
+für `main`. Im Test-WebKit war der Fehler nicht nachstellbar; Absicherung per CSS (`platform.css`: Knopfbreite fest, `contain: inline-size`,
+Titel zweizeilig). Bestätigung nur am echten iPad möglich.
 Sicherung der Vorversion 2.1.0: Branch `claude/sicherung-v2.1.0` (= `e778ebc`). Rückweg wie bei 2.1.0: vorherigen Netlify-Deploy
 wieder veröffentlichen oder Revert-Commit auf `main` (kein Force-Push). Hinweis „Experimentell“ im Menü entfernt.
 

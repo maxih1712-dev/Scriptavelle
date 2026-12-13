@@ -126,7 +126,17 @@ img.avatar { object-fit: cover; display: block; background: var(--chip); }
 .dash-title { display: inline-flex; align-items: center; gap: 8px; margin: 0; font-size: 13px; font-weight: 700; letter-spacing: 0.06em; text-transform: uppercase; color: var(--muted); }
 .dash-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
 .doc-strip { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(150px, 172px); gap: 18px; overflow-x: auto; padding: 4px 4px 10px; margin: -4px -4px 0; scroll-snap-type: x proximity; scrollbar-width: thin; }
-.doc-strip > .doc-card { scroll-snap-align: start; }
+.doc-strip > .doc-card { scroll-snap-align: start; width: 100%; min-width: 0; }
+/* Karten-Titel nie über die Karte hinaus: Safari auf dem iPad bemisst Knöpfe nach ihrem Inhalt.
+   Breite deshalb fest an die Karte binden und überstehenden Text abschneiden (mit „…“). */
+.doc-card:not(.row) > .doc-open { width: 100%; max-width: 100%; contain: inline-size; }
+.doc-card .doc-meta { max-width: 100%; overflow: hidden; contain: inline-size; }
+.doc-card:not(.row) .doc-meta { width: 100%; box-sizing: border-box; }
+.doc-card .doc-name { display: block; max-width: 100%; min-width: 0; }
+/* Kartenansicht: Titel über die volle Breite, höchstens zwei Zeilen; nur die Datumszeile lässt Platz für Herz und Menü */
+.doc-card:not(.row) .doc-meta { padding-right: 0; }
+.doc-card:not(.row) .doc-name { white-space: normal; overflow-wrap: anywhere; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; line-height: 1.3; }
+.doc-card:not(.row) .doc-sub { padding-right: 70px; }
 .dash-pair { display: grid; grid-template-columns: repeat(auto-fit, minmax(280px, 1fr)); gap: 16px; }
 .dash-section.panel { background: var(--surface); border: 1px solid var(--line); border-radius: 14px; padding: 16px 18px; }
 .dash-section.panel .hint { margin: 0; line-height: 1.5; }
