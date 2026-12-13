@@ -13,7 +13,7 @@ die Karos fast doppelt so groß wie in der App, der rote Rand fehlte, die Schrif
 (Vorlage, Feld 8) und die Striche in 132 Einheiten/Zoll, das Papier-PDF in pt (72/Zoll). Echte Dateien: PDF 455,04 × 588,45 pt,
 Seite 834,24 × 1078,82, Striche bis x ≈ 814 → Faktor genau 11/6. Fix: `GN_UNITS_PER_PT` in `gnNative.ts`, Seite und Striche
 (Punkte, Breite) werden umgerechnet, das PDF bleibt in pt. Test prüft das Verhältnis auch an echten Dateien (`GN_SAMPLE`,
-ex1–ex4 bestanden). Unit 219 ✓, e2e 60 ✓. Offen: Sichtprüfung am iPad (Karos 5 mm, roter Rand sichtbar, Schrift im Raster).
+ex1–ex4 bestanden). Unit 219 ✓, e2e 60 ✓. iPad-Test durch den Owner am 13.12.2026 mit `Karo-Test.goodnotes`: funktioniert (Karos, Rand und Schrift passen).
 Sicherung der Vorversion 2.1.0: Branch `claude/sicherung-v2.1.0` (= `e778ebc`). Rückweg wie bei 2.1.0: vorherigen Netlify-Deploy
 wieder veröffentlichen oder Revert-Commit auf `main` (kein Force-Push). Hinweis „Experimentell“ im Menü entfernt.
 

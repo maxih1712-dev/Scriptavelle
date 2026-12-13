@@ -7,6 +7,7 @@
   zusammengepresst (Screenshot des Owners, 13.12.). Ursache: Goodnotes misst Seiten und Striche in 132 Einheiten pro Zoll,
   das Papier-PDF in 72 pt pro Zoll. Seitengröße und Striche werden jetzt mit 11/6 umgerechnet, wie in echten
   Goodnotes-Dateien (an vier Beispieldateien nachgemessen).
+- Vom Owner am 13.12.2026 auf dem iPad in Goodnotes geprüft (Karo-Test): funktioniert.
 
 ## 2.2.1 – veröffentlicht am 13.12.2026 (`main` = `946f309`)
 
