@@ -1,11 +1,14 @@
 # Changelog
 
-## Unveröffentlicht (Branch `claude/scriptavelle-v2`)
+## 2.2.0 – 13.12.2026
 
 ### Goodnotes
-- Neu im Goodnotes-Menü: „Radierbare Handschrift (.goodnotes)“ (experimentell). Jeder Buchstabe wird als eigene
-  Goodnotes-Stiftstriche gespeichert, das Papier als Seitenhintergrund. Entsteht lokal auf dem Gerät.
-  Selbst gezeichnete Handschrift nutzt die originalen Stiftpunkte. Noch nicht auf dem iPad in Goodnotes bestätigt.
+- Neu im Goodnotes-Menü: „Radierbare Handschrift (.goodnotes)“. Jeder Buchstabe wird als eigene Goodnotes-Stiftstriche
+  gespeichert, das Papier (Linien, Karos, Rand) als Seitenhintergrund. Mit dem Apple Pencil lassen sich einzelne
+  Buchstaben wegradieren; Linien und übrige Schrift bleiben. Die Datei entsteht lokal auf dem Gerät.
+  Selbst gezeichnete Handschrift nutzt die originalen Stiftpunkte.
+- Vom Owner am 13.12.2026 auf dem iPad in Goodnotes geprüft (Import, Radieren).
+- Hinweis: Das Goodnotes-Dateiformat ist nicht offiziell dokumentiert; künftige Goodnotes-Versionen könnten es ändern.
 
 ## 2.1.0 – veröffentlicht am 12.12.2026 (`main` = `e778ebc`)
 

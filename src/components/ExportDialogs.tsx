@@ -332,7 +332,7 @@ const GN_OPTIONS: GoodnotesOption[] = [
   {
     id: 'native',
     title: 'Radierbare Handschrift (.goodnotes)',
-    desc: 'Jeder Buchstabe als eigene Goodnotes-Stiftstriche: einzeln radierbar, Papierlinien bleiben. Experimentell.',
+    desc: 'Jeder Buchstabe als eigene Goodnotes-Stiftstriche: einzeln radierbar, Papierlinien bleiben.',
   },
 ];
 

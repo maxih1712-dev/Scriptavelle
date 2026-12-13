@@ -2,10 +2,15 @@
 
 > **Zuerst lesen.** Diese Datei ist der Einstiegspunkt, um nahtlos weiterzuarbeiten.
 
-## ★ Neu (12.12.2026): Radierbare Handschrift (.goodnotes) – experimentell, nur auf `claude/scriptavelle-v2`
+## ★ Aktuell: Scriptavelle 2.2.0 – radierbare Handschrift (.goodnotes), am 13.12.2026 vom Owner zur Veröffentlichung freigegeben
+
+Sicherung der Vorversion 2.1.0: Branch `claude/sicherung-v2.1.0` (= `e778ebc`). Rückweg wie bei 2.1.0: vorherigen Netlify-Deploy
+wieder veröffentlichen oder Revert-Commit auf `main` (kein Force-Push). Hinweis „Experimentell“ im Menü entfernt.
+
+### Radierbare Handschrift (.goodnotes) – Entwicklung 12.–13.12.2026
 
 Auftrag des Owners vom 12.12.2026: Handschrift in Goodnotes mit dem Apple Pencil radierbar machen. Das hebt die frühere
-Vorgabe „Abschnitt 09: keine `.goodnotes`-Datei“ ausdrücklich auf. **Nicht auf `main`** (braucht eigene Freigabe).
+Vorgabe „Abschnitt 09: keine `.goodnotes`-Datei“ ausdrücklich auf.
 
 - **Renderer geprüft:** Schriften werden als gefüllte Glyphenumrisse gezeichnet (`render/canvas.ts`, `render/pdf.ts`), nicht als
   Stiftbahnen. Echte Stiftpfade gibt es nur für Layout-Striche (Unterstreichungen, Bruchstriche, Grafiken) und für selbst
@@ -28,7 +33,7 @@ Vorgabe „Abschnitt 09: keine `.goodnotes`-Datei“ ausdrücklich auf. **Nicht 
   Teil-Radierer vs. „ganzen Strich radieren“ · Schließen/Neuöffnen, Änderung bleibt · Sync auf ein zweites Gerät ·
   Teilen-Menü in Safari bietet Goodnotes an (sonst über Dateien-App importieren). Erst danach „experimentell“ entfernen.
 
-## ★ Aktuell: Scriptavelle 2.1.0 ist LIVE (main = `e778ebc`, freigegeben vom Owner am 12.12.2026)
+## Vorher: Scriptavelle 2.1.0 ist LIVE (main = `e778ebc`, freigegeben vom Owner am 12.12.2026)
 
 Sicherung des Vorgängers: Branch `claude/sicherung-v2.0.0` (= `a687324`, 2.0.0). Rückweg: in Netlify den vorherigen
 Deploy wieder veröffentlichen oder `main` per Revert-Commit auf 2.0.0 zurückführen (kein Force-Push). Gerätetest steht noch aus.

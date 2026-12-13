@@ -1,10 +1,10 @@
 # Scriptavelle – Projektstatus
 
 **Produkt:** Scriptavelle („Your words. Your style.“) · **Studio:** MHL Interactive
-**Version:** 2.1.0 (Release-Kandidat) · **Stand:** 12.12.2026 · **Branch:** `claude/scriptavelle-v2` · Live auf `main`: 2.0.0 (`a687324`)
+**Version:** 2.2.0 · **Stand:** 13.12.2026 · **Branch:** `claude/scriptavelle-v2` · Live auf `main`: 2.2.0 (vom Owner freigegeben)
 
-> **2.1.0:** Änderungen siehe [CHANGELOG.md](CHANGELOG.md), Arbeitsstand und Übergabe in [PROGRESS.md](PROGRESS.md).
-> Veröffentlichung auf `main` erst nach ausdrücklicher Freigabe des Owners.
+> **2.2.0:** Radierbare Handschrift für Goodnotes (`docs/goodnotes/README.md`). Änderungen siehe [CHANGELOG.md](CHANGELOG.md),
+> Arbeitsstand und Übergabe in [PROGRESS.md](PROGRESS.md). Jede Veröffentlichung auf `main` nur nach ausdrücklicher Freigabe des Owners.
 
 ## Kurzfassung
 
