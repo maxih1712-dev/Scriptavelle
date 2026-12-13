@@ -1,6 +1,8 @@
 # Radierbare Handschrift (.goodnotes) – Testdatei und Prüfstand
 
-Stand 12.12.2026 · Branch `claude/scriptavelle-v2` · experimentell, nicht auf `main`
+Stand 13.12.2026 · Branch `claude/scriptavelle-v2` · nicht auf `main`
+
+**iPad-Test durch den Owner am 13.12.2026: funktioniert** (Goodnotes-Version nicht notiert).
 
 ## Dateien
 

@@ -22,7 +22,9 @@ Vorgabe „Abschnitt 09: keine `.goodnotes`-Datei“ ausdrücklich auf. **Nicht 
   Stiftpfade eigener Handschrift); Python-Gegenleser + Rekonstruktion des Seitenbilds; Simulation „Strich des zweiten l
   entfernt“; E2E alle grün in 3 Profilen, 29 Seiten mit Formeln → `.goodnotes` in 3,6–5,7 s.
 - **Testdatei:** `docs/goodnotes/Radierer-Test.goodnotes` (über die echte App erzeugt).
-- **Offen (nur am iPad prüfbar):** Import in Goodnotes (Version notieren) · ein „l“ radieren, anderes „l“ und Linien bleiben ·
+- **iPad-Test 13.12.2026 (Owner): „Es klappt“** – `Radierer-Test.goodnotes` in Goodnotes geöffnet, Radieren funktioniert.
+  Goodnotes-Version und Einzelheiten (Teil-Radierer, Neuöffnen, Sync) nicht gemeldet.
+- **Noch offen:** Import in Goodnotes (Version notieren) · ein „l“ radieren, anderes „l“ und Linien bleiben ·
   Teil-Radierer vs. „ganzen Strich radieren“ · Schließen/Neuöffnen, Änderung bleibt · Sync auf ein zweites Gerät ·
   Teilen-Menü in Safari bietet Goodnotes an (sonst über Dateien-App importieren). Erst danach „experimentell“ entfernen.
 
