@@ -1,7 +1,7 @@
 // Landingpage. Alle Handschrift-Beispiele werden live mit der echten Engine
 // gezeichnet – keine vorgefertigten Bilder, keine erfundenen Bewertungen oder Zahlen.
 
-import { useEffect, useRef, useState, type ReactNode } from 'react';
+import { Component, useEffect, useRef, useState, type ComponentType, type ReactNode } from 'react';
 import { BRAND } from '../branding/brand';
 import { AccountButton } from '../components/AccountButton';
 import { BrandLogo } from '../components/Brand';
@@ -209,6 +209,65 @@ const faqFor = (accounts: boolean): { q: string; a: ReactNode }[] => [
   { q: 'Kann ich Formeln aus ChatGPT einfügen?', a: 'Ja. Formeln in LaTeX-Schreibweise wie \\frac{a}{b} oder \\sqrt{x} werden beim Einfügen erkannt und handschriftlich gesetzt.' },
 ];
 
+type EraserDemoProps = { r: HandRenderer; cssWidth: number; onExit: () => void };
+
+/** Fehler in der Radierer-Demo: zurück zur ursprünglichen Vorschau, Aktion entfällt. */
+class DemoBoundary extends Component<{ onError: () => void; children: ReactNode }, { failed: boolean }> {
+  state = { failed: false };
+  static getDerivedStateFromError() {
+    return { failed: true };
+  }
+  componentDidCatch() {
+    this.props.onError();
+  }
+  render() {
+    return this.state.failed ? null : this.props.children;
+  }
+}
+
+/** Beispielseite im iPad-Rahmen; auf Wunsch als kleine Radierer-Demo (bei Bedarf geladen). */
+function IpadExample({ r }: { r: HandRenderer | null }) {
+  const [mode, setMode] = useState<'off' | 'loading' | 'on' | 'unavailable'>('off');
+  const [Demo, setDemo] = useState<ComponentType<EraserDemoProps> | null>(null);
+  const tryBtn = useRef<HTMLButtonElement>(null);
+  const wasOn = useRef(false);
+  const supported = typeof window !== 'undefined' && 'PointerEvent' in window;
+  useEffect(() => {
+    // Nach „Fertig“ landet der Fokus wieder auf der Aktion
+    if (mode === 'off' && wasOn.current) tryBtn.current?.focus({ preventScroll: true });
+    wasOn.current = mode === 'on';
+  }, [mode]);
+  const start = () => {
+    setMode('loading');
+    import('../components/landing/EraserDemo')
+      .then((m) => {
+        setDemo(() => m.default);
+        setMode('on');
+      })
+      .catch(() => setMode('unavailable'));
+  };
+  if (mode === 'on' && Demo && r)
+    return (
+      <div className="ipad-demo">
+        <DemoBoundary onError={() => setMode('unavailable')}>
+          <Demo r={r} cssWidth={260} onExit={() => setMode('off')} />
+        </DemoBoundary>
+      </div>
+    );
+  return (
+    <div className="ipad-demo">
+      <div className="ipad-frame" aria-hidden>
+        <div className="ipad-screen">{r ? <Canvas label="" draw={(c) => r.page(c, EXAMPLES[0].text, { ...EXAMPLES[0].settings, format: 'A5', seed: 4 }, 260)} /> : <div className="sheet-skeleton" />}</div>
+      </div>
+      {r && supported && mode !== 'unavailable' && (
+        <button ref={tryBtn} type="button" className="btn btn-ghost btn-small eraser-try" onClick={start} disabled={mode === 'loading'}>
+          Radierer ausprobieren
+        </button>
+      )}
+    </div>
+  );
+}
+
 export function Landing() {
   const auth = useAuth();
   const [demo, setDemo] = useState<DemoState>(DEMO_DEFAULT);
@@ -358,9 +417,7 @@ export function Landing() {
               <InstallEntry />
               <p className="hint">Goodnotes ist eine Marke der Goodnotes Limited. Scriptavelle ist ein unabhängiges Projekt und nicht mit Goodnotes verbunden.</p>
             </div>
-            <div className="ipad-frame" aria-hidden>
-              <div className="ipad-screen">{rLower ? <Canvas label="" draw={(c) => rLower.page(c, EXAMPLES[0].text, { ...EXAMPLES[0].settings, format: 'A5', seed: 4 }, 260)} /> : <div className="sheet-skeleton" />}</div>
-            </div>
+            <IpadExample r={rLower} />
           </section>
 
           <section className="land-section">

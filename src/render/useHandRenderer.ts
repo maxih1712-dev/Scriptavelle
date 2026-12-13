@@ -5,7 +5,7 @@ import { useEffect, useState } from 'react';
 import type { GlyphFont } from '../engine/hb';
 import { layoutDocument } from '../engine/layout';
 import { DEFAULT_SETTINGS } from '../engine/settings';
-import type { Settings } from '../engine/types';
+import type { DocumentLayout, Settings } from '../engine/types';
 import { builtinEntries, loadFont } from '../fonts/manager';
 import { FALLBACK_FONT_ID } from '../fonts/registry';
 import { drawPage } from './canvas';
@@ -27,6 +27,8 @@ export interface HandRenderer {
   page(canvas: HTMLCanvasElement, text: string, patch: Partial<Settings>, cssWidth: number): void;
   /** Papier und Handschrift getrennt (für Schreibanimationen) */
   layers(text: string, patch: Partial<Settings>, cssWidth: number): { paper: HTMLCanvasElement; ink: HTMLCanvasElement; cssWidth: number; cssHeight: number };
+  /** Reines Layout (z. B. für die Radierer-Demo der Startseite). */
+  layout(text: string, patch: Partial<Settings>): DocumentLayout;
 }
 
 /** Liefert einen Renderer, sobald die Schriften geladen sind (sonst null). */
@@ -100,6 +102,9 @@ export function useHandRenderer(fontIds: string[], enabled = true): HandRenderer
       drawPage(paper.getContext('2d')!, empty, 0, scale, { background: 'paper' });
       drawPage(ink.getContext('2d')!, layout, 0, scale, { background: 'transparent' });
       return { paper, ink, cssWidth, cssHeight: Math.round((cssWidth * layout.paper.height) / layout.paper.width) };
+    },
+    layout(text, patch) {
+      return layoutFor(text, { ...DEFAULT_SETTINGS, ...patch });
     },
   };
 }

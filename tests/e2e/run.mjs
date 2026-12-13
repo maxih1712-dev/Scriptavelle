@@ -114,6 +114,29 @@ async function suite(label, browserType, ctxOpts) {
     await page.waitForFunction(() => [...document.querySelectorAll('.land-hero canvas')].some((c) => c.width > 50), null, { timeout: 15000 });
   });
 
+  await check('Startseite: Goodnotes-Texte und Radierer-Demo (nur Tinte, Linien bleiben)', async () => {
+    const lead = await page.locator('.hero-lead').innerText();
+    assert(/In Goodnotes kannst du einzelne Buchstaben radieren\.|In Goodnotes radierbar\./.test(lead), `Hero: ${lead}`);
+    assert((await page.getByText('Scriptavelle erstellt ein PDF').count()) === 0, 'veraltete FAQ-Antwort');
+    await page.locator('#ipad').scrollIntoViewIfNeeded();
+    const tryBtn = page.getByRole('button', { name: 'Radierer ausprobieren' });
+    await tryBtn.waitFor({ timeout: 15000 });
+    assert((await page.locator('[data-eraser-canvas]').count()) === 0, 'Radierer vor Aktivierung aktiv');
+    await tryBtn.click();
+    const cv = page.locator('[data-eraser-canvas]');
+    await cv.waitFor({ timeout: 10000 });
+    const ink = () => cv.evaluate((c) => { const d = c.getContext('2d').getImageData(0, 0, c.width, c.height).data; let n = 0; for (let i = 0; i < d.length; i += 4) if (d[i + 2] > 100 && d[i] < 90 && d[i + 1] < 110) n++; return n; });
+    const before = await ink();
+    await page.getByRole('button', { name: 'Ein Wort radieren' }).click();
+    const after = await ink();
+    assert(after < before && after > 0, `Wort nicht radiert: ${before} → ${after}`);
+    await page.getByRole('button', { name: 'Rückgängig' }).click();
+    assert(Math.abs((await ink()) - before) <= 2, 'Rückgängig wirkt nicht');
+    await page.getByRole('button', { name: 'Fertig' }).click();
+    await tryBtn.waitFor();
+    assert((await page.locator('[data-eraser-canvas]').count()) === 0, 'Radierer nach „Fertig“ noch aktiv');
+  });
+
   await check('„Jetzt losschreiben“ öffnet den Editor mit gerenderter Seite', async () => {
     await page.getByRole('button', { name: 'Jetzt losschreiben' }).first().click();
     await page.waitForURL(/#\/doc\//, { timeout: 10000 });

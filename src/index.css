@@ -964,3 +964,17 @@ html[data-intro] .app-shell > :not(.cine-intro) { visibility: hidden; }
   }
 }
 .brand-attribution { margin: 4px 0 0; font-size: 13px; color: var(--muted); letter-spacing: 0.01em; }
+
+/* ---------- Radierer-Demo im iPad-Rahmen (Startseite, 2.3) ---------- */
+.ipad-demo { justify-self: center; display: flex; flex-direction: column; align-items: center; gap: 14px; max-width: 100%; }
+.eraser-try { min-height: 44px; }
+.eraser-demo { display: flex; flex-direction: column; align-items: center; gap: 14px; max-width: 100%; }
+.eraser-screen { position: relative; }
+.eraser-screen canvas { display: block; touch-action: none; cursor: crosshair; -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; }
+.eraser-tip { position: absolute; transform: translate(-50%, -50%); border-radius: 50%; border: 1.5px solid color-mix(in srgb, var(--accent) 70%, transparent); background: color-mix(in srgb, var(--accent) 8%, transparent); pointer-events: none; }
+.eraser-badge { position: absolute; left: 8px; bottom: 8px; line-height: 1; font-size: 11px; font-weight: 650; letter-spacing: 0.02em; color: var(--text-2); background: color-mix(in srgb, var(--bg) 88%, transparent); border: 1px solid var(--line); border-radius: 999px; padding: 4px 8px; pointer-events: none; }
+.eraser-controls { display: flex; flex-direction: column; align-items: center; gap: 8px; max-width: 320px; text-align: center; }
+.eraser-status { margin: 0; font-weight: 600; color: var(--text); font-size: 15px; }
+.eraser-actions { display: flex; flex-wrap: wrap; justify-content: center; gap: 6px; }
+.eraser-actions .btn { min-height: 44px; }
+.eraser-note { margin: 0; }
