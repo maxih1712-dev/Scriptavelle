@@ -37,6 +37,9 @@ export function fields(b: Uint8Array): Field[] {
     } else if (w === 5) {
       out.push({ n, w, v: dv.getFloat32(i, true) });
       i += 4;
+    } else if (w === 1) {
+      out.push({ n, w, v: dv.getFloat64(i, true) });
+      i += 8;
     } else throw new Error(`Wire-Typ ${w}`);
   }
   return out;

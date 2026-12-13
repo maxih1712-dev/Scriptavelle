@@ -9,7 +9,7 @@ import type { DocumentLayout, Settings } from '../../src/engine/types';
 import { BUILTIN_FONTS } from '../../src/fonts/registry';
 import { DrawnFont, type HandwritingSet } from '../../src/fonts/drawn';
 import { glyphInk, layoutInk, type InkPage } from '../../src/export/gnInk';
-import { appleLz4, GN_SCHEMA, pageAndNoteId, writeGoodnotes } from '../../src/export/gnNative';
+import { appleLz4, GN_SCHEMA, GN_UNITS_PER_PT, pageAndNoteId, writeGoodnotes } from '../../src/export/gnNative';
 import { buildPdf } from '../../src/render/pdf';
 import { appleLz4 as readLz4, decodeArchive, decodeNotes, fields, get, records, str, strokePoints } from '../support/gnDecode';
 
@@ -168,7 +168,9 @@ describe('Radierbare Handschrift – .goodnotes-Archiv', () => {
     expect(tags).toEqual([30, 6, 2, 54]);
     const template = fields(get(a.events[2], 2) as Uint8Array);
     const size = fields(get(template, 8) as Uint8Array);
-    expect(size.map((f) => f.v)).toEqual([Math.fround(l.paper.width), Math.fround(l.paper.height)]);
+    // Seite in Goodnotes-Einheiten (132/Zoll), Papier-PDF in pt (72/Zoll): wie in echten Dateien 11/6
+    expect(GN_UNITS_PER_PT).toBe(11 / 6);
+    expect(size.map((f) => f.v)).toEqual([Math.fround(l.paper.width * GN_UNITS_PER_PT), Math.fround(l.paper.height * GN_UNITS_PER_PT)]);
     expect(str(get(template, 4))).toBe(a.attachments[0].id);
     // Seite ↔ Notizstrom: gerade/ungerade Kennung
     const page = fields(get(a.events[3], 54) as Uint8Array);
@@ -181,13 +183,13 @@ describe('Radierbare Handschrift – .goodnotes-Archiv', () => {
     strokes.forEach((s, i) => {
       expect(s.format).toBe('vuA(v)A(S(uu))A(S(uuuu))vA(f)');
       expect(s.type).toBe(2);
-      expect(s.width).toBeCloseTo(ink[0].strokes[i].width, 4);
+      expect(s.width).toBeCloseTo(ink[0].strokes[i].width * GN_UNITS_PER_PT, 4);
       const src = ink[0].strokes[i].pts;
       const got = strokePoints(s);
       expect(got.length).toBe(src.length / 2);
       got.forEach(([x, y], k) => {
-        expect(x).toBeCloseTo(src[2 * k], 3);
-        expect(y).toBeCloseTo(src[2 * k + 1], 3);
+        expect(x).toBeCloseTo(src[2 * k] * GN_UNITS_PER_PT, 3);
+        expect(y).toBeCloseTo(src[2 * k + 1] * GN_UNITS_PER_PT, 3);
       });
       expect(s.rgba[3]).toBe(1);
     });
@@ -229,13 +231,38 @@ describe('Radierbare Handschrift – .goodnotes-Archiv', () => {
     }
   });
 
-  it('der Leser versteht eine echte Goodnotes-Datei (Gegenprobe, falls vorhanden)', () => {
+  it('der Leser versteht eine echte Goodnotes-Datei (Gegenprobe, falls vorhanden)', async () => {
     const sample = process.env.GN_SAMPLE;
     if (!sample || !existsSync(sample)) return;
     const a = decodeArchive(new Uint8Array(readFileSync(sample)));
     const strokes = a.notes.flatMap((n) => decodeNotes(a.files[n.path], true));
     expect(strokes.some((s) => s.format === 'vuA(v)A(S(uu))A(S(uuuu))vA(f)' && s.segs.length > 5)).toBe(true);
     expect(records(a.files['index.notes.pb']).length).toBeGreaterThan(0);
+    // Seitengröße der Vorlage zu PDF-Größe des Papiers: 11/6 (Goodnotes-Einheiten je pt)
+    const { PDFDocument } = await import('pdf-lib');
+    let checked = 0;
+    for (const ev of a.events) {
+      const t = get(ev, 2);
+      if (!(t instanceof Uint8Array)) continue;
+      let tf: ReturnType<typeof fields>;
+      try {
+        tf = fields(t);
+      } catch {
+        continue; // Feld 2 ist hier keine Vorlage
+      }
+      const att = get(tf, 4), size = get(tf, 8);
+      if (!(att instanceof Uint8Array) || !(size instanceof Uint8Array)) continue;
+      const path = a.attachments.find((x) => x.id === str(att))?.path;
+      if (!path) continue;
+      if (str(a.files[path].subarray(0, 5)) !== '%PDF-') continue;
+      checked++;
+      const pdf = await PDFDocument.load(a.files[path]);
+      const { width, height } = pdf.getPage(0).getSize();
+      const [w, h] = fields(size).map((f) => f.v as number);
+      expect(w / width).toBeCloseTo(GN_UNITS_PER_PT, 3);
+      expect(h / height).toBeCloseTo(GN_UNITS_PER_PT, 3);
+    }
+    expect(checked).toBeGreaterThan(0);
   });
 });
 

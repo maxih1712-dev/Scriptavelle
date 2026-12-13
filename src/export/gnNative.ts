@@ -26,6 +26,13 @@ import { zipSync } from 'fflate';
 import type { InkPage, InkStroke } from './gnInk';
 
 export const GN_SCHEMA = 24;
+/**
+ * Goodnotes-Seiteneinheiten je PDF-Punkt. Goodnotes rechnet Seiten und Striche in
+ * 132 Einheiten pro Zoll (iPad-Punktraster), PDF in 72 pt pro Zoll. In echten Dateien
+ * ist das Papier-PDF 455,04 × 588,45 pt groß, die Seite 834,24 × 1078,82 Einheiten:
+ * genau 11/6. Mit gleichen Zahlen für beides zieht Goodnotes das Papier um 1,83× auf.
+ */
+export const GN_UNITS_PER_PT = 11 / 6;
 const TPL_FORMAT = new TextEncoder().encode('vuA(v)A(S(uu))A(S(uuuu))vA(f)\0');
 const enc = new TextEncoder();
 
@@ -170,6 +177,11 @@ function rgba(c: [number, number, number]): Uint8Array {
   return cat(floatField(1, q(c[0])), floatField(2, q(c[1])), floatField(3, q(c[2])), floatField(4, 1));
 }
 
+/** Strich von PDF-Punkten in Goodnotes-Seiteneinheiten umrechnen. */
+export function toGnUnits(s: InkStroke): InkStroke {
+  return { ...s, pts: s.pts.map((v) => v * GN_UNITS_PER_PT), width: s.width * GN_UNITS_PER_PT };
+}
+
 export function encodeStroke(s: InkStroke, id: string, counter: number): Uint8Array {
   const meta = cat(field(1, id), field(2, clock(counter)), field(8, 1), field(9, counter), field(14, 1), field(16, GN_SCHEMA));
   const ink = cat(
@@ -272,7 +284,7 @@ export function writeGoodnotes(doc: GnDocumentInput): Uint8Array {
       field(4, attachmentId),
       field(5, 1),
       field(6, 1),
-      field(8, cat(floatField(1, page.ink.width), floatField(2, page.ink.height))),
+      field(8, cat(floatField(1, page.ink.width * GN_UNITS_PER_PT), floatField(2, page.ink.height * GN_UNITS_PER_PT))),
       field(9, 'Scriptavelle Papier'),
       field(11, newId()),
       field(15, 1),
@@ -294,7 +306,7 @@ export function writeGoodnotes(doc: GnDocumentInput): Uint8Array {
     events.push(record(cat(field(1, pageId), field(54, pageEvent))));
     const notes = new Bytes();
     page.ink.strokes.forEach((s, si) => {
-      if (s.pts.length >= 2) notes.push(encodeStroke(s, newId(), si + 1));
+      if (s.pts.length >= 2) notes.push(encodeStroke(toGnUnits(s), newId(), si + 1));
     });
     members[`notes/${noteId}`] = notes.done();
   });

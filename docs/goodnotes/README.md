@@ -20,6 +20,11 @@ ZIP mit `schema.pb` (24), `index.notes.pb`, `index.attachments.pb`, `index.event
 Jeder Strich: Kugelschreiber-Typ 2, eine Breite, Punktfolge (TPL `vuA(v)A(S(uu))A(S(uuuu))vA(f)` in einem Apple-LZ4-Rahmen),
 Farbe als RGBA. Die Papierlinien sind Teil des PDF-Hintergrunds und keine Striche.
 
+Maßstab (ab 2.2.2): Goodnotes misst die Seite (Vorlage, Feld 8) und alle Strichkoordinaten und -breiten in 132 Einheiten
+pro Zoll, das Papier-PDF dagegen in pt (72 pro Zoll) und streckt es auf die Seite. Faktor 11/6 (`GN_UNITS_PER_PT`),
+nachgemessen an echten Goodnotes-Dateien (PDF 455,04 × 588,45 pt, Seite 834,24 × 1078,82). Bis 2.2.1 standen beide in pt,
+dadurch erschien das Papier in Goodnotes 1,83-fach vergrößert.
+
 Code: `src/export/gnInk.ts` (Striche aus dem Layout), `src/export/gnNative.ts` (Datei), `src/export/goodnotes.ts`
 (`buildGnNative`), Option in `src/components/ExportDialogs.tsx`. Tests: `tests/unit/goodnotesNative.test.ts`
 mit eigenem Leser `tests/support/gnDecode.ts`; e2e in `tests/e2e/run.mjs`.

@@ -1,6 +1,14 @@
 # Changelog
 
-## 2.2.1 – vorbereitet 13.12.2026 (wartet auf Freigabe für `main`)
+## 2.2.2 – vorbereitet 13.12.2026 (wartet auf Freigabe für `main`)
+
+- Radierbare .goodnotes-Datei: Papier und Schrift passen jetzt im Maßstab zusammen. Bisher zeigte Goodnotes das Papier
+  um den Faktor 1,83 vergrößert (Karos zu groß, roter Rand außerhalb der Seite), die Schrift wirkte dadurch
+  zusammengepresst (Screenshot des Owners, 13.12.). Ursache: Goodnotes misst Seiten und Striche in 132 Einheiten pro Zoll,
+  das Papier-PDF in 72 pt pro Zoll. Seitengröße und Striche werden jetzt mit 11/6 umgerechnet, wie in echten
+  Goodnotes-Dateien (an vier Beispieldateien nachgemessen).
+
+## 2.2.1 – veröffentlicht am 13.12.2026 (`main` = `946f309`)
 
 - „Für Goodnotes teilen“ liefert jetzt standardmäßig die radierbare .goodnotes-Datei (ganzes Dokument) statt einer PDF.
   Andere Formate bleiben über den Pfeil wählbar und werden pro Gerät gemerkt; die alte Standardwahl „PDF“ wirkt nicht weiter.

@@ -2,13 +2,18 @@
 
 > **Zuerst lesen.** Diese Datei ist der Einstiegspunkt, um nahtlos weiterzuarbeiten.
 
-## ★ Aktuell: Scriptavelle 2.2.0 – radierbare Handschrift (.goodnotes), am 13.12.2026 vom Owner zur Veröffentlichung freigegeben
+## ★ Aktuell: Scriptavelle 2.2.1 live, 2.2.2 (Maßstab der .goodnotes-Datei) vorbereitet
 
-**2.2.0 ist live** (`main` = `8770b8b`, geprüft: Live-Bundle meldet `scriptavelle/2.2.0`, Goodnotes-Module vorhanden).
-**2.2.1 vorbereitet, wartet auf Freigabe für `main`:** (1) „Für Goodnotes teilen“ liefert standardmäßig `.goodnotes` (Wunsch des Owners,
-Screenshot 13.12.; neuer Speicherschlüssel `scriptavelle.goodnotes.last.v2`, Standard `native`, mehrseitig → `native`).
-(2) Korrektur „Kartentitel überlappen auf dem iPad“ (Screenshot des Owners, 13.12.). Im Test-WebKit war der Fehler nicht nachstellbar; Absicherung per CSS (`platform.css`: Knopfbreite fest, `contain: inline-size`,
-Titel zweizeilig). Bestätigung nur am echten iPad möglich.
+**2.2.1 ist live** (`main` = `946f309`, am 13.12.2026 vom Owner freigegeben, Live-Bundle meldet `scriptavelle/2.2.1`;
+Sicherung der Vorversion 2.2.0: Branch `claude/sicherung-v2.2.0` = `8770b8b`). Inhalt: „Für Goodnotes teilen“ liefert standardmäßig
+`.goodnotes` (Speicherschlüssel `scriptavelle.goodnotes.last.v2`, Standard `native`) und Kartentitel überlappen nicht mehr
+(CSS in `platform.css`; Bestätigung am echten iPad steht aus).
+**2.2.2 vorbereitet, wartet auf Freigabe für `main`:** Maßstab der .goodnotes-Datei. Owner-Screenshot 13.12.: in Goodnotes waren
+die Karos fast doppelt so groß wie in der App, der rote Rand fehlte, die Schrift wirkte gequetscht. Ursache: Goodnotes misst die Seite
+(Vorlage, Feld 8) und die Striche in 132 Einheiten/Zoll, das Papier-PDF in pt (72/Zoll). Echte Dateien: PDF 455,04 × 588,45 pt,
+Seite 834,24 × 1078,82, Striche bis x ≈ 814 → Faktor genau 11/6. Fix: `GN_UNITS_PER_PT` in `gnNative.ts`, Seite und Striche
+(Punkte, Breite) werden umgerechnet, das PDF bleibt in pt. Test prüft das Verhältnis auch an echten Dateien (`GN_SAMPLE`,
+ex1–ex4 bestanden). Unit 219 ✓, e2e 60 ✓. Offen: Sichtprüfung am iPad (Karos 5 mm, roter Rand sichtbar, Schrift im Raster).
 Sicherung der Vorversion 2.1.0: Branch `claude/sicherung-v2.1.0` (= `e778ebc`). Rückweg wie bei 2.1.0: vorherigen Netlify-Deploy
 wieder veröffentlichen oder Revert-Commit auf `main` (kein Force-Push). Hinweis „Experimentell“ im Menü entfernt.
 
