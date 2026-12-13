@@ -2,13 +2,14 @@
 
 > **Zuerst lesen.** Diese Datei ist der Einstiegspunkt, um nahtlos weiterzuarbeiten.
 
-## ★ Aktuell: Scriptavelle 2.2.1 live, 2.2.2 (Maßstab der .goodnotes-Datei) vorbereitet
+## ★ Aktuell: Scriptavelle 2.2.2 live (Maßstab der .goodnotes-Datei)
 
 **2.2.1 ist live** (`main` = `946f309`, am 13.12.2026 vom Owner freigegeben, Live-Bundle meldet `scriptavelle/2.2.1`;
 Sicherung der Vorversion 2.2.0: Branch `claude/sicherung-v2.2.0` = `8770b8b`). Inhalt: „Für Goodnotes teilen“ liefert standardmäßig
 `.goodnotes` (Speicherschlüssel `scriptavelle.goodnotes.last.v2`, Standard `native`) und Kartentitel überlappen nicht mehr
 (CSS in `platform.css`; Bestätigung am echten iPad steht aus).
-**2.2.2 vorbereitet, wartet auf Freigabe für `main`:** Maßstab der .goodnotes-Datei. Owner-Screenshot 13.12.: in Goodnotes waren
+**2.2.2 ist live** (`main` = `7ce4ec9`, am 13.12.2026 vom Owner freigegeben, Live-Bundle meldet `scriptavelle/2.2.2`, Goodnotes-Modul enthält 11/6;
+Sicherung der Vorversion 2.2.1: Branch `claude/sicherung-v2.2.1` = `946f309`): Maßstab der .goodnotes-Datei. Owner-Screenshot 13.12.: in Goodnotes waren
 die Karos fast doppelt so groß wie in der App, der rote Rand fehlte, die Schrift wirkte gequetscht. Ursache: Goodnotes misst die Seite
 (Vorlage, Feld 8) und die Striche in 132 Einheiten/Zoll, das Papier-PDF in pt (72/Zoll). Echte Dateien: PDF 455,04 × 588,45 pt,
 Seite 834,24 × 1078,82, Striche bis x ≈ 814 → Faktor genau 11/6. Fix: `GN_UNITS_PER_PT` in `gnNative.ts`, Seite und Striche

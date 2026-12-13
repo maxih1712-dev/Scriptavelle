@@ -1,6 +1,6 @@
 # Changelog
 
-## 2.2.2 – vorbereitet 13.12.2026 (wartet auf Freigabe für `main`)
+## 2.2.2 – veröffentlicht am 13.12.2026 (`main` = `7ce4ec9`)
 
 - Radierbare .goodnotes-Datei: Papier und Schrift passen jetzt im Maßstab zusammen. Bisher zeigte Goodnotes das Papier
   um den Faktor 1,83 vergrößert (Karos zu groß, roter Rand außerhalb der Seite), die Schrift wirkte dadurch
