@@ -1,5 +1,12 @@
 # Changelog
 
+## 2.2.1 – vorbereitet 13.12.2026 (wartet auf Freigabe für `main`)
+
+- „Für Goodnotes teilen“ liefert jetzt standardmäßig die radierbare .goodnotes-Datei (ganzes Dokument) statt einer PDF.
+  Andere Formate bleiben über den Pfeil wählbar und werden pro Gerät gemerkt; die alte Standardwahl „PDF“ wirkt nicht weiter.
+  Im Goodnotes-Fenster steht „Radierbare Handschrift (.goodnotes)“ jetzt an erster Stelle.
+- Lange Dokumenttitel überlappen auf dem iPad nicht mehr (siehe unten).
+
 ## 2.2.0 – 13.12.2026
 
 ### Goodnotes
@@ -10,7 +17,7 @@
 - Vom Owner am 13.12.2026 auf dem iPad in Goodnotes geprüft (Import, Radieren).
 - Hinweis: Das Goodnotes-Dateiformat ist nicht offiziell dokumentiert; künftige Goodnotes-Versionen könnten es ändern.
 
-### Übersicht (Korrektur nach 2.2.0, noch nicht auf `main`)
+### Übersicht (Korrektur, Teil von 2.2.1)
 - Lange Dokumenttitel in „Zuletzt bearbeitet“ und in der Kartenansicht überlappen auf dem iPad nicht mehr: Titel bleiben
   in ihrer Karte (bis zu zwei Zeilen, dann „…“), Herz und Menü stehen wieder neben dem Datum.
 

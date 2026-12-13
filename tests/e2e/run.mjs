@@ -188,9 +188,9 @@ async function suite(label, browserType, ctxOpts) {
       assert(isJpg(jpg.b) && jpg.name.endsWith('.jpg'), `JPG ungültig (${jpg.name})`);
       const zip = await exportAs('PNG', 'all');
       assert(isZip(zip.b) && zip.name.endsWith('.zip'), `ZIP ungültig (${zip.name})`);
-      // Goodnotes-Schnellteilen: ohne Teilen-Menü (Testbrowser) → Download des ganzen mehrseitigen Dokuments als PDF
-      const [gq] = await Promise.all([page.waitForEvent('download', { timeout: 60000 }), page.locator('[data-action="goodnotes-share"]').click()]);
-      assert((await sig(gq)).subarray(0, 4).toString() === '%PDF' && gq.suggestedFilename().endsWith('.pdf'), 'Goodnotes-Schnellteilen liefert kein PDF');
+      // Goodnotes-Schnellteilen: ohne Teilen-Menü (Testbrowser) → Download des ganzen mehrseitigen Dokuments als radierbare .goodnotes-Datei
+      const [gq] = await Promise.all([page.waitForEvent('download', { timeout: 120000 }), page.locator('[data-action="goodnotes-share"]').click()]);
+      assert(isZip(await sig(gq)) && gq.suggestedFilename().endsWith('.goodnotes'), `Goodnotes-Schnellteilen liefert keine .goodnotes-Datei (${gq.suggestedFilename()})`);
       await page.getByText(/Öffne die Datei in Goodnotes/).first().waitFor({ timeout: 5000 });
       // Formatwahl im Goodnotes-Fenster
       await page.getByRole('button', { name: /^Format für Goodnotes wählen/ }).click();

@@ -238,3 +238,18 @@ describe('Radierbare Handschrift – .goodnotes-Archiv', () => {
     expect(records(a.files['index.notes.pb']).length).toBeGreaterThan(0);
   });
 });
+
+describe('„Für Goodnotes teilen“ – Standardformat', async () => {
+  const { effectiveGnFormat, getLastGnFormat, gnFormatLabel } = await import('../../src/export/goodnotes');
+  it('ist ohne gespeicherte Wahl die radierbare .goodnotes-Datei', () => {
+    expect(getLastGnFormat()).toBe('native');
+    expect(gnFormatLabel('native')).toBe('Radierbar');
+  });
+  it('wendet Einzelseiten-Formate nie auf mehrseitige Dokumente an', () => {
+    expect(effectiveGnFormat('native', 14)).toBe('native');
+    expect(effectiveGnFormat('page-img', 3)).toBe('native');
+    expect(effectiveGnFormat('transparent', 2)).toBe('native');
+    expect(effectiveGnFormat('doc', 3)).toBe('doc');
+    expect(effectiveGnFormat('page-pdf', 1)).toBe('page-pdf');
+  });
+});

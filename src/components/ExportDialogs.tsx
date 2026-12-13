@@ -324,16 +324,16 @@ interface GoodnotesOption {
 }
 
 const GN_OPTIONS: GoodnotesOption[] = [
+  {
+    id: 'native',
+    title: 'Radierbare Handschrift (.goodnotes)',
+    desc: 'Standard. Ganzes Dokument, jeder Buchstabe als eigene Goodnotes-Stiftstriche: einzeln radierbar, Papierlinien bleiben.',
+  },
   { id: 'doc', title: 'Ganzes Dokument als PDF', desc: 'Wird in Goodnotes als neues Dokument geöffnet – alle Seiten.' },
   { id: 'page-pdf', title: 'Aktuelle Seite als PDF', desc: 'Nur diese Seite, gestochen scharf.' },
   { id: 'page-img', title: 'Aktuelle Seite als Bild', desc: 'PNG mit Papier, 300 dpi – zum Einfügen in eine Seite.' },
   { id: 'transparent', title: 'Nur Handschrift (transparent)', desc: 'PNG ohne Papier, auf die Schrift zugeschnitten – liegt auf deinem Goodnotes-Papier.' },
   { id: 'selection', title: 'Ausgewählter Bereich als Bild', desc: 'Einen Ausschnitt markieren, z. B. eine einzelne Aufgabe.' },
-  {
-    id: 'native',
-    title: 'Radierbare Handschrift (.goodnotes)',
-    desc: 'Jeder Buchstabe als eigene Goodnotes-Stiftstriche: einzeln radierbar, Papierlinien bleiben.',
-  },
 ];
 
 export function GoodnotesSheet({ getLayout, currentPage, pageCount, baseName, selection, onClose, onStartSelect }: Common & { onStartSelect: () => void }) {
@@ -364,12 +364,8 @@ export function GoodnotesSheet({ getLayout, currentPage, pageCount, baseName, se
 
   const [hint, setHint] = useState<string | null>(null);
   const pick = async (id: GoodnotesOption['id']) => {
-    if (id !== 'selection' && id !== 'native') setLastGnFormat(id);
-    setHint(
-      id === 'native'
-        ? 'Goodnotes-Datei mit Stiftstrichen. In Goodnotes über „Importieren“ öffnen; der Radierer entfernt einzelne Buchstaben.'
-        : gnFormatHint(id),
-    );
+    if (id !== 'selection') setLastGnFormat(id);
+    setHint(gnFormatHint(id));
     if (id === 'selection' && !hasSel) {
       onStartSelect();
       return;
@@ -441,7 +437,7 @@ export function GoodnotesSheet({ getLayout, currentPage, pageCount, baseName, se
       />
       <p className="hint gn-note">
         PDF als Seite · PNG als verschiebbares Bild. PDF- und PNG-Inhalte sind in Goodnotes keine Stiftstriche: Der Radierer entfernt sie nicht.
-        Transparente Bilder kannst du mit dem Lasso verschieben oder löschen. Zum Radieren: „Radierbare Handschrift (.goodnotes)“.
+        Transparente Bilder kannst du mit dem Lasso verschieben oder löschen. Radierbar ist nur die .goodnotes-Datei.
       </p>
     </Dialog>
   );

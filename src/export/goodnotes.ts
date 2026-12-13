@@ -1,23 +1,24 @@
 // Goodnotes-Schnellaktion „Für Goodnotes teilen“ (Scriptavelle 2.1).
 //
-// Merkt sich pro Gerät das zuletzt gewählte kompatible Format. Beim ersten Mal: ganzes
-// Dokument als PDF. Eine Einzelseite oder ein Bereich wird nie ungefragt auf ein
+// Merkt sich pro Gerät das zuletzt gewählte kompatible Format. Beim ersten Mal (ab 2.2):
+// ganzes Dokument als radierbare .goodnotes-Datei. Eine Einzelseite oder ein Bereich wird nie ungefragt auf ein
 // mehrseitiges Dokument angewendet. Die App beobachtet nur den Systemdialog und behauptet
 // deshalb nie eine erfolgreiche Übergabe an eine bestimmte App.
 
 import type { DocumentLayout } from '../engine/types';
 
-export type GnFormat = 'doc' | 'page-pdf' | 'page-img' | 'transparent';
+export type GnFormat = 'native' | 'doc' | 'page-pdf' | 'page-img' | 'transparent';
 
-const KEY = 'scriptavelle.goodnotes.last';
-const FORMATS: GnFormat[] = ['doc', 'page-pdf', 'page-img', 'transparent'];
+// Neuer Schlüssel in 2.2: Die frühere Standardwahl „PDF“ soll nicht weiterwirken – Standard ist jetzt .goodnotes.
+const KEY = 'scriptavelle.goodnotes.last.v2';
+const FORMATS: GnFormat[] = ['native', 'doc', 'page-pdf', 'page-img', 'transparent'];
 
 export function getLastGnFormat(): GnFormat {
   try {
     const v = localStorage.getItem(KEY) as GnFormat | null;
-    return v && FORMATS.includes(v) ? v : 'doc';
+    return v && FORMATS.includes(v) ? v : 'native';
   } catch {
-    return 'doc';
+    return 'native';
   }
 }
 
@@ -25,22 +26,23 @@ export function setLastGnFormat(f: GnFormat): void {
   try {
     localStorage.setItem(KEY, f);
   } catch {
-    /* ohne Speicher gilt weiter „ganzes Dokument als PDF“ */
+    /* ohne Speicher gilt weiter der Standard (.goodnotes) */
   }
 }
 
-/** Format für dieses Dokument: Einzelseiten-Formate nur bei einseitigen Dokumenten. */
+/** Format für dieses Dokument: Einzelseiten-Formate nur bei einseitigen Dokumenten, sonst das ganze Dokument als .goodnotes. */
 export function effectiveGnFormat(last: GnFormat, pageCount: number): GnFormat {
-  return pageCount > 1 && last !== 'doc' ? 'doc' : last;
+  return pageCount > 1 && last !== 'doc' && last !== 'native' ? 'native' : last;
 }
 
 /** Kurzname für die Formatanzeige neben der Schnellaktion. */
 export function gnFormatLabel(f: GnFormat): string {
-  return { doc: 'PDF', 'page-pdf': 'Seite als PDF', 'page-img': 'PNG mit Papier', transparent: 'Transparent' }[f];
+  return { native: 'Radierbar', doc: 'PDF', 'page-pdf': 'Seite als PDF', 'page-img': 'PNG mit Papier', transparent: 'Transparent' }[f];
 }
 
 /** Erklärung beim Formatwechsel (Abschnitt 09). */
 export function gnFormatHint(f: GnFormat | 'selection'): string {
+  if (f === 'native') return 'Goodnotes-Datei mit Stiftstrichen: Der Radierer entfernt einzelne Buchstaben, die Papierlinien bleiben.';
   if (f === 'transparent' || f === 'selection') return 'PNG als verschiebbares Bild. Mit dem Lasso verschieben oder löschen.';
   if (f === 'page-img') return 'PNG als verschiebbares Bild.';
   return 'PDF als Seite.';
@@ -50,6 +52,8 @@ export async function buildGnFile(layout: DocumentLayout, f: GnFormat, page: num
   const { makeImages, makePdf } = await import('./exporters');
   const p = Math.min(Math.max(0, page), layout.pages.length - 1);
   switch (f) {
+    case 'native':
+      return buildGnNative(layout, baseName);
     case 'doc':
       return makePdf(layout, Array.from({ length: layout.pages.length }, (_, i) => i), baseName);
     case 'page-pdf':
