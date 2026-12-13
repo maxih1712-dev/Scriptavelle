@@ -585,6 +585,7 @@ img.avatar { object-fit: cover; display: block; background: var(--chip); }
 .scope-note .hint { margin: 0; }
 .scope-note .btn { min-height: 44px; }
 .hand-account-hint { flex-wrap: wrap; max-width: min(560px, calc(100vw - 24px)); }
+.hand-account-hint > span:first-child { white-space: normal; overflow: visible; flex: 1 1 100%; line-height: 1.4; }
 .hand-account-actions { display: flex; gap: 6px; flex-wrap: wrap; }
 .hand-account-actions .btn { min-height: 44px; }
 

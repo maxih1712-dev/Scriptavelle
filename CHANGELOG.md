@@ -1,5 +1,39 @@
 # Changelog
 
+## 2.3.0 „The Ink Update“ – Release-Kandidat (13.12.2026, Branch `claude/scriptavelle-v2`, nicht veröffentlicht)
+
+Status: Release-Kandidat. Nicht auf `main`, nicht live. Gerätetest auf einem echten iPad steht aus (Prüfliste in
+`docs/RELEASE_2.3_BERICHT.md`). Die radierbaren Stiftstriche in der .goodnotes-Datei („Scriptavelle Ink“) gibt es seit 2.2;
+neu in 2.3 sind Seitenauswahl, Papieroptionen und die übrigen Punkte unten.
+
+### Goodnotes
+- Seitenauswahl für die radierbare Datei: „Alle Seiten“, „Aktuelle Seite“ oder „Seiten auswählen“ (z. B. „1–3, 5“) mit
+  Meldung direkt am Feld (leer, ungültig, nicht vorhanden, doppelt). Dateiname nennt die Seiten („Titel - Seiten 2, 4“).
+- Papier nur für den Export: „Wie im Blatt“, „Weiß“ oder „Ohne Linien“.
+- Fortschritt „Seite x von y“ mit „Abbrechen“; nach dem Abbruch kommt keine verspätete Datei. Schutz vor Doppeltipp.
+
+### Startseite (nur die fünf freigegebenen Stellen)
+- Profilring in der angemeldeten Ansicht wieder rund (war 36 × 44 statt 36 × 36).
+- Letzter Satz im Hero, Text der Karte „Export für Goodnotes“, Schritt 3 und kleine Radierer-Demo im Abschnitt „Gemacht fürs iPad“,
+  FAQ und veraltete Aussagen zum Export („als PDF teilen“).
+
+### Einfügen und Schnellstart
+- „Text einfügen“ in der Übersicht zeigt eine Vorschau mit Titel, Fach, Handschrift und Papier; von dort direkt
+  „Für Goodnotes teilen“, „PDF speichern“ oder „Im Editor bearbeiten“. Das Dokument entsteht erst mit einer Aktion, genau eines.
+- Smart Paste: Komma nach Formeln bleibt Text, einzelne Formeln wie NH₃ werden erkannt, Fußnoten-Sternchen bleiben erhalten.
+- „Formatierung optimieren“ heißt jetzt „Text bereinigen“ und schlägt zusätzlich Chat-Einleitungen und Hilfsangebote zum
+  Entfernen vor – jede Zeile einzeln wählbar, mit Vorschau und Rückgängig. Alles lokal.
+
+### Komfort
+- Automatische Dokumentnamen aus Überschrift oder erstem Satz, mit Fach („Biologie – Zellatmung“). Manuelle Titel bleiben.
+- „Als Vorgabe für „Fach“ speichern“ im Editor: neue Blätter im Ordner übernehmen Handschrift, Papier und bevorzugten Export.
+- Nach der ersten eigenen Handschrift (ohne Konto) ein einmaliger Hinweis auf das kostenlose Konto, „Später“ wird gemerkt.
+- Einmalige Vorstellung „Neu in Scriptavelle 2.3“ für bestehende Nutzer, erneut aufrufbar in den Einstellungen.
+
+### Behoben während der Abnahme
+- Konto-Hinweis wurde einzeilig abgeschnitten, jetzt mit Umbruch.
+- Papierangabe im Schnellstart nannte die Vorlage („Liniert 8 mm“), auch wenn das Fach kariertes Papier vorgibt.
+
 ## 2.2.2 – veröffentlicht am 13.12.2026 (`main` = `7ce4ec9`)
 
 - Radierbare .goodnotes-Datei: Papier und Schrift passen jetzt im Maßstab zusammen. Bisher zeigte Goodnotes das Papier

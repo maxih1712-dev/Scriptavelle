@@ -2,7 +2,7 @@
 
 > **Zuerst lesen.** Diese Datei ist der Einstiegspunkt, um nahtlos weiterzuarbeiten.
 
-## ★ In Arbeit: Scriptavelle 2.3.0 „The Ink Update“ (Masterprompt vom 13.12.2026, Ziel Release-Kandidat)
+## ★ Release-Kandidat: Scriptavelle 2.3.0 „The Ink Update“ (Masterprompt vom 13.12.2026) – wartet auf iPad-Test und Freigabe
 
 Ausgangsstand: `main` = `7ce4ec9` (2.2.2 live), Sicherung `claude/sicherung-v2.2.2`. Entwicklung auf `claude/scriptavelle-v2`.
 Produktionsdeploy nur mit ausdrücklicher Freigabe des Owners.
@@ -19,7 +19,10 @@ Produktionsdeploy nur mit ausdrücklicher Freigabe des Owners.
 | Fachvorgaben (§14) | **erledigt (Lücke geschlossen).** Vorhanden waren Fachvorlagen (Papier+Stil) und eigene Schreibprofile (nur Handschrift). Neu: im Editor „Als Vorgabe für „Ordner“ speichern“ – übernimmt Handschrift, Papier, Schriftgröße, Tinte, Zeilenabstand, Schreibstil, Seitenränder und bevorzugten Export (Radierbar/PDF). Hinweis „Änderungen hier gelten nur für dieses Blatt“. Gespeichert als Fachprofil `source: 'subject', refId: 'sheet'` – ältere Versionen nutzen die gespeicherten Werte, nichts geht beim Sync verloren. Vererbung an Unterordner, vorhandene Dokumente unverändert. Stundenplan (P3): nicht umgesetzt. |
 | Konto-Hinweis (§15) | **erledigt.** Nach dem ersten Speichern einer eigenen Handschrift (Zeichnen oder Vorlage), nur ohne Konto und nur wenn Konten verfügbar: „Deine Handschrift ist auf diesem Gerät gespeichert. Mit einem kostenlosen Konto …“ mit „Kostenloses Konto erstellen“ / „Später“; höchstens einmal je Gerät (`scriptavelle.handAccountHint.v1`). |
 | Update-Vorstellung (§16) | **erledigt.** Karte an der Stelle der Dashboard-Empfehlung (nie beides), nur für bestehende Nutzer (eigenes Dokument älter als der erste Start von 2.3 auf dem Gerät), nicht während Einfügen/Schnellstart, nicht auf Startseite oder beim direkten Dokumenteinstieg. „Ausprobieren“ öffnet das zuletzt bearbeitete Dokument mit Goodnotes-Dialog auf „Seiten auswählen“, „Schließen“ speichert `prefs.updateIntroSeen = '2.3'` (mit Konto synchronisiert, Zusammenführung nimmt die höhere Version). Erneut aufrufbar: Einstellungen → Über → „Neu in Scriptavelle 2.3“. Bild: `docs/screenshots/2.3/update-vorstellung-ipad.png`. |
-| Abnahme, Testdateien, RC (§21/24) | offen |
+| Abnahme, Testdateien, RC (§18–21/24) | **erledigt.** Version 2.3.0 (`package.json`; Service-Worker-Cache über Inhalts-Hash), `CHANGELOG.md`, Bericht `docs/RELEASE_2.3_BERICHT.md`. Fünf Testdateien über den echten Exportweg in `docs/goodnotes/2.3/`, mit Decoder geprüft (Seiten 2+4 bzw. 3 richtig, Maßstab 11/6, Tabelle wie Vorschau/PDF). Viewports 768–1024 hoch/quer (WebKit) ohne Überlauf. Leistung 1/5/15/30 Seiten: .goodnotes 0,5/0,8/1,3/2,1 s (Chromium). Versionswechsel 2.2.2 → 2.3.0: Dokumente bleiben, Update-Vorstellung erscheint. Konto-Hinweis und Fachvorgabe im Browser geprüft; dabei behoben: Hinweistext abgeschnitten (`platform.css`), Papierangabe im Schnellstart (`paperLabel`, Test `paperLabel.test.ts`). Prüfungen: tsc ✓, oxlint 0 Fehler, Unit 261 ✓, E2E 63 ✓, Konto-E2E 39 ✓. |
+
+**Nächster Schritt:** Owner testet auf dem iPad (Prüfliste im Bericht, Abschnitt 4). Danach – nur mit ausdrücklicher Freigabe – `claude/scriptavelle-v2` nach `main` (vorher Sicherungsbranch `claude/sicherung-v2.2.2` = `7ce4ec9` ist schon da).
+Offen/verschoben: Gerätetests, native Ausschnitte und Stundenplan (P3), integrierte KI.
 
 Lokale Testumgebung starten: `su postgres -c "/usr/lib/postgresql/16/bin/pg_ctl -D /var/lib/postgresql/sv-test -o '-p 54329 -k /tmp' start"`,
 dann `PGHOST=/tmp PGPORT=54329 PGUSER=postgres bash scripts/local-backend.sh` und `npm run test:e2e:account`.

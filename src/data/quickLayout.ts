@@ -36,7 +36,14 @@ const PATTERN_LABEL: Record<string, string> = { lined: 'Liniert', grid: 'Kariert
 
 /** Kurze Papierbezeichnung für die Vorschau, z. B. „Kariert 5 mm“. */
 export function paperLabel(s: Settings): string {
+  // Vorlagenname nur, wenn das Blatt noch zur Vorlage passt (Muster und Abstände)
   const p = PAPER_PRESETS.find((x) => x.id === s.paperPreset);
-  if (p) return p.label;
-  return PATTERN_LABEL[s.pattern] ?? 'Eigenes Papier';
+  const v = p?.values as Partial<Settings> | undefined;
+  if (p && v && (v.pattern === undefined || v.pattern === s.pattern) && (s.pattern !== 'lined' || v.lineSpacing === undefined || v.lineSpacing === s.lineSpacing) && (s.pattern === 'lined' || s.pattern === 'blank' || v.gridSize === undefined || v.gridSize === s.gridSize)) return p.label;
+  const base = PATTERN_LABEL[s.pattern] ?? 'Eigenes Papier';
+  if (s.pattern === 'lined') return `${base} ${fmtMm(s.lineSpacing)} mm`;
+  if (s.pattern === 'grid' || s.pattern === 'dots') return `${base} ${fmtMm(s.gridSize)} mm`;
+  return base;
 }
+
+const fmtMm = (n: number) => String(Math.round(n * 10) / 10).replace('.', ',');
