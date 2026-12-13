@@ -331,20 +331,20 @@ const GN_OPTIONS: GoodnotesOption[] = [
   { id: 'selection', title: 'Ausgewählter Bereich als Bild', desc: 'Einen Ausschnitt markieren, z. B. eine einzelne Aufgabe.' },
 ];
 
-type GnPages = 'all' | 'current' | 'list';
+export type GnPages = 'all' | 'current' | 'list';
 const GN_PAPER_OPTIONS: { value: GnPaper; label: string }[] = [
   { value: 'original', label: 'Wie im Blatt' },
   { value: 'white', label: 'Weiß' },
   { value: 'plain', label: 'Ohne Linien' },
 ];
 
-export function GoodnotesSheet({ getLayout, currentPage, pageCount, baseName, selection, onClose, onStartSelect }: Common & { onStartSelect: () => void }) {
+export function GoodnotesSheet({ getLayout, currentPage, pageCount, baseName, selection, onClose, onStartSelect, initialPages = 'all' }: Common & { onStartSelect: () => void; initialPages?: GnPages }) {
   const [status, setStatus] = useState<Status>(null);
   const share = canShareFiles();
   const hasSel = !!selection && selection.rect.w > 4 && selection.rect.h > 4;
   const page = Math.min(currentPage, pageCount - 1);
   // Seitenauswahl und Papier gelten nur für diesen Export (keine Übernahme in andere Dokumente)
-  const [gnPages, setGnPages] = useState<GnPages>('all');
+  const [gnPages, setGnPages] = useState<GnPages>(pageCount > 1 ? initialPages : 'all');
   const [gnList, setGnList] = useState('');
   const [gnPaper, setGnPaper] = useState<GnPaper>('original');
   const [progress, setProgress] = useState<{ done: number; total: number } | null>(null);

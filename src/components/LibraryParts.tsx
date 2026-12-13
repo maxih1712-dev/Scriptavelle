@@ -5,7 +5,7 @@ import { FOLDER_COLORS, FOLDER_ICONS, wouldCycle, type DocRecord, type FolderCol
 import { docThumb } from '../render/docThumb';
 import { FOLDER_COLOR_HEX, FOLDER_COLOR_LABEL, FOLDER_ICON_LABEL, FolderGlyph } from './FolderIcon';
 import { Dialog } from './ui';
-import { SUBJECT_PROFILES, type FolderProfile } from '../data/folderProfiles';
+import { isSheetProfile, SUBJECT_PROFILES, type FolderProfile } from '../data/folderProfiles';
 import type { HandPreset } from '../data/prefs';
 
 export function Menu({
@@ -142,6 +142,7 @@ export interface FolderDraft {
 /** Wert der Profil-Auswahl für ein gespeichertes Profil. */
 export function profileChoice(p: FolderProfile | null | undefined, presets: readonly HandPreset[]): string {
   if (!p) return '';
+  if (isSheetProfile(p)) return 'keep';
   if (p.source === 'subject') return `subject:${p.refId}`;
   return presets.some((x) => x.id === p.refId) ? `preset:${p.refId}` : 'keep';
 }
@@ -223,7 +224,7 @@ export function FolderDialog({
           <span>Schreibprofil für neue Blätter</span>
           <select className="select" value={d.profile ?? ''} onChange={(e) => setD({ ...d, profile: e.target.value })} data-field="folder-profile">
             <option value="">{inheritedLabel ? `Wie übergeordneter Ordner (${inheritedLabel})` : 'Kein Fachprofil – persönlicher Standard'}</option>
-            {currentProfile && d.profile === 'keep' && <option value="keep">{currentProfile.label} (gelöscht – zuletzt gespeicherte Werte)</option>}
+            {currentProfile && d.profile === 'keep' && <option value="keep">{isSheetProfile(currentProfile) ? `${currentProfile.label} (aus einem Blatt übernommen)` : `${currentProfile.label} (gelöscht – zuletzt gespeicherte Werte)`}</option>}
             <optgroup label="Fachvorlagen">
               {SUBJECT_PROFILES.map((sp) => (
                 <option key={sp.id} value={`subject:${sp.id}`}>

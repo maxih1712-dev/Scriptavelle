@@ -4,7 +4,7 @@
 // oder in Ordner ziehen, mehrfach auswählen und über den Versionsverlauf
 // zurücksetzen.
 
-import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode, type DragEvent, type MouseEvent, type PointerEvent as ReactPointerEvent } from 'react';
+import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode, type DragEvent, type MouseEvent, type PointerEvent as ReactPointerEvent } from 'react';
 import { useAuth } from '../backend/auth';
 import { markRestore } from '../backend/sync';
 import { BRAND } from '../branding/brand';
@@ -22,7 +22,11 @@ import { isHosted } from '../platform';
 import { isStandalone } from '../start';
 import { Dialog } from '../components/ui';
 import { PasteSheet, type PasteReason } from '../components/PasteSheet';
-import { createFromPastedText, readClipboardText } from '../data/quick';
+import { readClipboardText } from '../data/quick';
+import { UpdateIntroCard } from '../components/UpdateIntro';
+import { dismissUpdateIntro, shouldShowUpdateIntro, TRY_PAGES_KEY, UPDATE_INTRO_VERSION } from '../data/updateIntro';
+
+const QuickSheet = lazy(() => import('../components/QuickSheet'));
 import { VersionsDialog } from '../components/VersionsDialog';
 import { openNewDoc } from '../data/actions';
 import {
@@ -169,6 +173,7 @@ export function Dashboard({ view }: { view: string }) {
   const importRef = useRef<HTMLInputElement>(null);
   const layoutMode = prefs.dashboardView;
   const [pasteSheet, setPasteSheet] = useState<PasteReason | null>(null);
+  const [quickText, setQuickText] = useState<string | null>(null);
   const pasting = useRef(false);
 
   const setSort = (s: Sort) => {
@@ -252,6 +257,8 @@ export function Dashboard({ view }: { view: string }) {
   const hasProfile = prefs.handPresets.length > 0 || hands.some((h) => h.id.startsWith('hand:'));
   /** Web-App ohne eigene Dokumente: vermutlich gerade aus Safari gewechselt */
   const standaloneEmpty = lib.loaded && !hasOwn && isStandalone();
+  // Update-Vorstellung 2.3: nur in der Bibliothek, nur für bestehende Nutzer, nicht während Einfügen/Schnellstart
+  const showUpdateIntro = lib.loaded && prefs.updateIntroSeen !== UPDATE_INTRO_VERSION && !pasteSheet && quickText === null && shouldShowUpdateIntro(lib.docs);
   const backup = useBackup((text) => setToast({ text }));
   const pinned = useMemo(() => live.filter((d) => d.pinned), [live]);
   const favorites = useMemo(() => live.filter((d) => d.favorite).sort((a, b) => b.updatedAt - a.updatedAt), [live]);
@@ -274,20 +281,19 @@ export function Dashboard({ view }: { view: string }) {
     pasting.current = true;
     try {
       const r = await readClipboardText();
-      if (r.status === 'ok') {
-        const d = await createFromPastedText(r.text, { folderId });
-        navigate(routes.doc(d.id));
-      } else setPasteSheet(r.status);
+      // Schnellstart (§12): erst Vorschau, ein Dokument entsteht erst mit der gewählten Aktion
+      if (r.status === 'ok') setQuickText(r.text);
+      else setPasteSheet(r.status);
     } finally {
       pasting.current = false;
     }
   };
-  const submitPaste = async (text: string) => {
-    const d = await createFromPastedText(text, { folderId });
+  const submitPaste = (text: string) => {
     setPasteSheet(null);
-    navigate(routes.doc(d.id));
+    setQuickText(text);
   };
   const cancelPaste = useCallback(() => setPasteSheet(null), []);
+  const closeQuick = useCallback(() => setQuickText(null), []);
 
   // ---------- Aktionen ----------
   const remove = async (ids: string[]) => {
@@ -893,7 +899,28 @@ export function Dashboard({ view }: { view: string }) {
                 )}
               </section>
 
-              {standaloneEmpty ? <SafariMoveCard onImport={backup.pick} /> : <DashRecommendation hasOwn={hasOwn} hasProfile={hasProfile} />}
+              {standaloneEmpty ? (
+                <SafariMoveCard onImport={backup.pick} />
+              ) : showUpdateIntro ? (
+                <UpdateIntroCard
+                  onClose={dismissUpdateIntro}
+                  onTry={
+                    lastOwn
+                      ? () => {
+                          dismissUpdateIntro();
+                          try {
+                            sessionStorage.setItem(TRY_PAGES_KEY, lastOwn.id);
+                          } catch {
+                            /* ohne Speicher öffnet sich nur das Dokument */
+                          }
+                          navigate(routes.doc(lastOwn.id));
+                        }
+                      : null
+                  }
+                />
+              ) : (
+                <DashRecommendation hasOwn={hasOwn} hasProfile={hasProfile} />
+              )}
 
               {pinned.length > 0 && (
                 <section className="dash-section" aria-labelledby="h-pin">
@@ -1162,7 +1189,25 @@ export function Dashboard({ view }: { view: string }) {
           </button>
         </div>
       )}
-      {pasteSheet && <PasteSheet reason={pasteSheet} onCancel={cancelPaste} onSubmit={(t) => void submitPaste(t)} />}
+      {pasteSheet && <PasteSheet reason={pasteSheet} onCancel={cancelPaste} onSubmit={submitPaste} />}
+      {quickText !== null && (
+        <Suspense fallback={null}>
+          <QuickSheet
+            text={quickText}
+            folders={lib.folders.filter((f) => !f.deletedAt)}
+            initialFolderId={folderId}
+            onClose={closeQuick}
+            onOpenDoc={(d) => {
+              setQuickText(null);
+              navigate(routes.doc(d.id));
+            }}
+            onDone={(text) => {
+              setQuickText(null);
+              setToast({ text });
+            }}
+          />
+        </Suspense>
+      )}
 
       {prompt?.kind === 'rename-doc' && (
         <NameDialog

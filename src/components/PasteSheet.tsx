@@ -63,7 +63,7 @@ export function PasteSheet({ reason, onCancel, onSubmit }: { reason: PasteReason
         }}
       />
       <p className="hint" id="paste-why">
-        {ready ? 'Scriptavelle legt daraus ein neues Dokument an.' : `Mit Tastatur: ${apple() ? '⌘ + V' : 'Strg + V'}. „Übernehmen“ wird aktiv, sobald Text im Feld steht.`}
+        {ready ? 'Danach siehst du eine Vorschau und kannst direkt für Goodnotes teilen.' : `Mit Tastatur: ${apple() ? '⌘ + V' : 'Strg + V'}. „Übernehmen“ wird aktiv, sobald Text im Feld steht.`}
       </p>
     </Dialog>
   );

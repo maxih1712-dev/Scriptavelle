@@ -1,7 +1,7 @@
 import { lineSpacingOptions, normalizeLineSpacing, FORMAT_OPTIONS } from '../engine/paper';
 import { DEFAULT_SETTINGS, HAND_PRESETS, INK_COLORS, PAPER_KEYS, PAPER_PRESETS, PENS, PRESET_KEYS, STYLE_PRESETS } from '../engine/settings';
 import { newId, setPrefs, usePrefs } from '../data/prefs';
-import { useState } from 'react';
+import { useState, type ReactNode } from 'react';
 import type { MarginKind, PageNumberPos, PatternKind, Settings } from '../engine/types';
 import type { FontEntry } from '../fonts/manager';
 import { BUILTIN_FONTS } from '../fonts/registry';
@@ -15,6 +15,8 @@ interface Props {
   /** Schriftauswahl (Bottom Sheet / Seitenleiste) öffnen. */
   onOpenFonts: () => void;
   detectedCount: number;
+  /** Hinweis, ob Änderungen für das Blatt oder das Fach gelten (2.3) */
+  scope?: ReactNode;
 }
 
 const HAND_KEYS = ['naturalness', 'irregularity', 'slant', 'sizeVariation', 'letterSpacing', 'wordSpacing', 'baselineWobble', 'inkIntensity', 'speed', 'pressure'] as const;
@@ -86,7 +88,7 @@ function SeedField({ seed, onChange }: { seed: number; onChange: (seed: number) 
   );
 }
 
-export function SettingsPanel({ settings: s, fonts, onChange, onOpenFonts, detectedCount }: Props) {
+export function SettingsPanel({ settings: s, fonts, onChange, onOpenFonts, detectedCount, scope }: Props) {
   const prefs = usePrefs();
   const [presetName, setPresetName] = useState('');
   const [paperName, setPaperName] = useState('');
@@ -97,6 +99,7 @@ export function SettingsPanel({ settings: s, fonts, onChange, onOpenFonts, detec
 
   return (
     <div className="settings">
+      {scope}
       <Section title="Handschrift" open id="sec-font">
         <FontSummary fonts={fonts} settings={s} onOpen={onOpenFonts} onSelect={(fontId) => onChange(fontSelectPatch(s, fontId))} />
       </Section>

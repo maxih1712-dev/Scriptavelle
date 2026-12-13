@@ -10,6 +10,7 @@ import type { Settings } from '../engine/types';
 import { DOCS, FOLDERS, tx } from '../storage';
 import { BUILTIN_FONTS } from '../fonts/registry';
 import { getPrefs, newId } from './prefs';
+import { autoTitle, isSubjectName } from './autoTitle';
 import { effectiveProfile } from './folderProfiles';
 
 export interface DocRecord {
@@ -310,6 +311,41 @@ export function titleFromText(text: string): string {
   return (first || 'Ohne Titel').slice(0, 60);
 }
 
+/** Bekanntes Fach eines Ordners: eigener Name oder Name eines Elternordners, wenn er ein Schulfach ist,
+ * sonst die Bezeichnung einer Fachvorlage (z. B. „Mathematik“). */
+export function subjectForFolder(folderId: string | null | undefined): string | null {
+  let id = folderId ?? null;
+  for (let depth = 0; id && depth < 8; depth++) {
+    const f = folders.get(id);
+    if (!f || f.deletedAt) break;
+    if (isSubjectName(f.name)) return f.name.trim();
+    id = f.parentId ?? null;
+  }
+  if (!folderId) return null;
+  const st = effectiveProfile(folderId, getPrefs(), (x) => folders.get(x)?.parentId);
+  return st && st.profile.source === 'subject' && isSubjectName(st.profile.label) ? st.profile.label : null;
+}
+
+/**
+ * Neuer automatischer Titel nach einer Textänderung. Dokumente, deren Titel noch nach der
+ * früheren Regel (erste Zeile) entstanden ist, behalten diese Regel – vorhandene Bibliotheken
+ * ändern sich nicht rückwirkend. Manuell vergebene Titel prüft der Aufrufer (`titleLocked`).
+ */
+export function nextAutoTitle(cur: Pick<DocRecord, 'title' | 'text' | 'folderId' | 'createdAt'>, text: string, folderId: string | null = cur.folderId): string {
+  const created = new Date(cur.createdAt || Date.now());
+  const subjOld = subjectForFolder(cur.folderId);
+  const subjNow = folderId === cur.folderId ? subjOld : subjectForFolder(folderId);
+  const newRule = cur.title === autoTitle(cur.text, subjOld, created) || cur.title === autoTitle(cur.text, subjNow, created);
+  if (!newRule && cur.title === titleFromText(cur.text)) return titleFromText(text);
+  return autoTitle(text, subjNow, created);
+}
+
+/** Bevorzugtes Exportformat des Fachordners (oder seines nächsten Elternordners mit Profil). */
+export function folderExportFormat(folderId: string | null | undefined): 'native' | 'doc' | null {
+  if (!folderId) return null;
+  return effectiveProfile(folderId, getPrefs(), (id) => folders.get(id)?.parentId)?.profile.exportFormat ?? null;
+}
+
 /** Darstellungsvorgaben des Fachordners (oder seines nächsten Elternordners mit Profil), sonst null. */
 export function folderProfileFor(folderId: string | null | undefined): Partial<Settings> | null {
   if (!folderId) return null;
@@ -341,7 +377,7 @@ export async function createDoc(init: Partial<DocRecord> = {}, opts: { keepId?: 
     ...init,
     ownerId: init.ownerId !== undefined ? init.ownerId : activeUser,
     id: opts.keepId && typeof init.id === 'string' && UUID_RE.test(init.id) && !docs.has(init.id) ? init.id : newId(),
-    title: init.title ?? (init.text ? titleFromText(init.text) : 'Ohne Titel'),
+    title: init.title ?? autoTitle(init.text ?? '', subjectForFolder(init.folderId), new Date(now)),
     settings,
     createdAt: now,
     updatedAt: now,
@@ -377,7 +413,8 @@ export async function updateDoc(id: string, patch: Partial<DocRecord>, opts: { t
     updatedAt: opts.touch === false ? cur.updatedAt : (patch.updatedAt ?? Date.now()),
     dirty,
   };
-  if (!next.titleLocked && patch.text !== undefined) next.title = titleFromText(next.text);
+  // Vom anderen Gerät mitgelieferte Titel bleiben erhalten; sonst Titel nach der Regel dieses Dokuments
+  if (!next.titleLocked && patch.text !== undefined && !(opts.fromSync && patch.title !== undefined)) next.title = nextAutoTitle(cur, next.text, next.folderId);
   docs.set(id, next);
   emit();
   try {

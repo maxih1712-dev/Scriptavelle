@@ -1,4 +1,6 @@
-import { useState } from 'react';
+import { useCallback, useState } from 'react';
+import { UpdateIntroBody } from '../components/UpdateIntro';
+import { dismissUpdateIntro, UPDATE_INTRO_VERSION } from '../data/updateIntro';
 import { BRAND } from '../branding/brand';
 import { BrandLogo } from '../components/Brand';
 import { Dialog, Segmented, Toggle } from '../components/ui';
@@ -18,6 +20,11 @@ import { replayIntro } from '../intro/introControl';
 export function SettingsPage() {
   const prefs = usePrefs();
   const [confirmClear, setConfirmClear] = useState(false);
+  const [whatsNew, setWhatsNew] = useState(false);
+  const closeWhatsNew = useCallback(() => {
+    setWhatsNew(false);
+    dismissUpdateIntro();
+  }, []);
   const [msg, setMsg] = useState<string | null>(null);
   const auth = useAuth();
   const cfg = useRemoteConfig();
@@ -189,7 +196,23 @@ export function SettingsPage() {
             <button type="button" className="btn btn-secondary" onClick={() => navigate(routes.about())}>
               Über Scriptavelle
             </button>
+            <button type="button" className="btn btn-ghost" onClick={() => setWhatsNew(true)} data-action="update-intro">
+              Neu in Scriptavelle {UPDATE_INTRO_VERSION}
+            </button>
           </div>
+          {whatsNew && (
+            <Dialog
+              title={`Neu in Scriptavelle ${UPDATE_INTRO_VERSION}`}
+              onClose={closeWhatsNew}
+              footer={
+                <button type="button" className="btn btn-primary" onClick={closeWhatsNew} data-autofocus>
+                  Schließen
+                </button>
+              }
+            >
+              <UpdateIntroBody />
+            </Dialog>
+          )}
           <p className="links">
             <a href={`#/${routes.legal('impressum')}`}>Impressum</a> · <a href={`#/${routes.legal('datenschutz')}`}>Datenschutz</a> ·{' '}
             <a href={`#/${routes.legal('nutzungsbedingungen')}`}>Nutzungsbedingungen</a>

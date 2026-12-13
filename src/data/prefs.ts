@@ -61,6 +61,8 @@ export interface Prefs {
   dashboardView: 'grid' | 'list';
   /** Fachordner: Standard-Schreibprofil je Ordner-ID (§14A). */
   folderProfiles: Record<string, FolderProfile>;
+  /** Hauptversion, deren Update-Vorstellung gesehen oder geschlossen wurde (z. B. „2.3“). */
+  updateIntroSeen: string;
   /** Zeitpunkt der letzten Änderung (ms) – für die Synchronisierung. */
   updatedAt: number;
 }
@@ -82,6 +84,7 @@ export const DEFAULT_PREFS: Prefs = {
   errorReports: false,
   dashboardView: 'grid',
   folderProfiles: {},
+  updateIntroSeen: '',
   updatedAt: 0,
 };
 
@@ -140,6 +143,7 @@ export function sanitizePrefs(v: unknown): Prefs {
     errorReports: o.errorReports === true,
     dashboardView: o.dashboardView === 'list' ? 'list' : 'grid',
     folderProfiles: sanitizeFolderProfiles(o.folderProfiles),
+    updateIntroSeen: typeof o.updateIntroSeen === 'string' && /^\d{1,2}\.\d{1,2}$/.test(o.updateIntroSeen) ? o.updateIntroSeen : '',
     updatedAt: typeof o.updatedAt === 'number' ? o.updatedAt : 0,
   };
 }

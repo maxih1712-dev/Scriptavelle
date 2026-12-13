@@ -80,3 +80,34 @@ describe('Dokumente', () => {
     expect(d.deletedAt).toBeNull();
   });
 });
+
+describe('Dokumentnamen 2.3 (§13)', () => {
+  it('neues Dokument im Fachordner: „Fach – Thema“, folgt dem Text', async () => {
+    const f = await D.createFolder('Biologie');
+    const d = await D.createDoc({ text: 'Natürlich, hier ist deine Antwort:\n\n# Zellatmung', folderId: f.id });
+    expect(d.title).toBe('Biologie – Zellatmung');
+    await D.updateDoc(d.id, { text: '# Fotosynthese' });
+    expect(D.getDoc(d.id)?.title).toBe('Biologie – Fotosynthese');
+  });
+  it('leeres neues Dokument: neutrale Bezeichnung mit Datum, danach Thema', async () => {
+    const d = await D.createDoc({});
+    expect(d.title).toMatch(/^Notiz vom \d\d\.\d\d\.\d{4}$/);
+    await D.updateDoc(d.id, { text: '## Logarithmen' });
+    expect(D.getDoc(d.id)?.title).toBe('Logarithmen');
+  });
+  it('alte Dokumente behalten die bisherige Regel (keine rückwirkende Änderung)', async () => {
+    const f = await D.createFolder('Geschichte');
+    // so hat 2.2 benannt: erste Zeile, ohne Fach
+    const d = await D.createDoc({ text: '**Aufgabe 2:** Mauerbau', title: 'Aufgabe 2: Mauerbau', folderId: f.id });
+    await D.updateDoc(d.id, { text: '**Aufgabe 3:** Mauerfall' });
+    expect(D.getDoc(d.id)?.title).toBe('Aufgabe 3: Mauerfall');
+  });
+  it('manuelle Titel bleiben – auch nach erneutem Einfügen und Synchronisieren', async () => {
+    const d = await D.createDoc({ text: '# A', title: 'Mein Titel', titleLocked: true });
+    await D.updateDoc(d.id, { text: '# B' });
+    expect(D.getDoc(d.id)?.title).toBe('Mein Titel');
+    const e = await D.createDoc({ text: '# A' });
+    await D.updateDoc(e.id, { text: '# B', title: 'Titel vom iPad', dirty: false }, { fromSync: true });
+    expect(D.getDoc(e.id)?.title).toBe('Titel vom iPad');
+  });
+});

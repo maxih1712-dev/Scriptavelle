@@ -32,7 +32,19 @@ export interface FolderProfile {
   /** Kopie der Werte zum Zeitpunkt der Zuweisung (Fallback) */
   values: Partial<Settings>;
   updatedAt: number;
+  /** Bevorzugtes Exportformat für Blätter dieses Fachs (2.3): radierbar (.goodnotes) oder PDF */
+  exportFormat?: FolderExportFormat;
 }
+
+export type FolderExportFormat = 'native' | 'doc';
+
+/**
+ * Kennung für „Darstellung eines Blatts als Fachvorgabe übernommen“ (2.3). Bewusst als Quelle
+ * 'subject' gespeichert: ältere Versionen kennen die Kennung nicht und verwenden dann die
+ * gespeicherten Werte – nichts geht beim Synchronisieren verloren.
+ */
+export const SHEET_REF = 'sheet';
+export const isSheetProfile = (p: FolderProfile | null | undefined) => !!p && p.source === 'subject' && p.refId === SHEET_REF;
 
 const paper = (id: string): Partial<Settings> => ({ ...PAPER_PRESETS.find((p) => p.id === id)?.values, paperPreset: id });
 const style = (id: string): Partial<Settings> => ({ ...STYLE_PRESETS.find((p) => p.id === id)?.values, stylePreset: id, handPreset: 'eigen' });
@@ -58,6 +70,11 @@ export function profileValues(v: Partial<Settings>): Partial<Settings> {
 export function subjectProfile(id: string, now = Date.now()): FolderProfile | null {
   const s = SUBJECT_PROFILES.find((x) => x.id === id);
   return s ? { source: 'subject', refId: s.id, label: s.label, values: profileValues(s.values), updatedAt: now } : null;
+}
+
+/** Vollständige Darstellung eines Blatts (Schrift, Papier, Größe, Tinte, Zeilenabstand, Stil, Ränder) als Fachvorgabe. */
+export function sheetProfile(label: string, settings: Partial<Settings>, exportFormat?: FolderExportFormat, now = Date.now()): FolderProfile {
+  return { source: 'subject', refId: SHEET_REF, label: label.slice(0, 80), values: profileValues(settings), updatedAt: now, ...(exportFormat ? { exportFormat } : {}) };
 }
 
 export function presetProfile(p: HandPreset, now = Date.now()): FolderProfile {
@@ -105,6 +122,7 @@ export function sanitizeFolderProfiles(v: unknown): Record<string, FolderProfile
       label: o.label.slice(0, 80),
       values: profileValues((o.values && typeof o.values === 'object' ? o.values : {}) as Partial<Settings>),
       updatedAt: typeof o.updatedAt === 'number' ? o.updatedAt : 0,
+      ...(o.exportFormat === 'native' || o.exportFormat === 'doc' ? { exportFormat: o.exportFormat } : {}),
     };
   }
   return out;

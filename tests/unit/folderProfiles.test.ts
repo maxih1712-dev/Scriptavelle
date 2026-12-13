@@ -114,3 +114,35 @@ describe('Synchronisierung der Fachprofile', () => {
     expect(m.folderProfiles.y.refId).toBe('sprachen');
   });
 });
+
+describe('Fachvorgabe aus einem Blatt (2.3, §14)', () => {
+  const sheet = {
+    fontId: 'schulschrift', sizePct: 112, inkColor: '#0b1f5c', lineSpacing: 10, pattern: 'grid', gridSize: 5, paperPreset: 'kariert5',
+    stylePreset: 'math', handPreset: 'eigen', pageMargins: { top: 22, bottom: 18, left: 20, right: 16 }, seed: 4711,
+  } as const;
+  it('übernimmt alle acht Darstellungsoptionen und das Exportformat für neue Blätter', async () => {
+    const f = await D.createFolder('Mathematik');
+    setProfile(f.id, F.sheetProfile('Mathematik', sheet as never, 'doc'));
+    const d = await D.createDoc({ folderId: f.id });
+    expect(d.settings).toMatchObject({ fontId: 'schulschrift', sizePct: 112, inkColor: '#0b1f5c', lineSpacing: 10, pattern: 'grid', stylePreset: 'math', pageMargins: { top: 22, bottom: 18, left: 20, right: 16 } });
+    expect(d.settings.seed).not.toBe(4711);
+    expect(D.folderExportFormat(f.id)).toBe('doc');
+  });
+  it('Unterordner erben Vorgabe und Exportformat; vorhandene Dokumente bleiben unverändert', async () => {
+    const f = await D.createFolder('Deutsch');
+    const old = await D.createDoc({ folderId: f.id, text: 'alt' });
+    const sub = await D.createFolder('Aufsätze', { parentId: f.id });
+    setProfile(f.id, F.sheetProfile('Deutsch', sheet as never, 'native'));
+    expect(D.folderExportFormat(sub.id)).toBe('native');
+    expect(D.getDoc(old.id)?.settings.fontId).toBe(old.settings.fontId);
+  });
+  it('bleibt beim Synchronisieren erhalten – auch ältere Versionen kennen die Quelle „subject“', () => {
+    const p = F.sheetProfile('Geschichte', sheet as never, 'doc', 5);
+    expect(p.source).toBe('subject');
+    const back = F.sanitizeFolderProfiles(JSON.parse(JSON.stringify({ x: p })));
+    expect(back.x).toEqual(p);
+    expect(F.isSheetProfile(back.x)).toBe(true);
+    // ältere Versionen: unbekannte Kennung → gespeicherte Werte
+    expect(F.profileState(back.x, []).values).toMatchObject({ fontId: 'schulschrift', lineSpacing: 10 });
+  });
+});

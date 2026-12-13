@@ -333,17 +333,44 @@ async function suite(label, browserType, ctxOpts) {
     }
   });
 
-  await check('Übersicht: „Text einfügen“ legt genau ein Dokument an', async () => {
+  await check('Übersicht: „Text einfügen“ → Schnellstart; Abbrechen hinterlässt nichts, Editor übernimmt genau einen Text', async () => {
     await page.goto(BASE + '#/start');
-    await page.locator('[data-action="paste"]').click();
-    // Testbrowser erlauben keinen Zwischenablage-Zugriff → Einfügefeld
-    const sheet = page.getByRole('dialog', { name: 'Text einfügen' });
-    await sheet.waitFor({ timeout: 5000 });
-    const submit = sheet.locator('[data-action="paste-submit"]');
-    assert(await submit.isDisabled(), '„Übernehmen“ ist ohne Text aktiv');
-    await sheet.locator('#paste-field').fill('# Eingefügt\n\nAus der Zwischenablage.');
-    await submit.click();
+    const countDocs = () => page.evaluate(() => new Promise((res) => {
+      const r = indexedDB.open('schreibblatt');
+      r.onsuccess = () => {
+        const db = r.result;
+        if (!db.objectStoreNames.contains('docs')) return res(-1);
+        const c = db.transaction('docs').objectStore('docs').count();
+        c.onsuccess = () => res(c.result);
+      };
+      r.onerror = () => res(-1);
+    }));
+    const before = await countDocs();
+    const openSheet = async (text) => {
+      await page.locator('[data-action="paste"]').click();
+      // Testbrowser erlauben keinen Zwischenablage-Zugriff → Einfügefeld
+      const sheet = page.getByRole('dialog', { name: 'Text einfügen' });
+      await sheet.waitFor({ timeout: 5000 });
+      const submit = sheet.locator('[data-action="paste-submit"]');
+      assert(await submit.isDisabled(), '„Übernehmen“ ist ohne Text aktiv');
+      await sheet.locator('#paste-field').fill(text);
+      await submit.click();
+      const quick = page.locator('.quick-sheet');
+      await quick.waitFor({ timeout: 8000 });
+      await quick.locator('.qs-thumb canvas').waitFor({ timeout: 15000 });
+      return quick;
+    };
+    let quick = await openSheet('# Verworfen\n\nDas wird abgebrochen.');
+    assert((await quick.locator('[data-quick-title]').textContent()) === 'Verworfen', 'Titel in der Vorschau fehlt');
+    await quick.locator('[data-quick="cancel"]').click();
+    await quick.waitFor({ state: 'detached', timeout: 5000 });
+    assert((await countDocs()) === before, 'Abbrechen hat ein Dokument angelegt');
+    quick = await openSheet('# Eingefügt\n\nAus der Zwischenablage.');
+    const edit = quick.locator('[data-quick="editor"]');
+    await Promise.all([edit.click(), edit.click({ timeout: 500 }).catch(() => undefined)]);
     await page.waitForURL(/#\/doc\//, { timeout: 10000 });
+    await page.waitForTimeout(300);
+    assert((await countDocs()) === (before < 0 ? -1 : before + 1), 'Doppeltes Antippen hat mehr als ein Dokument angelegt');
     await page.locator('#text').waitFor({ state: 'attached', timeout: 15000 }); // Smartphone: Ansicht „Vorschau“ bleibt erhalten
     assert((await page.locator('#text').inputValue()).includes('Aus der Zwischenablage.'), 'Eingefügter Text fehlt');
   });

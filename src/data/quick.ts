@@ -7,7 +7,7 @@
 
 import { convertClipboard } from '../engine/paste';
 import { normalizeText } from '../engine/parse';
-import { DEFAULT_SETTINGS } from '../engine/settings';
+import { DEFAULT_SETTINGS, migrateSettings } from '../engine/settings';
 import type { Settings } from '../engine/types';
 import { STARTERS } from './starters';
 import { allDocs, createDoc, folderProfileFor, type DocRecord } from './docs';
@@ -51,6 +51,16 @@ export function lastProfileSettings(docs: readonly DocRecord[] = allDocs()): Set
   const { seed: _seed, ...rest } = base as Settings & { seed?: number };
   void _seed;
   return rest as Settings;
+}
+
+/**
+ * Einstellungen für den Schnellstart (§12): Fachprofil des gewählten Ordners vor dem
+ * persönlichen Standard (zuletzt bearbeitetes Blatt) vor der Werkseinstellung. Mit festem
+ * Seed, damit Vorschau, Export und das spätere Dokument identisch aussehen.
+ */
+export function quickSettings(folderId: string | null, seed: number): Settings {
+  const prof = folderProfileFor(folderId);
+  return migrateSettings({ ...lastProfileSettings(), ...(prof ?? {}), seed } as unknown as Record<string, unknown>);
 }
 
 let inFlight: Promise<DocRecord> | null = null;

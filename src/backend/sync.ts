@@ -242,6 +242,12 @@ export function sameDocContent(local: Pick<DocRecord, 'title' | 'text' | 'settin
  * entfernt hat, bleibt entfernt; was eine Seite hinzugefügt hat, kommt dazu.
  * Ohne `base` (erster Abgleich) wird vereinigt – nichts geht verloren.
  */
+const versionCmp = (a: string, b: string) => {
+  const [a1 = 0, a2 = 0] = a.split('.').map(Number);
+  const [b1 = 0, b2 = 0] = b.split('.').map(Number);
+  return a1 - b1 || a2 - b2;
+};
+
 export function mergePrefs(local: Prefs, remote: Prefs, base?: Prefs | null): Prefs {
   const merge3 = <T,>(a: T[], b: T[], o: T[] | undefined, key: (x: T) => string): T[] => {
     const ka = new Set(a.map(key));
@@ -275,6 +281,8 @@ export function mergePrefs(local: Prefs, remote: Prefs, base?: Prefs | null): Pr
     paperTemplates: merge3(local.paperTemplates, remote.paperTemplates, base?.paperTemplates, id),
     fontTweaks: tweaks,
     folderProfiles: fp,
+    // Update-Vorstellung: gesehen auf einem Gerät = gesehen im Konto
+    updateIntroSeen: [local.updateIntroSeen, remote.updateIntroSeen].sort(versionCmp).pop() ?? '',
     updatedAt: Math.max(local.updatedAt, remote.updatedAt),
   });
 }

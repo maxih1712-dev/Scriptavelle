@@ -16,6 +16,7 @@ const GoodnotesSheet = lazyPage(() => import("../components/ExportDialogs").then
 const HandwritingCreator = lazyPage(() => import("../components/HandwritingCreator").then((m) => m?.HandwritingCreator));
 const TemplateWizard = lazyPage(() => import("../components/TemplateWizard").then((m) => m?.TemplateWizard));
 const exporters = () => import("../export/exporters");
+const HAND_HINT_KEY = "scriptavelle.handAccountHint.v1";
 const raster = () => import("../export/raster");
 import { FontBrowser, type FontBrowserLayout } from "../components/FontBrowser";
 import {
@@ -52,15 +53,18 @@ import { DEFAULT_FONT_ID, FALLBACK_FONT_ID } from "../fonts/registry";
 import { drawPage } from "../render/canvas";
 import { buildSvg } from "../render/svg";
 import { isHosted } from "../platform";
-import { noteFontUsed, usePrefs } from "../data/prefs";
-import { getDoc, subscribeDocs, updateDoc, type DocRecord } from "../data/docs";
+import { noteFontUsed, setPrefs, usePrefs } from "../data/prefs";
+import { allFolders, folderExportFormat, getDoc, nextAutoTitle, subscribeDocs, updateDoc, type DocRecord } from "../data/docs";
+import { effectiveProfile, isSheetProfile, sheetProfile, type FolderExportFormat } from "../data/folderProfiles";
 import { migrateSettings } from "../engine/settings";
 import { FONTS_CHANGED } from "../fonts/manager";
 import { useAuth } from "../backend/auth";
+import { goToAccount } from "../data/authReturn";
+import { TRY_PAGES_KEY } from "../data/updateIntro";
 import { SyncBadge } from "../components/SyncBadge";
 import { AccountButton } from "../components/AccountButton";
 import { VersionsDialog } from "../components/VersionsDialog";
-import { Dialog } from "../components/ui";
+import { Dialog, Segmented } from "../components/ui";
 import { navigate, routes } from "../router";
 import { BrandMark } from "../components/Brand";
 
@@ -68,7 +72,7 @@ type Mode = "wide" | "medium" | "narrow";
 type View = "text" | "preview";
 type Modal =
   | { kind: "export" }
-  | { kind: "goodnotes" }
+  | { kind: "goodnotes"; pages?: "list" }
   | {
       kind: "formula";
       tex: string;
@@ -214,8 +218,27 @@ export function Editor({ doc }: { doc: DocRecord }) {
   const [notice, setNotice] = useState<string | null>(null);
   const [quickBusy, setQuickBusy] = useState(false);
   // „Für Goodnotes teilen“: zuletzt gewähltes Format, vorbereitete Datei, zweiter Tipp
-  const [lastGn, setLastGn] = useState(getLastGnFormat);
+  // Bevorzugtes Exportformat des Fachs (2.3) als Startwert, sonst das zuletzt gewählte Format
+  const [lastGn, setLastGn] = useState(() => folderExportFormat(doc.folderId) ?? getLastGnFormat());
   const [gnBusy, setGnBusy] = useState(false);
+  // Fachvorgabe aus diesem Blatt (2.3, §14): Ordner des Dokuments und Dialogzustand
+  const docFolder = useMemo(() => (doc.folderId ? allFolders().find((f) => f.id === doc.folderId && !f.deletedAt) : undefined), [doc.folderId]);
+  const [subjectSave, setSubjectSave] = useState<FolderExportFormat | null>(null);
+  const closeSubject = useCallback(() => setSubjectSave(null), []);
+  // Konto-Hinweis nach der ersten eigenen Handschrift (2.3, §15): höchstens einmal je Gerät,
+  // nur ohne Konto und nur, wenn Konten verfügbar sind. „Später“ wird respektiert.
+  const [handHint, setHandHint] = useState(false);
+  const offerAccountForHand = (): boolean => {
+    if (auth.status !== "signed-out") return false;
+    try {
+      if (localStorage.getItem(HAND_HINT_KEY)) return false;
+      localStorage.setItem(HAND_HINT_KEY, "shown");
+    } catch {
+      return false;
+    }
+    setHandHint(true);
+    return true;
+  };
   const [gnProgress, setGnProgress] = useState<string | null>(null);
   const gnRun = useRef<AbortController | null>(null);
   // Verlassen des Editors bricht eine laufende Erstellung ab (kein verspäteter Teilen-Dialog)
@@ -330,6 +353,23 @@ export function Editor({ doc }: { doc: DocRecord }) {
     text,
     settings,
   ]);
+
+  // „Ausprobieren“ aus der Update-Vorstellung: Goodnotes-Dialog mit „Seiten auswählen“
+  const tryPages = useRef<boolean | null>(null);
+  useEffect(() => {
+    if (tryPages.current === null) {
+      try {
+        tryPages.current = sessionStorage.getItem(TRY_PAGES_KEY) === doc.id;
+        if (tryPages.current) sessionStorage.removeItem(TRY_PAGES_KEY);
+      } catch {
+        tryPages.current = false;
+      }
+    }
+    // erst öffnen, wenn die Seitenzahl feststeht
+    if (!tryPages.current || !layout) return;
+    tryPages.current = false;
+    setModal({ kind: "goodnotes", pages: "list" });
+  }, [doc.id, layout]);
 
   // Automatisch speichern (lokal, Synchronisierung übernimmt src/sync)
   const first = useRef(true);
@@ -461,26 +501,10 @@ export function Editor({ doc }: { doc: DocRecord }) {
     }, 2500);
     return () => window.clearTimeout(t);
   }, [layout, doc.id]);
-  // Titel automatisch aus der ersten Zeile
+  // Titel automatisch (2.3: Überschrift, Fach, ohne Aufgabenpräfixe – alte Dokumente behalten ihre Regel)
   useEffect(() => {
-    if (!titleLocked)
-      setTitle(
-        text.trim()
-          ? (
-              normalizeText(text)
-                .split("\n")
-                .map((l) =>
-                  l
-                    .replace(/^#+\s*/, "")
-                    .replace(/\*\*|__|<\/?u>/g, "")
-                    .replace(/\\[([].*$/, "")
-                    .trim(),
-                )
-                .find(Boolean) ?? "Ohne Titel"
-            ).slice(0, 60)
-          : "Ohne Titel",
-      );
-  }, [text, titleLocked]);
+    if (!titleLocked) setTitle(nextAutoTitle(getDoc(doc.id) ?? doc, normalizeText(text)));
+  }, [text, titleLocked, doc]);
 
   const patchSettings = useCallback(
     (p: Partial<Settings>) => setSettings((s) => ({ ...s, ...p })),
@@ -880,6 +904,16 @@ export function Editor({ doc }: { doc: DocRecord }) {
       onChange={patchSettings}
       onOpenFonts={openFonts}
       detectedCount={detected.length}
+      scope={
+        <div className="scope-note" data-scope>
+          <p className="hint">Änderungen hier gelten nur für dieses Blatt.</p>
+          {docFolder && (
+            <button type="button" className="btn btn-ghost btn-small" onClick={() => setSubjectSave(gnFormat === "doc" ? "doc" : "native")} data-action="save-subject">
+              Als Vorgabe für „{docFolder.name}“ speichern
+            </button>
+          )}
+        </div>
+      }
     />
   );
 
@@ -1414,6 +1448,7 @@ export function Editor({ doc }: { doc: DocRecord }) {
             baseName={baseName}
             selection={selection}
             onStartSelect={() => startSelect("goodnotes")}
+            initialPages={modal.pages}
             onClose={() => {
               setLastGn(getLastGnFormat());
               setModal(null);
@@ -1449,6 +1484,7 @@ export function Editor({ doc }: { doc: DocRecord }) {
             onSaved={async (id, persisted) => {
               setModal(null);
               await refreshFonts(id);
+              if (persisted && offerAccountForHand()) return;
               setNotice(
                 persisted
                   ? "Deine eingescannte Handschrift ist gespeichert und ausgewählt."
@@ -1466,6 +1502,7 @@ export function Editor({ doc }: { doc: DocRecord }) {
             onSaved={async (id, persisted) => {
               setModal(null);
               await refreshFonts(id);
+              if (persisted && offerAccountForHand()) return;
               setNotice(
                 persisted
                   ? "Deine Handschrift ist gespeichert und ausgewählt."
@@ -1495,6 +1532,53 @@ export function Editor({ doc }: { doc: DocRecord }) {
         />
       )}
 
+      {subjectSave && docFolder && (
+        <Dialog
+          title={`Vorgabe für „${docFolder.name}“`}
+          onClose={closeSubject}
+          footer={
+            <>
+              <button type="button" className="btn btn-ghost" onClick={() => setSubjectSave(null)}>
+                Abbrechen
+              </button>
+              <button
+                type="button"
+                className="btn btn-primary"
+                data-action="save-subject-apply"
+                data-autofocus
+                onClick={() => {
+                  const fmt = subjectSave;
+                  setPrefs((p) => ({ folderProfiles: { ...p.folderProfiles, [docFolder.id]: sheetProfile(docFolder.name, settings, fmt) } }));
+                  setSubjectSave(null);
+                  setNotice(`Gespeichert: Neue Blätter in „${docFolder.name}“ starten mit dieser Darstellung. Dieses Blatt bleibt, wie es ist.`);
+                }}
+              >
+                Für das Fach speichern
+              </button>
+            </>
+          }
+        >
+          <p>
+            Neue Blätter im Ordner „{docFolder.name}“ übernehmen Handschrift, Papier, Schriftgröße, Tintenfarbe, Zeilenabstand, Schreibstil und Seitenränder dieses Blatts.
+          </p>
+          {(() => {
+            const cur = effectiveProfile(docFolder.id, prefs, (id) => allFolders().find((f) => f.id === id)?.parentId);
+            return cur && cur.folderId === docFolder.id ? (
+              <p className="hint">Ersetzt die bisherige Vorgabe {isSheetProfile(cur.profile) ? "aus einem Blatt" : `„${cur.profile.label}“`}.</p>
+            ) : null;
+          })()}
+          <Segmented
+            label="Bevorzugter Export"
+            value={subjectSave}
+            onChange={(v) => setSubjectSave(v)}
+            options={[
+              { value: "native", label: "Radierbar (.goodnotes)" },
+              { value: "doc", label: "PDF" },
+            ]}
+          />
+          <p className="hint">Dieses Blatt und vorhandene Dokumente bleiben unverändert. Was du direkt im Blatt änderst, hat immer Vorrang.</p>
+        </Dialog>
+      )}
       {tidyPreview && tidyResult && (
         <Dialog
           title="Text bereinigen"
@@ -1615,6 +1699,26 @@ export function Editor({ doc }: { doc: DocRecord }) {
           <button type="button" className="btn btn-ghost btn-small" aria-label="Schließen" onClick={() => setShareReady(null)}>
             ×
           </button>
+        </div>
+      )}
+      {handHint && (
+        <div className="toast hand-account-hint" role="status" data-hand-hint>
+          <span>Deine Handschrift ist auf diesem Gerät gespeichert. Mit einem kostenlosen Konto kannst du sie auch auf deinen anderen Geräten nutzen.</span>
+          <span className="hand-account-actions">
+            <button
+              type="button"
+              className="btn btn-primary btn-small"
+              onClick={() => {
+                setHandHint(false);
+                void flush().then(() => goToAccount("registrieren"));
+              }}
+            >
+              Kostenloses Konto erstellen
+            </button>
+            <button type="button" className="btn btn-ghost btn-small" onClick={() => setHandHint(false)}>
+              Später
+            </button>
+          </span>
         </div>
       )}
       {notice && !fontError && (
