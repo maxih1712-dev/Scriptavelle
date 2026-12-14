@@ -1,16 +1,50 @@
 {
-  "music": { "file": "music/lacrimosa.m4a", "offset": 0.28, "fade_out_start": 15.8,
-             "_notiz": "Choreinsatz 'La-' in der Musikdatei bei 11,60 s; offset 0,28 s entfernt die digitale Stille am Anfang -> Chor im Clip bei 11,32 s = Frame 283" },
-  "cuts": [75, 176, 283],
-  "shots": {
-    "water":   { "file": "clips/PLATZHALTER_water.mp4",   "in": 0.0, "pan_x0": 0.3, "pan_x1": 0.5 },
-    "skyline": { "file": "clips/PLATZHALTER_skyline.mp4", "in": 0.0, "pan_x0": 0.2, "pan_x1": 0.8 },
-    "facade":  { "file": "clips/PLATZHALTER_facade.mp4",  "in": 0.0, "pan_x0": 0.5, "pan_x1": 0.6 },
-    "ecb":     { "file": "clips/PLATZHALTER_ecb.mp4",     "in": 0.0, "pan_x0": 0.5, "pan_x1": 0.5 }
+  "music": {
+    "file": "music/lacrimosa.m4a",
+    "offset": 0.28,
+    "fade_out_start": 15.6,
+    "_notiz": "Choreinsatz 'La-' in der Musikdatei bei 11,60 s. offset 0,28 s schneidet die digitale Stille am Dateianfang ab, damit die Streicher sofort einsetzen -> Chor im Clip bei 11,32 s = Frame 283."
   },
-  "title_in_frame": 390,
-  "title": { "small": "FRANKFURT AM MAIN", "big": "Europäische Zentralbank",
-             "font_small": "fonts/DMMono-Regular.ttf", "font_big": "fonts/PlayfairDisplay-Regular.ttf",
-             "x": 120, "y": 820, "size_small": 30, "size_big": 84, "gap": 50, "color": "0xF3EBDD" },
+  "cuts": [
+    75,
+    176,
+    283
+  ],
+  "_cuts_notiz": "Frame 75 (3,00 s) und 176 (7,04 s) liegen auf Schlägen der Streicherfigur, Frame 283 (11,32 s) auf dem ersten Choreinsatz.",
+  "shots": {
+    "water": {
+      "file": "clips/Mainkai_Frankfurt_135518.1080p.webm",
+      "in": 8.0
+    },
+    "skyline": {
+      "file": "clips/Main_Tower_Frankfurt_125859.1080p.webm",
+      "in": 1.95
+    },
+    "facade": {
+      "file": "clips/Main_Tower_Frankfurt_125745.1080p.webm",
+      "in": 13.22
+    },
+    "ecb": {
+      "file": "clips/Main_Tower_Frankfurt_125745.1080p.webm",
+      "in": 24.5,
+      "stabilize": true,
+      "smoothing": 45
+    }
+  },
+  "title_in_frame": 385,
+  "title": {
+    "small": "FRANKFURT AM MAIN",
+    "big": "Europäische Zentralbank",
+    "font_small": "fonts/DMMono-Regular.ttf",
+    "font_big": "fonts/PlayfairDisplay-Regular.ttf",
+    "x": 1000,
+    "y": 84,
+    "size_small": 32,
+    "size_big": 84,
+    "gap": 50,
+    "color": "0xF3EBDD",
+    "shade": 80,
+    "shade_h": 380
+  },
   "out_dir": "out"
 }
