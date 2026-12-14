@@ -1,0 +1,16 @@
+{
+  "music": { "file": "music/lacrimosa.m4a", "offset": 0.28, "fade_out_start": 15.8,
+             "_notiz": "Choreinsatz 'La-' in der Musikdatei bei 11,60 s; offset 0,28 s entfernt die digitale Stille am Anfang -> Chor im Clip bei 11,32 s = Frame 283" },
+  "cuts": [75, 176, 283],
+  "shots": {
+    "water":   { "file": "clips/PLATZHALTER_water.mp4",   "in": 0.0, "pan_x0": 0.3, "pan_x1": 0.5 },
+    "skyline": { "file": "clips/PLATZHALTER_skyline.mp4", "in": 0.0, "pan_x0": 0.2, "pan_x1": 0.8 },
+    "facade":  { "file": "clips/PLATZHALTER_facade.mp4",  "in": 0.0, "pan_x0": 0.5, "pan_x1": 0.6 },
+    "ecb":     { "file": "clips/PLATZHALTER_ecb.mp4",     "in": 0.0, "pan_x0": 0.5, "pan_x1": 0.5 }
+  },
+  "title_in_frame": 390,
+  "title": { "small": "FRANKFURT AM MAIN", "big": "Europäische Zentralbank",
+             "font_small": "fonts/DMMono-Regular.ttf", "font_big": "fonts/PlayfairDisplay-Regular.ttf",
+             "x": 120, "y": 820, "size_small": 30, "size_big": 84, "gap": 50, "color": "0xF3EBDD" },
+  "out_dir": "out"
+}
