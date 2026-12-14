@@ -13,3 +13,6 @@ get() { # $1 = Commons-Dateiname, $2 = Ziel
 get "Mainkai, Frankfurt 135518.webm"    Mainkai_Frankfurt_135518.1080p.webm
 get "Main Tower, Frankfurt 125859.webm" Main_Tower_Frankfurt_125859.1080p.webm
 get "Main Tower, Frankfurt 125745.webm" Main_Tower_Frankfurt_125745.1080p.webm
+# Offizielle Luftaufnahme der EZB (Seite "Footage for TV stations", ecb.europa.eu)
+[ -s clips/ECB_Main_Building_Aerial_Footage_2017.mp4 ] || curl -fsSL -o clips/ECB_Main_Building_Aerial_Footage_2017.mp4 \
+  "https://www.dropbox.com/s/ze4889g5942gpvg/20170822_ECB%20Main%20Building%20Aerial%20Footage.mp4?dl=1" && echo "ok: ECB"

@@ -1,50 +1,177 @@
 {
+  "fps": 25,
+  "total_frames": 560,
+  "black_frames": 6,
+  "logo_crop": false,
   "music": {
     "file": "music/lacrimosa.m4a",
-    "offset": 0.28,
-    "fade_out_start": 15.6,
-    "_notiz": "Choreinsatz 'La-' in der Musikdatei bei 11,60 s. offset 0,28 s schneidet die digitale Stille am Dateianfang ab, damit die Streicher sofort einsetzen -> Chor im Clip bei 11,32 s = Frame 283."
+    "offset": 0.25,
+    "fade_out_start": 21.7,
+    "gain_db": 0,
+    "_notiz": "Choreinsatz in der Datei 11,57 s; offset 0,25 -> Chor im Clip 11,32 s = Frame 283."
   },
-  "cuts": [
-    75,
-    176,
-    283
-  ],
-  "_cuts_notiz": "Frame 75 (3,00 s) und 176 (7,04 s) liegen auf Schlägen der Streicherfigur, Frame 283 (11,32 s) auf dem ersten Choreinsatz.",
-  "shots": {
-    "water": {
+  "shots": [
+    {
+      "name": "1 Main, Lichtreflexe aus dem Dunkel",
       "file": "clips/Mainkai_Frankfurt_135518.1080p.webm",
-      "in": 8.0
+      "in": 9.2,
+      "frames": 67,
+      "fade_in_frames": 45,
+      "exposure": {
+        "gamma": 0.62,
+        "brightness": -0.07,
+        "saturation": 0.8,
+        "contrast": 1.15
+      }
     },
-    "skyline": {
+    {
+      "name": "2 Frankfurt aus der Ferne",
       "file": "clips/Main_Tower_Frankfurt_125859.1080p.webm",
-      "in": 1.95
+      "in": 2.0,
+      "frames": 68,
+      "exposure": {
+        "gamma": 0.72,
+        "brightness": -0.05,
+        "saturation": 0.85,
+        "contrast": 1.1
+      }
     },
-    "facade": {
-      "file": "clips/Main_Tower_Frankfurt_125745.1080p.webm",
-      "in": 13.22
+    {
+      "name": "3 Glas, Innenraum EZB",
+      "file": "clips/ECB_Main_Building_Aerial_Footage_2017.mp4",
+      "in": 27.2,
+      "frames": 69,
+      "has_logo": true,
+      "exposure": {
+        "gamma": 0.8,
+        "brightness": -0.04,
+        "saturation": 0.8,
+        "contrast": 1.12
+      }
     },
-    "ecb": {
+    {
+      "name": "4 Hochhauskante Commerzbank",
       "file": "clips/Main_Tower_Frankfurt_125745.1080p.webm",
-      "in": 24.5,
-      "stabilize": true,
-      "smoothing": 45
+      "in": 15.75,
+      "frames": 34,
+      "exposure": {
+        "gamma": 0.75,
+        "brightness": -0.05,
+        "saturation": 0.85,
+        "contrast": 1.12
+      }
+    },
+    {
+      "name": "5 EZB-Kante im Gegenlicht (Teilansicht)",
+      "file": "clips/ECB_Main_Building_Aerial_Footage_2017.mp4",
+      "in": 22.0,
+      "frames": 39,
+      "crop": [
+        283,
+        0,
+        1200,
+        675
+      ],
+      "exposure": {
+        "gamma": 0.78,
+        "brightness": -0.03,
+        "saturation": 0.85,
+        "contrast": 1.15
+      }
+    },
+    {
+      "name": "6 CHOR: EZB, Drohnenflug",
+      "file": "clips/ECB_Main_Building_Aerial_Footage_2017.mp4",
+      "in": 13.45,
+      "frames": 141,
+      "has_logo": true,
+      "exposure": {
+        "gamma": 0.84,
+        "brightness": -0.04,
+        "saturation": 0.85,
+        "contrast": 1.1
+      }
+    },
+    {
+      "name": "7 EZB mit Main und Skyline, Titel",
+      "file": "clips/ECB_Main_Building_Aerial_Footage_2017.mp4",
+      "in": 75.0,
+      "frames": 136,
+      "has_logo": true,
+      "exposure": {
+        "gamma": 0.84,
+        "brightness": -0.04,
+        "saturation": 0.85,
+        "contrast": 1.1
+      }
     }
+  ],
+  "grade": {
+    "curve": "0/0 0.06/0.015 0.25/0.19 0.5/0.47 0.8/0.82 1/0.96",
+    "shadows": [
+      -0.08,
+      -0.01,
+      0.12
+    ],
+    "mids": [
+      -0.05,
+      0.0,
+      0.06
+    ],
+    "highs": [
+      0.07,
+      0.035,
+      -0.05
+    ],
+    "saturation": 0.82,
+    "contrast": 1.04,
+    "vignette": 0.62,
+    "grain": 5
   },
-  "title_in_frame": 385,
   "title": {
+    "start_frame": 451,
     "small": "FRANKFURT AM MAIN",
-    "big": "Europäische Zentralbank",
-    "font_small": "fonts/DMMono-Regular.ttf",
+    "big": "EUROPÄISCHE\nZENTRALBANK",
+    "font_small": "fonts/PlayfairDisplay-Regular.ttf",
     "font_big": "fonts/PlayfairDisplay-Regular.ttf",
-    "x": 850,
-    "y": 84,
-    "size_small": 32,
-    "size_big": 84,
-    "gap": 50,
-    "color": "0xF3EBDD",
-    "shade": 80,
-    "shade_h": 380
+    "size_small": 26,
+    "size_big": 62,
+    "leading": 1.12,
+    "track_small": [
+      0.42,
+      0.5
+    ],
+    "track_big": [
+      0.16,
+      0.2
+    ],
+    "x": 120,
+    "y": 700,
+    "gap": 30,
+    "color": [
+      242,
+      235,
+      221
+    ],
+    "gold": [
+      214,
+      190,
+      140
+    ],
+    "fade_s": 0.9,
+    "settle_s": 2.0,
+    "drift_px": 10,
+    "track_s": 5.0,
+    "line_s": 1.4,
+    "align": "left",
+    "veil": [
+      -260,
+      560,
+      1250,
+      520
+    ],
+    "veil_alpha": 150,
+    "veil_blur": 110
   },
   "out_dir": "out"
 }
