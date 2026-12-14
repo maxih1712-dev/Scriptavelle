@@ -2,7 +2,11 @@
 
 > **Zuerst lesen.** Diese Datei ist der Einstiegspunkt, um nahtlos weiterzuarbeiten.
 
-## ★ Release-Kandidat: Scriptavelle 2.3.0 „The Ink Update“ (Masterprompt vom 13.12.2026) – wartet auf iPad-Test und Freigabe
+## ★ Live: Scriptavelle 2.3.0 „The Ink Update“ (Masterprompt vom 13.12.2026)
+
+**2.3.0 ist live** (`main` = `08d1cb2`, am 14.12.2026 vom Owner freigegeben, Fast-Forward ohne Force-Push). Live-Bundle meldet
+`scriptavelle/2.3.0`; Rauchtest live (WebKit iPad): Hero-Text neu, Radierer-Demo startet, Schnellstart liefert `Zellatmung.goodnotes`, keine Fehler.
+Rückweg: Branch `claude/sicherung-v2.2.2` = `7ce4ec9` bzw. vorherigen Netlify-Deploy wiederherstellen. Offen: iPad-Gerätetest (Bericht, Abschnitt 4).
 
 Ausgangsstand: `main` = `7ce4ec9` (2.2.2 live), Sicherung `claude/sicherung-v2.2.2`. Entwicklung auf `claude/scriptavelle-v2`.
 Produktionsdeploy nur mit ausdrücklicher Freigabe des Owners.

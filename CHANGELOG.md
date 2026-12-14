@@ -1,9 +1,9 @@
 # Changelog
 
-## 2.3.0 „The Ink Update“ – Release-Kandidat (13.12.2026, Branch `claude/scriptavelle-v2`, nicht veröffentlicht)
+## 2.3.0 „The Ink Update“ – veröffentlicht am 14.12.2026 (`main` = `08d1cb2`)
 
-Status: Release-Kandidat. Nicht auf `main`, nicht live. Gerätetest auf einem echten iPad steht aus (Prüfliste in
-`docs/RELEASE_2.3_BERICHT.md`). Die radierbaren Stiftstriche in der .goodnotes-Datei („Scriptavelle Ink“) gibt es seit 2.2;
+Vom Owner am 14.12.2026 freigegeben. Sicherung der Vorversion 2.2.2: Branch `claude/sicherung-v2.2.2` = `7ce4ec9`.
+Gerätetest auf einem echten iPad steht noch aus (Prüfliste in `docs/RELEASE_2.3_BERICHT.md`). Die radierbaren Stiftstriche in der .goodnotes-Datei („Scriptavelle Ink“) gibt es seit 2.2;
 neu in 2.3 sind Seitenauswahl, Papieroptionen und die übrigen Punkte unten.
 
 ### Goodnotes
